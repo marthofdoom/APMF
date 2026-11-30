@@ -6,6 +6,7 @@
 #include "core/FacetAttribution.h"   // CastClaimHandle: whose claim a cast fired on (menu "Own")
 #include "core/Allowance.h"   // RuntimeSupported(): the leaf-name map resolves ch.7's ids only where ch.7 does
 #include "core/ControlMap.h"
+#include "core/CarrierProbe.h"   // [Probe] bCarrierProbe: P2 start windows, P3 dual road
 #include "core/Sightline.h"
 #include "core/BehaviorTreeCatalog.h"   // the leaf vtables (names for the attribution line)
 
@@ -146,6 +147,8 @@ namespace apmf::castobserve {
                         // tags are recorded undeduped (copied, the pool string is not kept), and an
                         // InterruptCast queues an attribution line for the game thread.
                         if (Watching(fid)) {
+                            // [Probe] bCarrierProbe P2 (core/CarrierProbe.h): the cast-start window. No-op when off.
+                            apmf::carrierprobe::NoteAnimTag(fid, tag);
                             Event ev{};
                             const std::size_t n = (std::min)(tag.size(), sizeof(ev.tag) - 1);
                             std::memcpy(ev.tag, tag.data(), n);
@@ -622,6 +625,7 @@ namespace apmf::castobserve {
         const auto now = apmf::clock::MonotonicMs();
         DrainInterrupts(now);
         TrackChannels(now);
+        apmf::carrierprobe::Poll();   // [Probe] bCarrierProbe P2 / P3 lines (one relaxed load when off or idle)
         if (now - g_lastPollMs < kPollIntervalMs) return;
         g_lastPollMs = now;
         RefreshWatch(now);
@@ -676,6 +680,7 @@ namespace apmf::castobserve {
 
     void NoteLeafAct(RE::FormID a_actor, std::uintptr_t a_leafVtable) {
         if (!Watching(a_actor)) return;
+        apmf::carrierprobe::NoteLeaf(a_actor, a_leafVtable);   // P3 dual road (no-op when the probe is off)
         Event e{};
         e.vt = a_leafVtable;
         Record(a_actor, Ev::kLeaf, e);
@@ -683,6 +688,7 @@ namespace apmf::castobserve {
 
     void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired, bool a_answer) {
         if (!Watching(a_actor)) return;
+        apmf::carrierprobe::NoteCaster(a_actor, a_type, a_item, a_fired);   // P2 caster type (no-op when off)
         Event e{};
         e.form = a_item;
         e.s1   = a_type;

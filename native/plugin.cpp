@@ -53,6 +53,7 @@
 #include "core/SpectatorGate.h"    // the Package facet's seat for the engine's Spectator package (0xDC)
 #include "core/ActorValueObserve.h"   // Harbinger 1b: the OBSERVE-ONLY actor-value seat (ActorValueOwner 0x04-0x06)
 #include "core/HarbingerMenu.h"    // Harbinger 1a: the SKSE Menu Framework page
+#include "core/CarrierProbe.h"     // [Probe] bCarrierProbe: the double proxy plan's passive probes (package P)
 
 // ============================================================================
 // APMF -- AI Package Management Framework. Entry point (thin).
@@ -364,6 +365,10 @@ namespace {
                                                   // AFTER castseats so it sits OUTSIDE the claim seats
                                                   // and logs the answer the whole chain gives.
                                                   // Exact-version gate + VR refusal inside.
+            apmf::carrierprobe::Install();       // [Probe] bCarrierProbe (default 0, double proxy plan package P):
+                                                  // PASSIVE; with the probe on, one pass-through seat on the Script
+                                                  // caster's NotifyStopCast (0x0C, chained first, verified slot value
+                                                  // per runtime). Exact runtimes, VR refused inside.
             apmf::combatsubstrate::Install();    // COMBAT SUBSTRATE (S2a, ABI v23, INVARIANTS #0 (j)): rides
                                                   // ch.22's slot-0x99 seat (its anchor-target site), ch.7's
                                                   // leaf act()/pop() pair (incl. ch.23's search leaves), the
