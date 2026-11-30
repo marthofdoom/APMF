@@ -10,13 +10,13 @@ nothing when one does not. At startup `REL::SelfCheck::Run` repeats the comparis
 game actually loaded. A row that fails refuses THAT seat by name in the log; the expected RVA is never
 used in place of the library's answer.
 
-Offline result of this generation: 1.6.1170.0 321/321 verified, 0 refused, 1.5.97.0 320/320 verified, 0 refused.
+Offline result of this generation: 1.6.1170.0 322/322 verified, 0 refused, 1.5.97.0 321/321 verified, 0 refused.
 
 1.7.104.0 has NO Address Library. Its column is OUR OWN id map: the MIT id table of the CommonLibSSE-NG fork
 (`data/mit-idtable-v1-1-7-104-0.bin`, revision 5, 17792 records, SkyrimSE.exe TimeDateStamp 0x6A8C7046; built into every plugin, it is
 what SelfCheck queries at runtime; authoritative) with the evidence CSVs beside it, keyed by
 the 1.6.1170 id, re-verified against the plaintext 1.7.104 executable by the same row-kind checks (see the script
-docstring). Offline result: 1.7.104.0 318/403 verified, 85 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
+docstring). Offline result: 1.7.104.0 319/404 verified, 85 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
 so `IsVerifiedAddress` is false and the seat is refused by name. The table of `Not verified on 1.7.104` is below.
 
 These rows prove the ADDRESSES. That each hooked slot holds the same function body on 1.7.104, and that every
@@ -36,6 +36,7 @@ CommonLib layout APMF reads is the same there, is proven separately in the "1.7.
 | CombatMagicItemData | vtable | 211955 | 0x18D5120 | 265000 | 0x1686BF8 | 211955 | 0x19536E8 | RTTI .?AVCombatMagicItemData@@ (COL offset 0) | 0x01: 0x81D830 / 0x7811F0 / 0x832D20 | native/core/CastClassify.cpp:31 | ADDRESS-TABLE-2026-09-15.md:40 |
 | CombatMagicItemSkillChecker | vtable | 211957 | 0x18D5138 | 265001 | 0x1686C10 | 211957 | 0x1953700 | RTTI .?AVCombatMagicItemSkillChecker@@ (COL offset 0) | 0x01: 0x81DE80 / 0x781B20 / 0x833370 | native/core/CastClassify.cpp (THE SKILL GATE, ABI v46: slot 1, the per-effect minimum-skill visitor) | feat/seat-unseated-casters 2026-11-23: slot 1 AE 0x81DE80 / SE 0x781B20 / 1.7.104 0x833370, uint32(this, Effect*); object +0x10 Actor*, +0x18 MagicItem*, +0x20 bool (ctor AE 0x81DE50 / SE 0x781AF0 / 1.7.104 0x833340); run by CombatInventory add-item (AE 0x811CC0, SPEL case 0x812156) before the classifier |
 | CastClassify.KeepBestRow | function | 45325 | 0x81DBA0 | 43934 | 0x7815A0 | 45325 | 0x833090 | signature (23 bytes, unique in .text) |  | native/core/CastClassify.cpp:80 | STATUS.md:142 |
+| CastClassify.MagicItem.CalculateCost | function | 11321 | 0x14C1F0 | 11213 | 0x101A30 | 11321 | 0x151780 | signature (31 bytes, unique in .text) |  | native/core/CastClassify.cpp CapacityRefuses (H-C1, ABI v50: the magicka capacity replica's real cost, game thread, read only) |  |
 | CombatProjectileAimController | vtable | 210081 | 0x18C59A8 | 264187 | 0x167E2A8 | 210081 | 0x1943F48 | RTTI .?AVCombatProjectileAimController@@ (COL offset 0) |  | native/core/CastSeats.cpp:535 | ADDRESS-TABLE-2026-09-15.md:175 |
 | CombatMagicCasterOffensive | vtable | 211104 | 0x18CC4A0 | 265003 | 0x1686CA0 | 211104 | 0x194ACC0 | RTTI .?AVCombatMagicCasterOffensive@@ (COL offset 0) | 0x06: 0x81E7B0 / 0x7824C0 / 0x833CA0<br>0x07: 0x81E7F0 / 0x782500 / 0x833CE0<br>0x0A: 0x81E020 / 0x781CB0 / 0x833510<br>0x0B: 0x81EA30 / 0x782780 / 0x833F20<br>0x0D: 0x81E0B0 / 0x781D00 / 0x8335A0 | native/core/AiCastSeats.cpp (Group B); CastSeats.cpp:512; CasterTypeCensus.cpp (0x06, 0x0B) | ADDRESS-TABLE-2026-09-15.md:72 |
 | CombatMagicCasterRestore | vtable | 211142 | 0x18CC890 | 265007 | 0x1686DC8 | 211142 | 0x194B0B0 | RTTI .?AVCombatMagicCasterRestore@@ (COL offset 0) | 0x06: 0x81F980 / 0x7836D0 / 0x834E70<br>0x07: 0x81FAF0 / 0x7837E0 / 0x834FE0<br>0x0A: 0x81E020 / 0x781CB0 / 0x833510<br>0x0B: 0x81FC60 / 0x7838F0 / 0x835150<br>0x0D: 0x81E0B0 / 0x781D00 / 0x8335A0 | native/core/AiCastSeats.cpp (Group B); CastSeats.cpp:512; CasterTypeCensus.cpp (0x06, 0x0B) | ADDRESS-TABLE-2026-09-15.md:72 |

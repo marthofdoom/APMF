@@ -19,7 +19,7 @@
 
 namespace apmf::VerifiedAddresses
 {
-	// 1.6.1170.0: 321 rows
+	// 1.6.1170.0: 322 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_6_1170[] = {
 		{ 207886, 0x18A5558, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x18A5FE8, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -31,6 +31,7 @@ namespace apmf::VerifiedAddresses
 		{ 211955, 0x18D5120, 0x0, 0, {  }, "CombatMagicItemData" },
 		{ 211957, 0x18D5138, 0x0, 0, {  }, "CombatMagicItemSkillChecker" },
 		{ 45325, 0x81DBA0, 0x0, 0, {  }, "CastClassify.KeepBestRow" },
+		{ 11321, 0x14C1F0, 0x0, 0, {  }, "CastClassify.MagicItem.CalculateCost" },
 		{ 210081, 0x18C59A8, 0x0, 0, {  }, "CombatProjectileAimController" },
 		{ 211104, 0x18CC4A0, 0x0, 0, {  }, "CombatMagicCasterOffensive" },
 		{ 211142, 0x18CC890, 0x0, 0, {  }, "CombatMagicCasterRestore" },
@@ -344,7 +345,7 @@ namespace apmf::VerifiedAddresses
 		{ 212176, 0x18D8EB8, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
 	};
 
-	// 1.5.97.0: 320 rows
+	// 1.5.97.0: 321 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_5_97[] = {
 		{ 261397, 0x165DA40, 0x0, 0, {  }, "Character" },
 		{ 261402, 0x165E4D0, 0x0, 0, {  }, "Character.ActorValueOwner.SE" },
@@ -356,6 +357,7 @@ namespace apmf::VerifiedAddresses
 		{ 265000, 0x1686BF8, 0x0, 0, {  }, "CombatMagicItemData" },
 		{ 265001, 0x1686C10, 0x0, 0, {  }, "CombatMagicItemSkillChecker" },
 		{ 43934, 0x7815A0, 0x0, 0, {  }, "CastClassify.KeepBestRow" },
+		{ 11213, 0x101A30, 0x0, 0, {  }, "CastClassify.MagicItem.CalculateCost" },
 		{ 264187, 0x167E2A8, 0x0, 0, {  }, "CombatProjectileAimController" },
 		{ 265003, 0x1686CA0, 0x0, 0, {  }, "CombatMagicCasterOffensive" },
 		{ 265007, 0x1686DC8, 0x0, 0, {  }, "CombatMagicCasterRestore" },
@@ -668,7 +670,7 @@ namespace apmf::VerifiedAddresses
 		{ 265758, 0x1692240, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
 	};
 
-	// 1.7.104.0: 318 rows
+	// 1.7.104.0: 319 rows
 	// 85 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
 	//   Character.ActorValueOwner.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
 	//   ActionGate.Hold.ParallelDataPush (1.6.1170 id 47532): id 47532 is not in the idmap
@@ -766,6 +768,7 @@ namespace apmf::VerifiedAddresses
 		{ 211955, 0x19536E8, 0x0, 0, {  }, "CombatMagicItemData" },
 		{ 211957, 0x1953700, 0x0, 0, {  }, "CombatMagicItemSkillChecker" },
 		{ 45325, 0x833090, 0x0, 0, {  }, "CastClassify.KeepBestRow" },
+		{ 11321, 0x151780, 0x0, 0, {  }, "CastClassify.MagicItem.CalculateCost" },
 		{ 210081, 0x1943F48, 0x0, 0, {  }, "CombatProjectileAimController" },
 		{ 211104, 0x194ACC0, 0x0, 0, {  }, "CombatMagicCasterOffensive" },
 		{ 211142, 0x194B0B0, 0x0, 0, {  }, "CombatMagicCasterRestore" },
