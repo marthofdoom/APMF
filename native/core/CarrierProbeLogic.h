@@ -13,7 +13,7 @@ namespace apmf::carrierlogic {
     // timer has not run out, (3) the item cannot be afforded, (4) the spell's effect is already on the target, (5) the
     // effect does not apply to the target (0x81E290). The probe replicates (1) to (4) from form data and its own record
     // of the timer, so a NO it cannot explain is put on (5) BY ELIMINATION and is labelled so.
-    enum class ScriptNo : std::uint8_t { kNone, kFleeing, kTimer, kAfford, kApplied, kAppliesByElimination, kUnexplainedYes };
+    enum class ScriptNo : std::uint8_t { kNone, kFleeing, kTimer, kAfford, kApplied, kAppliesByElimination, kUnexplainedYes, kUnreplicated };
 
     // a_timerRuns: the engine's own timer test fails (see TimerRuns). a_engineYes is the engine's own answer. kNone = the
     // engine said YES and nothing replicated refuses; kUnexplainedYes = the engine said YES but a replicated condition
@@ -37,6 +37,7 @@ namespace apmf::carrierlogic {
         case ScriptNo::kApplied:              return "effect already on the target";
         case ScriptNo::kAppliesByElimination: return "applies-to-target test (0x81E290), BY ELIMINATION";
         case ScriptNo::kUnexplainedYes:       return "engine said YES although a replicated condition refuses (replica wrong)";
+        case ScriptNo::kUnreplicated:         return "NOT EXPLAINED: the timer or the afford could not be read, so no elimination";
         }
         return "?";
     }

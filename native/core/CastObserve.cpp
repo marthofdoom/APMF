@@ -686,9 +686,10 @@ namespace apmf::castobserve {
         Record(a_actor, Ev::kLeaf, e);
     }
 
-    void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired, bool a_answer) {
+    void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired, bool a_answer,
+                    const RE::BGSEquipSlot* a_itemSlot) {
         if (!Watching(a_actor)) return;
-        apmf::carrierprobe::NoteCaster(a_actor, a_type, a_item, a_fired);   // P2 caster type (no-op when off)
+        apmf::carrierprobe::NoteCaster(a_actor, a_type, a_item, a_fired, a_itemSlot);   // P2 caster type + source (no-op when off)
         Event e{};
         e.form = a_item;
         e.s1   = a_type;

@@ -293,7 +293,7 @@ namespace apmf::carrierprobe {
             std::uint64_t                ms   = 0;
             std::uint8_t                 last = 0xFF;
             std::uint32_t                yes = 0, no = 0;
-            std::array<std::uint32_t, 7> by{};
+            std::array<std::uint32_t, 8> by{};
         };
         std::map<std::tuple<RE::FormID, RE::FormID, char>, Gate> g_gate;
         std::unordered_map<std::uint64_t, std::uint64_t>         g_itemSeen;   // (actor, form, vt, hand) -> last line ms
@@ -705,7 +705,7 @@ namespace apmf::carrierprobe {
         }
         if (itemLine) {
             std::uint32_t dropped = 0;
-            if (Budget(dropped)) {
+            if (Budget(Lane::kP1Item, dropped)) {
                 // GetCategory (slot 0x0B): a leaf read on every one of the 30 spell / staff item classes on all three
                 // runtimes (no call, no store; the Script pair: 0 below fCombatMagicTacticalDuration, else 4).
                 const auto cat = static_cast<std::uint32_t>(a_item->GetCategory());
@@ -715,55 +715,78 @@ namespace apmf::carrierprobe {
                              apmf::log::Hex(a_actor), FormDesc(spell), apmf::log::Hex(a_claim.spell), a_claim.proxy ? " via its proxy" : "",
                              a_className ? a_className : "<unresolved>", a_hand, cat, mi->tacticalDuration, mi->currentAV,
                              mi->minRange, mi->maxRange, SlotDesc(slot), a_item->itemSlot.slot, SpellFacts(spell),
-                             a_engineYes ? "YES" : "NO", DroppedNote(dropped));
+                             a_engineYes ? "YES" : "NO", DroppedNote(Lane::kP1Item, dropped));
             }
         }
         if (handsLine) {
+            // F3: the casting source the engine's magic context takes for this item (its equip slot through 0x14E150);
+            // the AI's dual chance is 0 unless it is the left hand.
+            const int src = EngineCastingSource(slot);
             std::uint32_t dropped = 0;
-            if (Budget(dropped))
+            if (Budget(Lane::kP3, dropped))
                 spdlog::info("[carrier P3] both-hands item 0x{} {}: ONE combat item for both hands (slot {}, mask 0x{:X}); its 0x0F "
                              "was asked on hand(s) {}{}{} (the item's own slot is neither hand, so the hand reads '?'); engine "
-                             "0x0F now {}. The AI casts it through one hand's caster (CastImmediateSpell) or the dual start "
-                             "(PrepareDualCast, left-hand context only, chance x fCombatMagicDualCastChance): see [carrier P3] "
-                             "dual road and [carrier P2] lines.{}",
+                             "0x0F now {}. Its casting source (the engine's slot -> source map, which picks the magic "
+                             "context's caster): {} -- {}. The AI casts it through that caster (CastImmediateSpell) or the "
+                             "dual start (PrepareDualCast, chance x fCombatMagicDualCastChance): see [carrier P3] dual road and "
+                             "[carrier P2] lines.{}",
                              apmf::log::Hex(a_actor), FormDesc(spell), SlotDesc(slot), a_item->itemSlot.slot,
                              (handsMask & 1) ? "L " : "", (handsMask & 2) ? "R " : "", (handsMask & 4) ? "? " : "",
-                             a_engineYes ? "YES" : "NO", DroppedNote(dropped));
+                             a_engineYes ? "YES" : "NO", SourceName(src),
+                             src < 0                   ? "unresolved, the dual chance cannot be read"
+                             : DualChancePossible(src) ? "the left hand: the dual chance can be above 0"
+                                                       : "not the left hand: the AI's dual chance (0x89F7A0) is 0 for this item",
+                             DroppedNote(Lane::kP3, dropped));
         }
 
         // ---- the Script item's own conditions (P1) ----
         if (a_vt == 0 || (a_vt != g_scriptMagicVt.load(std::memory_order_relaxed) && a_vt != g_scriptStaffVt.load(std::memory_order_relaxed)))
             return;
         const bool fleeing = a_cc->state && a_cc->IsFleeing();
-        Stop       stop{};
-        {
+        // F1: the timer in the engine's own clock, from this controller's record (none = the engine's {0, 0}).
+        const bool  timerKnown = g_timerSeat.load(std::memory_order_relaxed) && g_aiClock.load(std::memory_order_relaxed) != 0;
+        const float clockNow   = timerKnown ? AiClockNow() : 0.0f;
+        Stop        stop{};
+        bool        stopSet = false;
+        if (timerKnown) {
             std::scoped_lock lk(g_mx);
-            if (const auto it = g_stops.find(a_actor); it != g_stops.end()) stop = it->second;
+            stopSet = StopFor(reinterpret_cast<std::uintptr_t>(a_cc), a_actor, clockNow, stop);
         }
-        const bool         timerSeen = g_timerSeat.load(std::memory_order_relaxed) && stop.ms != 0;
-        const std::int64_t left      = timerSeen ? TimerLeftMs(stop.ms, stop.delay, now) : 0;
+        const bool timerRuns =
+            timerKnown && (stopSet ? TimerRuns(stop.stamp, stop.delay, clockNow) : TimerRuns(0.0f, 0.0f, clockNow));
         // The target the engine asks: the attacker for a Self spell (its vfunc +0x2B8 = 0), else the combat target.
         const bool selfSpell = spell->GetDelivery() == RE::MagicSystem::Delivery::kSelf;
         auto       tgtPtr    = selfSpell ? a_cc->attackerHandle.get() : a_cc->targetHandle.get();
-        float      cost = 0.0f, magicka = 0.0f;
-        bool       broke = false;
-        if (spell->Is(RE::FormType::Spell)) {
-            const auto st = spell->GetSpellType();
-            if (st == RE::MagicSystem::SpellType::kSpell || st == RE::MagicSystem::SpellType::kLesserPower ||
-                st == RE::MagicSystem::SpellType::kPoison) {
-                cost = mi->currentAV;
-                auto att = a_cc->attackerHandle.get();
-                if (auto* avo = att ? att->AsActorValueOwner() : nullptr) {
-                    magicka = avo->GetActorValue(RE::ActorValue::kMagicka);
-                    broke   = CannotAfford(cost, magicka);
-                }
+        // F2: the engine's afford (0x81E170): cost = the item's +0x40, paid from the actor value 0x5C6670 names for the
+        // spell type and the item's casting source (Magicka, or the hand's charge for a staff). A charge item whose source
+        // does not resolve is NOT REPLICATED, and its NO is then never put on the applies test by elimination.
+        const float    cost       = mi->currentAV;
+        const int      src        = EngineCastingSource(slot);
+        const auto     stype      = static_cast<std::uint32_t>(spell->GetSpellType());
+        const bool     cnst       = spell->GetCastingType() == RE::MagicSystem::CastingType::kConstantEffect;
+        const Resource res        = ResourceFor(stype, cnst, src);
+        const bool     chargeItem = res == Resource::kLeftItemCharge || res == Resource::kRightItemCharge;
+        float          have       = 0.0f;
+        bool           broke      = false;
+        bool           affordRead = cost <= 0.0f || res == Resource::kNone;   // the engine's first tests: affordable
+        if (!affordRead && !(chargeItem && src < 0)) {
+            auto att = a_cc->attackerHandle.get();
+            if (auto* avo = att ? att->AsActorValueOwner() : nullptr) {
+                have       = avo->GetActorValue(res == Resource::kMagicka        ? RE::ActorValue::kMagicka :
+                                                res == Resource::kLeftItemCharge ? RE::ActorValue::kLeftItemCharge :
+                                                                                   RE::ActorValue::kRightItemCharge);
+                broke      = CannotAfford(cost, have);
+                affordRead = true;
             }
         }
         const bool  applied = apmf::castseats::EffectAlreadyOn(tgtPtr.get(), spell);
-        const auto  why     = FirstScriptNo(a_engineYes, fleeing, left, broke, applied);
+        auto        why     = FirstScriptNo(a_engineYes, fleeing, timerRuns, broke, applied);
+        // A NO the replica cannot fully read (the timer not observed, the afford not read) is never put on the applies
+        // test by elimination.
+        if ((!timerKnown || !affordRead) && why == ScriptNo::kAppliesByElimination) why = ScriptNo::kUnreplicated;
         bool        log     = false;
         std::uint32_t yes = 0, no = 0;
-        std::array<std::uint32_t, 7> by{};
+        std::array<std::uint32_t, 8> by{};
         {
             std::scoped_lock lk(g_mx);
             if (g_gate.size() > 1024) g_gate.clear();
@@ -781,19 +804,23 @@ namespace apmf::carrierprobe {
             by  = g.by;
         }
         std::uint32_t dropped = 0;
-        if (!log || !Budget(dropped)) return;
+        if (!log || !Budget(Lane::kP1Gate, dropped)) return;
         spdlog::info("[carrier P1] Script 0x0F 0x{} {} hand {}: engine {} -- first replicated NO: {}. fleeing {}; timer {}; target "
-                     "0x{} ({}); afford {} (cost {:.1f}, magicka {:.1f}); already on the target {}. Tally YES {} / NO {} (by reason: "
-                     "fleeing {}, timer {}, afford {}, applied {}, applies by elimination {}, replica-wrong {}).{}",
+                     "0x{} ({}); afford {} (cost {:.1f} from {}, has {:.1f}; casting source {}); already on the target {}. Tally "
+                     "YES {} / NO {} (by reason: fleeing {}, timer {}, afford {}, applied {}, applies by elimination {}, "
+                     "replica-wrong {}, not replicated {}).{}",
                      apmf::log::Hex(a_actor), FormDesc(spell), a_hand, a_engineYes ? "YES" : "NO", ScriptNoName(why),
                      fleeing ? "yes" : "no",
-                     !g_timerSeat.load(std::memory_order_relaxed) ? std::string("not observed (seat refused)")
-                     : stop.ms == 0 ? std::string("not set by a Script stop this session")
-                                    : fmt::format("{} ms left of {:.2f} s (set by spell 0x{} {} ms ago)", left, stop.delay,
-                                                  apmf::log::Hex(stop.spell), now - stop.ms),
+                     !timerKnown ? std::string("not observed (seat or clock refused)")
+                     : !stopSet  ? fmt::format("not set on this controller {} (AI clock {:.2f} s)", static_cast<void*>(a_cc), clockNow)
+                                 : fmt::format("{} ({:.2f} s left of {:.2f} s, AI clock; set by spell 0x{} {:.2f} s ago)",
+                                               timerRuns ? "RUNS" : "run out",
+                                               (std::max)(0.0f, TimerLeftSec(stop.stamp, stop.delay, clockNow)), stop.delay,
+                                               apmf::log::Hex(stop.spell), clockNow - stop.stamp),
                      apmf::log::Hex(tgtPtr ? tgtPtr->GetFormID() : 0), selfSpell ? "the caster: Self spell" : "the combat target",
-                     broke ? "NO" : "yes", cost, magicka, applied ? "YES" : "no", yes, no, by[1], by[2], by[3], by[4], by[5], by[6],
-                     DroppedNote(dropped));
+                     !affordRead ? "NOT REPLICATED" : broke ? "NO" : "yes", cost, ResourceName(res), have, SourceName(src),
+                     applied ? "YES" : "no", yes, no, by[1], by[2], by[3], by[4], by[5], by[6], by[7],
+                     DroppedNote(Lane::kP1Gate, dropped));
     }
 
     void NoteAnimTag(RE::FormID a_actor, std::string_view a_tag) {

@@ -42,7 +42,9 @@ namespace apmf::carrierprobe {
 
     // P2 / P3 feeds (each a no-op when the probe is off). Called only for actors castobserve watches.
     void NoteAnimTag(RE::FormID a_actor, std::string_view a_tag);                                   // anim sink thread
-    void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired);       // combat thread
+    // a_itemSlot: the caster's item's equip slot (its casting source is read from it, F3).
+    void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired,
+                    const RE::BGSEquipSlot* a_itemSlot);                                            // combat thread
     void NoteLeaf(RE::FormID a_actor, std::uintptr_t a_leafVtable);                                 // combat thread
 
     // Game thread, every frame (from castobserve::Poll). One relaxed load when idle.

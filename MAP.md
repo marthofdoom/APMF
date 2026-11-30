@@ -2186,20 +2186,29 @@ and channel `Release`), dropped by `Reset` (ch.24 `ResetAll`). `g_mx` is a leaf 
 ### `native/core/CarrierProbe.{h,cpp}` + `CarrierProbeLogic.h` — `[Probe] bCarrierProbe`: the double proxy plan's probes P1 / P2 / P3 (PASSIVE, 2026-11-29)
 MFO `Docs/research/2026-11/double-proxy-plan.md` section 8, research in `Docs/research/carrier-probes-re.md`. Default OFF
 (`Install` reads the key, installs nothing, every feed returns on one relaxed load). Pure half `CarrierProbeLogic.h`, host
-test `tools/carrier_probe`. `g_mx` is a leaf lock, 20 lines/s shared budget with a dropped count.
+test `tools/carrier_probe`. `g_mx` is a leaf lock. Line budgets are per probe (the one table `kLinesPerSecond`: P1 item 8, P1
+Script 0x0F 8, P2 10, P3 6 lines/s), each with its own dropped count (fix round F5).
 - **P1 item / Script 0x0F:** `equipgate::EquipGateThunk` calls `NoteShouldEquip` after the `bRowVerdict` block and BEFORE the
   row admission (the ENGINE's answer), only for a live claim's driven form on its hand (`hasHandSeat`). It calls the item's
   slot 0x0B `GetCategory` (a leaf read on all 30 spell / staff item classes, three runtimes). On the two Script item vtables
   it replicates the engine's own order (fleeing, timer, afford, already applied) and puts an unexplained NO on the applies
-  test BY ELIMINATION.
+  test BY ELIMINATION, only when every replicated test was readable (else "NOT EXPLAINED"). Afford (F2) is the engine's:
+  cost = item `+0x40`, resource = `ResourceFor` (the 0x5C6670 body: Magicka, or a staff's Left / RightItemCharge by the item's
+  casting source). `EngineCastingSource` (the 0x14E150 body over the LeftHand / RightHand / Voice default objects) is the ONE
+  reader of an item's casting source: the afford and the P3 / P2 dual-chance text (F3) both call it.
 - **P1 timer seat (the ONE seat):** `CombatMagicCasterScript` slot 0x0C `NotifyStopCast`, chained FIRST, records
-  `{now, inventoryItem->effect->baseEffect->data.aiDelayTimer}` per actor. Installed only when the slot still holds the
-  engine's own function (AE `0x823080` / SE `0x786C30` / 1.7.104 `0x838570`), else refused by name and the timer reads
-  "not observed".
+  `{AI clock now, inventoryItem->effect->baseEffect->data.aiDelayTimer}` per CombatController (the engine's timer lives on
+  the controller's blackboard). The clock is the engine's AI clock, its address read from the 0x0C body itself (`movss
+  xmm0, [rip+disp]` at fn+0x0D, `DecodeRipMovssLoad`) and cross-checked per runtime (AE `0x319B05C` / SE `0x2F3A644` /
+  1.7.104 `0x324430C`); the replica compares in AI-clock seconds (`TimerRuns`, the engine's strict float test). Installed
+  only when the slot still holds the engine's own function (AE `0x823080` / SE `0x786C30` / 1.7.104 `0x838570`) AND the
+  clock decodes, else refused by name and the timer reads "not observed".
 - **P2 / P3 feeds:** `castobserve` calls `NoteAnimTag` (anim sink, watched actors only), `NoteCaster` (the census's
   CheckStartCast / NotifyStartCast record), `NoteLeaf` (ch.7's leaf act, watched actors) and `Poll` (game thread, every
-  frame, top of `castobserve::Poll`). Windows open on `BeginCastLeft` / `BeginCastRight` and close on that hand's
-  `SpellFire_Event`, `CastStop`, `InterruptCast`, 10 tags or 4 s.
+  frame, top of `castobserve::Poll`). Windows open on `BeginCastLeft` / `BeginCastRight` (one hand) and on the both-hands
+  starts `DualMagic_*Start`, `RitualSpell*Start`, `IdleRitualSpellStart` (F4, `StartHand`), and close on that hand's (either
+  hand's) `SpellFire_Event`, `CastStop`, `InterruptCast`, 10 tags or 4 s. A Dual / Ritual-named tag that opens no window
+  prints one `[carrier P2] unseen tag` line per name (16 a session). To add a start tag: `BothStart` in CarrierProbeLogic.h.
 - **What breaks:** the 0x0F call must stay before the admission (it reports the engine's answer). The Script 0x0C seat must
   keep chaining first (the engine's timer write is the thing observed). P2 / P3 read only on the game thread
   (`magicCasters[]` slot read, never `GetMagicCaster`). Caster types come from the census: `bCasterTypeCensus=0` leaves

@@ -306,7 +306,8 @@ namespace apmf::castertypecensus {
             const auto       t        = static_cast<std::size_t>(a_type);
             // castobs interrupt attribution (2026-10-06): the magic caster the engine is
             // running for this actor, recorded for a WATCHED actor only (a leaf lock in there).
-            apmf::castobserve::NoteCaster(fid, kTypeNames[t], itemForm, a_fire, a_answer);
+            auto* invItem = a_this->inventoryItem.get();   // its equip slot gives the casting source ([Probe] bCarrierProbe P3)
+            apmf::castobserve::NoteCaster(fid, kTypeNames[t], itemForm, a_fire, a_answer, invItem ? invItem->itemSlot.equipSlot : nullptr);
 
             Pending p;
             {

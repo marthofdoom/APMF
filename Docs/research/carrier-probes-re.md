@@ -27,7 +27,10 @@ Opus 5.5, 2026-11-29, branch `feat/carrier-probes`. Plan: MFO `Docs/research/202
 
 Body, identical on all three: `blackboard(controller+0x18).Set(key, { clock now, this->inventoryItem(+0x10)->effect(+0x48)
 ->baseEffect(+0x10)->data.aiDelayTimer(+0x150) })`. So the timer is written when the cast STOPS (the plan said "at each
-start": corrected), one value per actor, from the item's costliest effect.
+start": corrected), one value per CombatController (its blackboard), from the item's costliest effect. The clock is read
+at fn+0x0D by `movss xmm0, dword ptr [rip+disp32]` (`F3 0F 10 05`, 8 bytes; AE `0x82308D`, SE `0x786C3D`, 1.7 `0x83857D`); its
+only writer (AE `0x646132`) adds the frame delta, so it is game-frame AI time (menus, pause and slow time follow it). The
+probe reads the address from those bytes and stamps / compares in it (fix round F1).
 
 ## 3. The Script item's CheckShouldEquip on SE and 1.7
 
@@ -41,7 +44,11 @@ Inner, in the same order on all three: (1) fleeing (AE `0x559490`, SE `0x4FDE10`
 timer under the key of section 2 must have run out, `now - stamp > delay` (SE goes through a getter `0x789160`, AE and 1.7
 inline the hash-map walk); (3) the target is the attacker when the item's spell is Self (vfunc `+0x2B8`), else the
 combat target (SE `0x782100`, the GetMagicTarget helper; AE / 1.7 inline: controller `+0xC8` cached-pointer flag, else
-handle `+0x28` / `+0x2C`); (4) afford (AE `0x81E170`, SE `0x781DC0`, 1.7 `0x833660`); (5) NOT already applied (AE
+handle `+0x28` / `+0x2C`); (4) afford (AE `0x81E170`, SE `0x781DC0`, 1.7 `0x833660`: cost = item `+0x40` > 0, the actor value
+named by AE `0x5C6670` / SE `0x556780` / 1.7 `0x5D51C0`(magicItem, source(item `+0x20` equip slot)) must be MORE than it; that
+function, one body on all three: spell type Spell / LesserPower / Poison -> Magicka (25), Enchantment / StaffEnchantment not
+constant effect -> source 0 ? LeftItemCharge (82) : RightItemCharge (64), else -1 = affordable; the source map AE `0x14E150` /
+SE `0x103C90` / 1.7 `0x1536E0`: LeftHand / RightHand / Voice default objects -> 0 / 1 / 2, else the first parent's, else 3); (5) NOT already applied (AE
 `0x81E400`, SE `0x782090`, 1.7 `0x8338F0`); (6) the effect applies to the target (AE `0x81E290`, SE `0x781F00`, 1.7
 `0x833780`). (6) is CommonLib's static `CombatMagicCaster::CheckTargetValid(controller, target, item)`, `RELOCATION_ID
 (43952, 45343)`: AE id 45343 resolves to `0x81E290`, SE id 43952 to `0x781F00`.
@@ -67,7 +74,9 @@ DISASM, AE addresses (the SE / 1.7 bodies were not re-read for this section, onl
    - `Cast Immediate Spell` = `CombatBehaviorCastImmediateSpell` (vt `0x18E3760`), chance node `0x89F760` =
      `caster.CalcCastMagicChance(controller)`;
    - `Prepare Dual Cast Immediate` (chance node `0x89F7A0` = CalcCastMagicChance x GMST `fCombatMagicDualCastChance`
-     0.33, and 0 unless the context's MagicCaster `GetCastingSource()` is 0, the LEFT hand) -> `CombatBehaviorPrepareDualCast`
+     0.33, and 0 unless the context's MagicCaster `GetCastingSource()` is 0, the LEFT hand; the context (AE ctor `0x89EAE0`)
+     takes `actor->GetMagicCaster(source(item equip slot))`, vfunc `+0x2E0`, the same source map as the afford, so a
+     BothHands item's source is its first parent's) -> `CombatBehaviorPrepareDualCast`
      (vt `0x18E3658`) -> `Dual Cast Immediate Spell` = `CombatBehaviorCastImmediateSpell<bool>` (vt `0x18E3708`, the bool
      at `+0x28` = 1). The concentration pair is the same with `CastConcentrationSpell` (`0x18E3868` / `<bool>` `0x18E3810`).
 4. **The start.** Both leaves enter `0x89FCE0` -> `0x89EE30(context, dual)`:
