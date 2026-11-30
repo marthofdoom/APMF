@@ -9,6 +9,7 @@
 #include "core/RowEquipLogic.h"     // the row admission's decision
 #include "core/CastSeats.h"         // ABI v46: EffectAlreadyOn (the row equip admission)
 #include "core/Sources.h"            // RegisterCallSeat: the Light darkness seat in the source census
+#include "core/CarrierProbe.h"         // [Probe] bCarrierProbe: P1 item / Script 0x0F lines, P3 both-hands item
 
 #include <cstring>
 #include <intrin.h>
@@ -901,6 +902,17 @@ namespace apmf::equipgate {
                                      a_cc && a_cc->state ? (a_cc->IsFleeing() ? "yes" : "no") : "?");
                     }
                 }
+            }
+            // [Probe] bCarrierProbe (default 0, OBSERVE ONLY; double proxy plan package P, core/CarrierProbe.h): P1 the
+            // item the engine built for the claim's driven form and, on the Script item, which of its own conditions said
+            // NO; P3 a both-hands item. Reads the ENGINE's answer, before any admission below; changes nothing.
+            if (apmf::carrierprobe::Enabled() && fid != 0 && subjectForm != 0 && hasHandSeat) {
+                const RE::FormID driven = handSeat.proxy ? handSeat.proxy : handSeat.spell;
+                if (driven != 0 && subjectForm == driven)
+                    apmf::carrierprobe::NoteShouldEquip(fid, a_this, a_cc, vt, ResolveTypeName(vt),
+                                                        callerHand == allowance::Hand::kLeft    ? 'L' :
+                                                        callerHand == allowance::Hand::kRight   ? 'R' : '?',
+                                                        engineSays, handSeat);
             }
             // ROW EQUIP ADMISSION (ABI v46, see g_rowItemVts): the claim's driven form on its own hand.
             if (!engineSays && a_cc && fid != 0 && subjectForm != 0 && hasHandSeat &&

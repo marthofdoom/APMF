@@ -4,6 +4,42 @@ Updated 2026-11-24 (ch.8b fire once branch `feat/cast-fire-once` first; 2026-11-
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## HEAD OF WORK 2026-11-29 -- CARRIER PROBES (double proxy plan package P), branch `feat/carrier-probes` (from e2fcfe0), NOT merged, NOT field run
+
+Plan: MFO `Docs/research/2026-11/double-proxy-plan.md` sections 2, 7, 8, 12. Research: `Docs/research/carrier-probes-re.md` (and
+Linux-Native-Tools `actor-ai-and-packages.md` section 12). Agentlog `_agentlogs/harbinger/carrier-probes.md`. PASSIVE: no ABI, header,
+answer or behaviour change. `[Probe] bCarrierProbe` (default 0). `core/CarrierProbe.{h,cpp}`, `core/CarrierProbeLogic.h` (host test
+`tools/carrier_probe`). With the probe on, ONE pass-through seat: the Script caster's NotifyStopCast (0x0C), installed only when the slot
+still holds the engine's function on that runtime (AE `0x823080`, SE `0x786C30`, 1.7.104 `0x838570`).
+- **STOP check, PASS.** ch.25's `Offensive` reads the spell's effects (hostile, not Self), never the caster type, and its 0x06 hold and
+  0x0A refusal run on the Script caster too. A hostile carrier copy is guarded.
+- **0x823080 is the Script caster's slot 0x0C (NotifyStopCast)**: it writes the actor's one Script timer at the STOP, from the item
+  effect's `aiDelayTimer`. The Script item gate's bodies on 1.5.97 and 1.7.104 are the 1.6.1170 order (research note section 3).
+**Deck session.** `[Probe] bCarrierProbe=1`, `bCasterTypeCensus=1` (the P2 caster column), `bRowVerdict=1` (optional). An MFO build that
+claims the census spells (any follower, any place). Lines:
+- `[carrier probe] ON (...) Script timer seat IN (slot 0x0C pass-through)` at load. `REFUSED` names why.
+- P1 `[carrier P1] item 0x.. 0x.. 'Blur': the engine built a combat item ... row ...Script... hand R category 0 tactical duration ...`: an
+  item exists for the claimed form, its row and list. No P1 item line for a claimed form + the `[ch.8b] ... CLAIMED ... Engine item
+  tests:` text = the add-item test that refused it (spell type, slot, skill).
+- P1 `[carrier P1] Script 0x0F ... engine NO -- first replicated NO: Script delay timer still running ... timer RUNS (2.30 s left of 5.00 s, AI clock ...)`:
+  which of the Script row's own conditions refuses. `applies-to-target test, BY ELIMINATION` = none of the replicated ones.
+  `replica wrong` = the replica disagrees with an engine YES (report it). `NOT EXPLAINED` = the timer or the afford could not be
+  read (seat refused, a staff whose hand does not resolve), so no elimination. The afford names its resource (Magicka, or a
+  staff's Left / RightItemCharge) and the item's casting source.
+- P1 `[carrier P1] Script timer: ... controller 0x.. -- ... set the ONE Script delay timer on this controller's blackboard to N s ...
+  AI clock ...`: hole H1's size per write, in the engine's AI clock (menus and pause stop it).
+- P2 `[carrier P2] start 0x.. hand L: spell ... (type=Spell delivery=Self casting=Concentration slot=EitherHand ...) | caster type Script
+  (CheckStartCast at -120 ms) | start tag MLh_PreSelfConOut | tags: ...`: the start tag per (spell, hand, caster type). Two spells of
+  one shape on different caster types with the same tag proves plan 2.3.
+- P3 `[carrier P3] both-hands item ...` (a BothHands spell is ONE item, the hands its 0x0F was asked on, its casting source: the
+  AI's dual chance is 0 unless it is Left) and `[carrier P3] dual road ... the AI entered PrepareDualCast` (the engine's dual /
+  both-hands start was asked, both casters and the dual bit). P2 `hand BOTH (a dual / ritual start tag opened it)` = a
+  `DualMagic_*Start` / `RitualSpell*Start` window; `[carrier P2] unseen tag` = a Dual / Ritual-named tag no window knows.
+**Open.** The timer is Harbinger's record of the engine's write, in the engine's AI clock and per controller (fix round F1), not a
+read of the blackboard. Fix round 2026-11-30 (F1-F5 of the Opus review of c63550e): F1 AI clock + controller key, F2 staff afford,
+F3 casting source, F4 both-hands start windows, F5 per-probe budgets; F6-F9 in REVIEW-BACKLOG. The applies-to-target sub-test is inferred. P2 and P3 cover WATCHED actors (a live cast claim, at most 16). P4
+(UseMagic package cast) is research only, research note section 5.
+
 ## HEAD OF WORK 2026-11-25 -- STRICT ORDER FIXES after deck-strict-1125, branch `fix/strict-1125` (from d01c2e3), NOT merged, NOT field run
 
 Spec `_agentlogs/harbinger/diag-strict-1125.md`. Agentlog `_agentlogs/harbinger/strict-fixes.md`. No ABI, header, hook or address change.

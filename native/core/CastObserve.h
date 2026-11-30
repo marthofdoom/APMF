@@ -80,7 +80,8 @@ namespace apmf::castobserve {
     void NoteEquip(RE::FormID a_actor, RE::FormID a_item, const char* a_path, const char* a_verdict);
     void NoteLeafAct(RE::FormID a_actor, std::uintptr_t a_leafVtable);
     // `a_type` must be a string literal (the census' caster type name).
-    void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired, bool a_answer);
+    void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired, bool a_answer,
+                    const RE::BGSEquipSlot* a_itemSlot = nullptr);
     // `a_source`: MagicSystem::CastingSource (0 L, 1 R, 2 voice, 3 instant); `a_reason`:
     // MagicSystem::CannotCastReason; `a_byApmf`: Harbinger's gate refused (else the engine).
     void NoteCheckCast(RE::FormID a_actor, int a_source, RE::FormID a_spell, std::uint32_t a_reason, bool a_byApmf);

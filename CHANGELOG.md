@@ -1,3 +1,9 @@
+## Unreleased -- Carrier probes for the double proxy (test switch, off)
+
+- **A new test switch, `[Probe] bCarrierProbe`, off.** For a spell a mod has told a follower to cast, it logs the combat item the game builds for it, which of the Script row's own equip tests says no and how long that row's shared wait still runs, the start animation the game picks, and how a spell held in both hands is cast. This is what the next step, a carrier row for spells with no animated road, is planned from.
+- **It changes nothing in the game.** With it on, one watch-only seat goes on the Script caster's stop, and only where that slot is still the game's own on 1.6.1170, 1.5.97 or 1.7.104. No ABI change.
+- **Not field run yet.**
+
 ## Unreleased -- Strict order fixes after the first field run
 
 - **A follower on his way does not start a new melee attack.** While a strict order is travelling or returning, melee attacks from the game's combat AI and a mod's power attack or bash are refused. A swing already running finishes. Bows, crossbows and spells are not touched. He attacks again as soon as he stands. If he is blocked, or one walk takes 15 seconds, he may fight for a few seconds and then tries again.
