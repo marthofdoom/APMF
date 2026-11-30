@@ -357,6 +357,17 @@ namespace apmf::carrierprobe {
         };
         std::vector<LeafHit>                          g_leafHits;   // P3 dual road entries, drained by Poll
         std::unordered_map<RE::FormID, std::uint64_t> g_leafLogMs;  // game thread only
+        // P3 dual road OUTCOME: one record per printed `dual road` line, kept whether or not castobserve still watches the actor (the 11-30 case: a
+        // claim released 45 ms before the line, so the window and its dual bit were lost). Game thread only (DrainLeaves adds, DrainOutcomes reads),
+        // sampled every frame until kOutcomeDelayMs, then one `dual road outcome` line.
+        struct Outcome {
+            RE::FormID    actor = 0;
+            std::uint64_t ms    = 0;
+            bool          sawDualL = false;   // the LEFT caster's kDualCasting bit seen set in any frame since the line
+        };
+        std::vector<Outcome>      g_outcomes;
+        constexpr std::uint64_t   kOutcomeDelayMs = 400;
+        constexpr std::size_t     kMaxOutcomes    = 32;
         std::atomic<std::uintptr_t> g_leafPrepareDual{ 0 }, g_leafImmediateDual{ 0 }, g_leafConcDual{ 0 },
             g_leafImmediate{ 0 }, g_leafConc{ 0 };
 
@@ -460,7 +471,8 @@ namespace apmf::carrierprobe {
                         ++it;
                     }
                 }
-                g_pending.store(!g_windows.empty() || !g_leafHits.empty() || !g_discoverQueue.empty(), std::memory_order_relaxed);
+                g_pending.store(!g_windows.empty() || !g_leafHits.empty() || !g_discoverQueue.empty() || !g_outcomes.empty(),
+                                std::memory_order_relaxed);
             }
             // While a window is open: read its hand's spell and both casters once (game thread).
             for (const auto& [actorId, hand] : open) {
@@ -536,7 +548,7 @@ namespace apmf::carrierprobe {
             {
                 std::scoped_lock lk(g_mx);
                 hits.swap(g_leafHits);
-                g_pending.store(!g_windows.empty() || !g_discoverQueue.empty(), std::memory_order_relaxed);
+                g_pending.store(!g_windows.empty() || !g_discoverQueue.empty() || !g_outcomes.empty(), std::memory_order_relaxed);
             }
             for (const auto& h : hits) {
                 auto& last = g_leafLogMs[h.actor];
@@ -553,8 +565,37 @@ namespace apmf::carrierprobe {
                              "dual start, same spell selected in both hands). Casters now: {}.{}",
                              apmf::log::Hex(h.actor), actor->GetName() ? actor->GetName() : "", LeafName(h.vt),
                              a_now - h.ms, hands, DroppedNote(Lane::kP3, dropped));
+                if (g_outcomes.size() < kMaxOutcomes) {
+                    auto* lc = actor->GetActorRuntimeData().magicCasters[0];
+                    g_outcomes.push_back({ h.actor, a_now, lc && lc->flags.any(RE::ActorMagicCaster::Flags::kDualCasting) });
+                    g_pending.store(true, std::memory_order_relaxed);
+                }
             }
             if (g_leafLogMs.size() > 256) g_leafLogMs.clear();
+        }
+
+        // Game thread, every frame while a record is pending: sample the left caster's dual bit; kOutcomeDelayMs after the `dual road` line print the
+        // outcome (the same reads as HandsDesc: both casters' state + spell, the spells selected in each hand), whatever castobserve watches.
+        void DrainOutcomes(std::uint64_t a_now) {
+            for (auto it = g_outcomes.begin(); it != g_outcomes.end();) {
+                auto* actor = RE::TESForm::LookupByID<RE::Actor>(it->actor);
+                if (!actor) { it = g_outcomes.erase(it); continue; }
+                auto* lc = actor->GetActorRuntimeData().magicCasters[0];
+                const bool dualL = lc && lc->flags.any(RE::ActorMagicCaster::Flags::kDualCasting);
+                it->sawDualL |= dualL;
+                if (a_now - it->ms < kOutcomeDelayMs) { ++it; continue; }
+                bool        anyDual = false;
+                const auto  hands   = HandsDesc(actor, anyDual);
+                std::uint32_t dropped = 0;
+                if (Budget(Lane::kP3, dropped))
+                    spdlog::info("[carrier P3] dual road outcome 0x{} '{}': dual bit L {} (ActorMagicCaster flags bit 0, now), seen set since the dual road line: {}; "
+                                 "casters {}; started dual: {}{}",
+                                 apmf::log::Hex(it->actor), actor->GetName() ? actor->GetName() : "", dualL ? 1 : 0, it->sawDualL ? "yes" : "no", hands,
+                                 it->sawDualL ? "yes (the left caster's dual bit was set after the AI entered the road)"
+                                              : "no (the dual bit was never set in the sampled frames)",
+                                 DroppedNote(Lane::kP3, dropped));
+                it = g_outcomes.erase(it);
+            }
         }
     }
 
@@ -895,6 +936,7 @@ namespace apmf::carrierprobe {
         const auto now = apmf::clock::MonotonicMs();
         DrainLeaves(now);
         DrainWindows(now);
+        DrainOutcomes(now);
         DrainDiscovered();
     }
 }
