@@ -49,6 +49,10 @@ namespace apmf::carrierprobe {
         // 0x545030, 1.7.104 0x5C2D00 all read [rcx+0xF8] & 1).
         static_assert(offsetof(RE::ActorMagicCaster, flags) == 0xF8);
         static_assert(offsetof(RE::BGSEquipSlot, parentSlots) == 0x20 && offsetof(RE::BGSEquipSlot, flags) == 0x38);
+        // selectedSpells follow magicCasters[4] directly (1.6.1170 0x6C3E70 reads the casters at actor+0x1A8 and the
+        // selected spells at +0x1C8 / +0x1D0; CommonLib's runtime-data block places them per runtime).
+        static_assert(offsetof(RE::Actor::ACTOR_RUNTIME_DATA, selectedSpells) ==
+                      offsetof(RE::Actor::ACTOR_RUNTIME_DATA, magicCasters) + 4 * sizeof(void*));
 
         // ---- the one shared line budget (all [carrier ...] lines), dropped lines counted and printed ----
         std::atomic<std::uint64_t> g_budgetSec{ 0 };

@@ -1696,6 +1696,8 @@ each call (review S1). `[CastSeats] EnableRowEquipAdmission`, armed only with al
 `RowEquipAdmissionArmed()`. (2) SKILL-GATE DENY: after an engine YES, an item whose (actor, spell) pair the skill gate
 ever admitted is refused while no live claim drives the form and `castclassify::SkillGateRefuses` still holds.
 INVARIANTS #20 argues both. **To admit another row: add its two item vtables to the list in `Install` and the count check.**
+`[Probe] bCarrierProbe` (`core/CarrierProbe.h`, P1 / P3) is called between the `bRowVerdict` block and block (1): it must stay above
+the admission, it reports the ENGINE's answer.
 - **What breaks:** moving block (1) above the deny-complete block (it would admit under another hand's claim); dropping
   the fleeing / already-applied tests (he equips and holds a spell the 0x06 seat refuses); ranking block (2) (it must
   withdraw what Harbinger let in whatever the priorities say); exempting by form alone in block (2) (review S4: the
@@ -2180,6 +2182,28 @@ and channel `Release`), dropped by `Reset` (ch.24 `ResetAll`). `g_mx` is a leaf 
 - **What breaks:** NoteAim is only safe inside the controller's own update (S1). P2 chained under any later 0x04 hook (the
   strict order's M3 seat takes this slot: install it over the probe, never instead of the chain).
 - **`[Probe] bRowVerdict`** lives in `core/EquipGate.cpp` (the engine's 0x0F for a claim's driven form, no-admission rows).
+
+### `native/core/CarrierProbe.{h,cpp}` + `CarrierProbeLogic.h` — `[Probe] bCarrierProbe`: the double proxy plan's probes P1 / P2 / P3 (PASSIVE, 2026-11-29)
+MFO `Docs/research/2026-11/double-proxy-plan.md` section 8, research in `Docs/research/carrier-probes-re.md`. Default OFF
+(`Install` reads the key, installs nothing, every feed returns on one relaxed load). Pure half `CarrierProbeLogic.h`, host
+test `tools/carrier_probe`. `g_mx` is a leaf lock, 20 lines/s shared budget with a dropped count.
+- **P1 item / Script 0x0F:** `equipgate::EquipGateThunk` calls `NoteShouldEquip` after the `bRowVerdict` block and BEFORE the
+  row admission (the ENGINE's answer), only for a live claim's driven form on its hand (`hasHandSeat`). It calls the item's
+  slot 0x0B `GetCategory` (a leaf read on all 30 spell / staff item classes, three runtimes). On the two Script item vtables
+  it replicates the engine's own order (fleeing, timer, afford, already applied) and puts an unexplained NO on the applies
+  test BY ELIMINATION.
+- **P1 timer seat (the ONE seat):** `CombatMagicCasterScript` slot 0x0C `NotifyStopCast`, chained FIRST, records
+  `{now, inventoryItem->effect->baseEffect->data.aiDelayTimer}` per actor. Installed only when the slot still holds the
+  engine's own function (AE `0x823080` / SE `0x786C30` / 1.7.104 `0x838570`), else refused by name and the timer reads
+  "not observed".
+- **P2 / P3 feeds:** `castobserve` calls `NoteAnimTag` (anim sink, watched actors only), `NoteCaster` (the census's
+  CheckStartCast / NotifyStartCast record), `NoteLeaf` (ch.7's leaf act, watched actors) and `Poll` (game thread, every
+  frame, top of `castobserve::Poll`). Windows open on `BeginCastLeft` / `BeginCastRight` and close on that hand's
+  `SpellFire_Event`, `CastStop`, `InterruptCast`, 10 tags or 4 s.
+- **What breaks:** the 0x0F call must stay before the admission (it reports the engine's answer). The Script 0x0C seat must
+  keep chaining first (the engine's timer write is the thing observed). P2 / P3 read only on the game thread
+  (`magicCasters[]` slot read, never `GetMagicCaster`). Caster types come from the census: `bCasterTypeCensus=0` leaves
+  P2's caster column "none".
 
 ### `native/core/AttackSelectProbe.{h,cpp}` — `[Probe] bAttackSelect`: the attack-selection probe (PASSIVE, 2026-10-27)
 ClickUp 86e3bw775, the combat-behaviour facet's design pass (principle 5: watch the engine's attack-selection points run
@@ -2734,7 +2758,8 @@ diagnosis lines for WATCHED actors (a live `kIntent_Cast` claim, refreshed every
 Recorders (`NoteEquip` / `NoteLeafAct` / `NoteCaster` / `NoteCheckCast` / `NoteStopCast`, any thread,
 leaf lock, no engine call) are fed by one line each in `core/EquipSink.cpp`, `core/ActionGate.cpp`
 `ActThunk`, `core/CasterTypeCensus.cpp` `Observe`, `core/CastGate.cpp` (engine NO and Harbinger deny) and
-`core/CastSeats.cpp` seat 0x07.
+`core/CastSeats.cpp` seat 0x07. The sink, `NoteCaster`, `NoteLeafAct` and the top of `Poll` also feed `core/CarrierProbe` (P2 / P3,
+no-ops with `[Probe] bCarrierProbe=0`).
 - **What breaks:** the recorders must stay observe-only and lock-leaf (never log or call the engine
   under `g_recMx`); string arguments are stored as pointers, so they must stay literals. The sink never
   reads the actor off its thread: the attribution is formatted on the game thread. The leaf-name map
