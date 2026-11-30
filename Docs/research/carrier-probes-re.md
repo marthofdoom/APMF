@@ -113,3 +113,78 @@ is asked on, whether PrepareDualCast is ever entered for it, and what the graph 
   10.5), and it has a dual road too. Already known there (section 5): a UseMagic package roots the actor and casts free.
   NOT read: whether the procedure accepts a 0xFF form in its spell parameter, what it does to the package stack, the
   parameter names behind indices 4, 5 and 10. No build before a second plan.
+
+## 6. H-C1 reads: the classify visitor, the concentration cost factor, the keyword destructor (DISASM 2026-11-30)
+
+Opus 5.5, 2026-11-30, branch `feat/hc1-carrier-row` (plan `_agentlogs/mfo/hc1-plan.md` step A). Read today, three runtimes.
+
+### 6.1 The classify visitor writes nothing but through KEEP-BEST (trap T2: the carrier may skip the chain)
+
+| | AE 1.6.1170 | SE 1.5.97 | 1.7.104 |
+|---|---|---|---|
+| visitor (CombatMagicItemData slot 1) | `0x81D830` | `0x7811F0` | `0x832D20` |
+| hostile bit getter (MGEF `+0x10`->`+0x68` bit 0) | `0x143430` | `0xF8590` | `0x1489C0` |
+| key hash (CRC table, writes only `[rcx]`) | `0xCC8460` | `0xC06570` | `0xCE25F0` |
+| KEEP-BEST | `0x81DBA0` | `0x7815A0` | `0x833090` |
+
+Body, the same on all three: key = archetype (MGEF `+0xC0`) `<<16` | primary AV byte (MGEF `+0xC4` when the archetype's
+info bit 1 is set, else 0xFF) `<<8` | hostile `<<1` | resolver `+0x4C` (self); hash it into a STACK slot; look the key up;
+on a hit call KEEP-BEST(resolver, effect, row, 1.0). Then, when the archetype is AV-keyed and the secondary AV (MGEF
+`+0xE0`) is not -1, the same with the secondary AV and weight MGEF `+0xBC` (`secondAVWeight`). Return 1. The only store
+outside `rsp` is inside KEEP-BEST. So a branch that calls KEEP-BEST itself and returns 1 without the chain loses
+nothing (no `+0x4D` byte, no duration, no count is written by the visitor).
+
+KEEP-BEST (AE, read in full): score = row fn20 x weight x (row `+0x4D`-dependent duration / area factor), then row fn28;
+it ADDS the score to resolver `+0x48`, and only when the score is strictly greater than `+0x38` AND the row's creator
+(`+0x18`) is non-null it writes `+0x38` = score, `+0x30` = effect, `+0x40` = the ROW pointer.
+
+### 6.2 The concentration cost factor is the kept row's minimum cast time GMST
+
+Item creation's cost helper (AE `0x81DA70` id 45323, SE `0x781450` id 43933, 1.7.104 `0x832F60`):
+`cost = MagicItem::CalculateCost(spell, attacker)`, then for a Concentration spell (AE `0x5C6850`) `cost *=
+[[resolver+0x40]+0x10]+8`. `resolver+0x40` is the row KEEP-BEST kept (6.1), the row's `+0x10` is a `RE::Setting*` (a GMST)
+and `+8` its float. So the factor is that row's MINIMUM CAST TIME. Decoded on all three runtimes from the static table
+(AE `0x20163B0`, SE `0x1DF2B00`, 1.7.104 `0x20B98D0`, 0x30 a row):
+
+| rows | GMST (default) |
+|---|---|
+| 0, 1, 2 (ValueModifier Health / Magicka / Stamina, hostile) | `fCombatMagicOffensiveMinCastTime` (3.0) |
+| 3, 4, 9, 10, 11, 12, 19, 22 (incl. both Script rows) | `fCombatMagicDefaultMinCastTime` (1.0) |
+| 5, 6, 7 | `fCombatMagicTargetEffectMinCastTime` (10.0) |
+| 8 | `fCombatMagicParalyzeMinCastTime` (2.0) |
+| 13 (Ward) | `fCombatMagicWardMinCastTime` (1.5) |
+| 14, 15 (Summon) | `fCombatMagicSummonMinCastTime` (15.0) |
+| 16 (Cloak) | `fCombatMagicCloakMinCastTime` (5.0) |
+| 17 (Light) | `fCombatMagicLightMinCastTime` (10.0) |
+| 18 (Invisibility) | `fCombatMagicInvisibilityMinCastTime` (15.0) |
+| 20 (Armor) | `fCombatMagicArmorMinCastTime` (15.0) |
+| 21 (Reanimate) | `fCombatMagicReanimateMinCastTime` (15.0) |
+
+Script row Setting objects: AE `0x1FFF628`, SE `0x1DDC3C8`, 1.7.104 `0x20A2A08` (all named
+`fCombatMagicDefaultMinCastTime`). The replica (`castclassify::CapacityRefuses`) reads the LIVE row's `+0x10` Setting
+(a GMST a plugin may change) and checks its name at install. A carrier copy is always kept on a Script row, so its factor
+is known. For a native spell the factor is known only when every row its effects can key carries the same Setting;
+otherwise the replica says "not judged".
+
+### 6.3 The keyword array of a SpellItem is freed with the allocator `RE::free` uses (step H allowed)
+
+SpellItem vtable slot 0 -> SpellItem dtor -> MagicItem dtor -> the BGSKeywordForm component dtor (`this+0x40`), which
+frees `keywords` (`+8`) with `MemoryManager::Deallocate(singleton, ptr, false)` and does not touch it otherwise:
+
+| | AE | SE | 1.7.104 |
+|---|---|---|---|
+| BGSKeywordForm base dtor | `0x1D2F40` | `0x187E90` | `0x1D8600` |
+| singleton it passes | `0x35F11E0` | `0x1EBD280` | `0x369A810` |
+| `MemoryManager::GetSingleton` (fork, ids 11141 / 11045) returns | `0x35F11E0` | `0x1EBD280` | `0x369A810` |
+| `Deallocate` (ids 68117 / 66861) | `0xCC4510` | `0xC02560` | `0xCDE6A0` |
+
+CommonLib's `RE::free(p)` is `MemoryManager::GetSingleton()->Deallocate(p, false)` (fork `include/RE/M/MemoryManager.h`),
+and `BGSKeywordForm::AddKeywords` allocates with `RE::calloc` from the same heap. So an OWNED keyword array on a pool copy is
+freed by the form's own destructor in the load purge, and `ResetAll` must not free it.
+
+### 6.4 `GetPermanentActorValue` on 1.7.104
+
+Character's ActorValueOwner vtable (1.7.104 `0x1923CE8`) slot 2 = `0x6C4E20` -> `0x6C62E0`, which reads the permanent
+modifier at actor `+0x23C` (Magicka) through `this - 0xB8`: the AVO sits at Actor `+0xB8`. Byte-identical to AE
+(`0x6B23A0` -> `0x6B3860`). So the capacity gate's permanent pool is the same expression on AE and 1.7.104 (SE `+0xB0` /
+`+0x234`). The replica calls it through `AsActorValueOwner()`, never by offset.
