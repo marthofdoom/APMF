@@ -117,10 +117,51 @@ namespace apmf::castclassify {
     };
     bool SkillGateRefuses(RE::Actor* a_actor, const RE::MagicItem* a_spell, SkillGateWhy* a_why = nullptr);
 
-    // PASSIVE, for the "[ch.8b] cast-execution CLAIMED" line (game thread): which of the engine's three
-    // pre-classification item tests the claimed spell fails natively for this actor (spell type, equip slot,
-    // minimum skill), and whether the skill-gate seat covers it. Empty when it passes all three.
+    // PASSIVE, for the "[ch.8b] cast-execution CLAIMED" line (GAME THREAD: since ABI v50 it calls the engine's
+    // MagicItem::CalculateCost through CapacityRefuses): which of the engine's pre-classification item tests the
+    // claimed spell fails natively for this actor (spell type, equip slot, minimum skill), whether the skill-gate seat
+    // covers it, and the magicka capacity gate after classification. Empty when it passes them all.
     std::string DescribeAdmission(RE::Actor* a_actor, const RE::MagicItem* a_spell);
+
+    // ---- THE MAGICKA CAPACITY GATE (ABI v50, H-C1; carrier-probes-re.md 4a / 6.2) ----
+    // The engine builds no combat item for a spell when its cost AV is Magicka (spell types kSpell / kLesserPower /
+    // kPoison), cost > 0 and the actor's PERMANENT Magicka (base + permanent modifier; a temporary fortify does not
+    // count) is below the cost. cost = MagicItem::CalculateCost(spell, actor) (perks and skill applied), times the kept
+    // row's minimum cast time GMST for a Concentration spell. No seat changes that.
+    struct CapacityWhy {
+        bool  asked         = false;   // a Magicka-cost spell type: the gate applies
+        bool  costRead      = false;   // the CalculateCost row verified on this runtime and the call was made
+        bool  concentration = false;
+        bool  factorKnown   = true;    // the concentration factor (the kept row's min cast time) is known
+        float cost          = 0.0f;    // CalculateCost(spell, actor), before the factor
+        float factor        = 1.0f;    // the min cast time GMST when concentration and known
+        float permanent     = 0.0f;    // GetPermanentActorValue(Magicka)
+        float current       = 0.0f;    // GetActorValue(Magicka), for the text only
+        std::uint8_t verdict = 0;      // apmf::carrier::Capacity
+    };
+    // THE ONE READER of this fact (DescribeAdmission, the carrier line in ControlMap::ApplyRequest and the carrier
+    // probe all call it). True when the engine will build NO item. "Not judged" (concentration factor unknown, or the
+    // CalculateCost row refused on this runtime) is never true. `a_scriptRow`: the item will be kept on a Script row
+    // (a carrier copy), so the factor is that row's. GAME THREAD ONLY (it calls the engine and walks perks): never
+    // from a seat, never from 0x0F.
+    bool CapacityRefuses(RE::Actor* a_actor, const RE::MagicItem* a_spell, CapacityWhy* a_why = nullptr,
+                         bool a_scriptRow = false);
+    // The sentence for a capacity result, empty when the gate passes or is not asked. `a_carrier` gives the carrier
+    // line's wording ("NO ITEM WILL BE BUILT ... The carrier row does not change the capacity gate.").
+    std::string CapacitySentence(const CapacityWhy& a_why, bool a_carrier);
+
+    // ---- THE CARRIER ROW (ABI v50, kCastFlag_CarrierRow, H-C1) ----
+    // Armed once, after every seat installed (plugin.cpp calls ArmCarrier right after castseats::Install): [CastSeats]
+    // EnableCarrierRow (default 1), the rowless Script row substitution verified (KEEP-BEST + the live 23-row table),
+    // both Script item vtables carry EquipGate's 0x0F seat, and the Script caster seats are installed. Any half missing:
+    // not armed, one WARN naming it, RequestCast refuses the flag by name and kCastSeat_CarrierRow is not reported.
+    void        ArmCarrier();
+    bool        CarrierArmed();            // any thread
+    const char* CarrierNotArmedReason();   // any thread; a static string
+
+    // Spell-level facts the carrier block of ControlMap::ApplyRequest decides on. Any thread, form data only.
+    bool SpellHealShaped(const RE::MagicItem* a_spell);         // any effect heal shaped (the heal road owns it)
+    bool SpellHasHostileEffect(const RE::MagicItem* a_spell);   // any effect hostile (the carrier's row: 9, else 22)
 
     // A spell with a SummonCreature or Reanimate effect (feat/apmf-buff-summon-seats, ClickUp
     // 86e3dvkwm). Seat 0 never forces its self flag (Reanimate's only row is the non-self one),

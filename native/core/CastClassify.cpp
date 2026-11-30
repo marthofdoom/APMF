@@ -6,6 +6,9 @@
 #include "core/ControlMap.h"
 #include "core/CastClassify.h"
 #include "core/FacetAttribution.h"   // Harbinger 1b: seat 0's claim-driven answers ranked on the Cast facet
+#include "core/CarrierLogic.h"       // ABI v50: CarrierRowFor, CapacityVerdict
+#include "core/EquipGate.h"          // ABI v50: ScriptItemsHooked (arming the carrier)
+#include "core/CastSeats.h"          // ABI v50: CoverageMask (arming the carrier)
 
 #include <cstring>
 #include <set>
@@ -376,6 +379,17 @@ namespace apmf::castclassify {
         KeepBest_t  g_keepBestRowless = nullptr;   // KeepBestRow, verified separately from the heal road's
         const void* g_scriptRow[2]{};      // [0] beneficial (row 22), [1] hostile (row 9)
 
+        // ABI v50 (carrier-probes-re.md 6.2): each table row's +0x10 is that row's MINIMUM CAST TIME GMST, the factor the
+        // engine's capacity gate multiplies a Concentration spell's cost by. Read from the LIVE table at Install, each
+        // checked by name; g_rowMinCastOk false -> every concentration capacity is "not judged".
+        const RE::Setting* g_rowMinCast[kTableRows]{};
+        bool               g_rowMinCastOk = false;
+
+        // ABI v50 CARRIER ROW: armed once by ArmCarrier (main thread, after every seat installed), read relaxed.
+        std::atomic<bool>        g_carrierOk{ false };
+        std::atomic<const char*> g_carrierWhy{ "the carrier row is not armed yet (ArmCarrier has not run)" };
+        std::set<std::pair<RE::FormID, RE::FormID>> g_carrierLogged;   // guarded by g_healLogMx
+
         std::set<std::tuple<RE::FormID, RE::FormID, std::uint8_t>> g_rowlessLogged;   // guarded by g_healLogMx
 
         bool AvKeyed(std::int32_t a_arch) {
@@ -725,6 +739,63 @@ namespace apmf::castclassify {
             auto*      selfFlag = reinterpret_cast<std::uint8_t*>(bytes + kSelfFlagOffset);
             const auto before   = *selfFlag;
 
+            // ---- ABI v50 CARRIER ROW (H-C1 plan 1.4) ----
+            // The deliberating actor's live, outranking claim drives a CARRIER copy and this resolver classifies that
+            // copy: hand EVERY effect to KEEP-BEST with the spell's ONE Script row (9 any hostile, 22 beneficial) and do
+            // not ask the engine's own keying (the chain is not called; carrier-probes-re.md 6.1: the visitor writes
+            // nothing but through KEEP-BEST). ServeRowless's own call without the chain: the engine's KEEP-BEST still
+            // picks which effect the item keeps. The self flag is not touched. Read from the snapshot's `carrier`
+            // field, never from the raw flag. When the claim does not outrank, the engine classifies the copy alone
+            // (Harbinger 1b) and EquipGate's carrier deny keeps the claim off that native-row item.
+            if (g_carrierOk.load(std::memory_order_relaxed) && spellPtr && ccPtr && a_effect &&
+                apmf::ControlMap::Get().ControlledCount() != 0) {
+                auto  attPtr = ccPtr->attackerHandle.get();
+                auto* actor  = attPtr.get();
+                if (actor) {
+                    const RE::FormID    fid       = actor->GetFormID();
+                    const RE::FormID    spellForm = spellPtr->GetFormID();
+                    apmf::CastSeatClaim seat{};
+                    if (apmf::ControlMap::Get().TryGetCastSeatClaimForForm(fid, spellForm, seat) && seat.targetHandle &&
+                        seat.carrier && seat.proxy == spellForm && ClaimOutranksClassify(fid, spellForm, oit->second, true)) {
+                        const auto* eff     = reinterpret_cast<const RE::Effect*>(a_effect);
+                        const bool  hostile = SpellHasHostileEffect(spellPtr);
+                        const auto  row     = apmf::carrier::CarrierRowFor(hostile);
+                        if (eff->baseEffect) g_keepBestRowless(a_this, eff, g_scriptRow[hostile ? 1 : 0], 1.0f);
+                        t_served = static_cast<std::int8_t>(row);
+                        // Explained-zero capture, as after the chain below: the lift must still explain a 0 (trap T9).
+                        if (t_capArmed && static_cast<const RE::TESForm*>(spellPtr) == t_cap.spell) {
+                            if (t_cap.count < apmf::castclassify::ScoreCapture::kMax)
+                                t_cap.e[t_cap.count++] = { eff, *selfFlag, t_served };
+                            else
+                                t_cap.overflow = true;
+                        }
+                        bool say = false;
+                        {
+                            std::scoped_lock lk(g_healLogMx);
+                            say = g_carrierLogged.emplace(fid, spellForm).second;
+                        }
+                        if (say) {
+                            int native = -1;
+                            if (const auto* main = MainEffect(spellPtr); main && main->baseEffect) {
+                                const auto* m    = main->baseEffect;
+                                const auto  arch = static_cast<std::int32_t>(m->GetArchetype());
+                                native = RowForKey(arch,
+                                                   AvKeyed(arch) ? static_cast<std::uint8_t>(static_cast<std::int32_t>(m->data.primaryAV) & 0xFF)
+                                                                 : static_cast<std::uint8_t>(0xFF),
+                                                   before, static_cast<std::uint8_t>(m->IsHostile() ? 1 : 0));
+                            }
+                            spdlog::info("[ch.8b seat 0] 0x{} CLASSIFY carrier copy 0x{} '{}' of spell 0x{}: served Script row {} "
+                                         "(every effect handed with that row), the engine's own keying is not asked (its main "
+                                         "effect's native row would have been {}).",
+                                         apmf::log::Hex(fid), apmf::log::Hex(spellForm),
+                                         spellPtr->GetName() ? spellPtr->GetName() : "?", apmf::log::Hex(seat.spell), row,
+                                         native >= 0 ? std::to_string(native) : std::string("none"));
+                        }
+                        return 1;   // the visitor's own "continue" (AE 0x81D9C1: the original returns 1 always)
+                    }
+                }
+            }
+
             // Only a spell the ctor did NOT already mark self-delivery is ever a
             // candidate here -- a genuine self-heal needs no help (J9: forcing
             // +0x4c changes classification and nothing else, so touching an
@@ -761,8 +832,10 @@ namespace apmf::castclassify {
                         // claim whenever the other hand happens to have the higher
                         // basis. See ControlMap::TryGetCastSeatClaimForForm.
                         apmf::CastSeatClaim seat{};
+                        // ABI v50: a carrier copy's decision was made (and counted) by the carrier branch above; when
+                        // it did not outrank, the engine classifies the copy alone, so the force never runs for it.
                         if (apmf::ControlMap::Get().TryGetCastSeatClaimForForm(fid, spellForm, seat) && seat.targetHandle &&
-                            ClaimOutranksClassify(fid, spellForm, oit->second, true)) {
+                            !seat.carrier && ClaimOutranksClassify(fid, spellForm, oit->second, true)) {
                             // HOSTILE GUARD (2026-09-06, offense-seat-scope). The rescue
                             // exists SOLELY because the 23-row table has no row for
                             // (Health, self=0, hostile=0) -- a HOSTILE claim (e.g.
@@ -829,7 +902,7 @@ namespace apmf::castclassify {
                                     spellPtr->GetName() ? spellPtr->GetName() : "?", before,
                                     effHostile ? "EFFECT" : "SPELL (hostile effect in spell)");
                             }
-                        } else if (LogDue(fid, spellForm)) {
+                        } else if (!seat.carrier && LogDue(fid, spellForm)) {   // a carrier copy has its own line
                             // Diagnostic only (never decisional): TryGetCastSeatClaimForForm
                             // just said no LIVE claim on this actor drives THIS spell. Peek
                             // the actor-wide floor (any hand) purely to keep the field log's
@@ -1087,8 +1160,163 @@ namespace apmf::castclassify {
                              apmf::log::Hex(why.effect), why.av, why.need, why.have,
                              SkillGateInstalled() ? "the skill-gate seat admits it while this claim drives it"
                                                   : "the skill-gate seat is NOT installed, so it gets no combat item");
+        // ABI v50: the magicka capacity gate after classification (an engine call: game thread, see the header).
+        CapacityWhy cap{};
+        CapacityRefuses(a_actor, a_spell, &cap);
+        s += CapacitySentence(cap, false);
         return s;
     }
+
+    // ---- THE MAGICKA CAPACITY GATE (ABI v50) ----
+    namespace {
+        // The minimum cast time GMST of the row KEEP-BEST will keep for a CLAIMED `a_spell` (seat 0 keys it with the
+        // delivery's self flag, forced to 1 for a beneficial non-placement claim), when every creator row its effects
+        // can key carries the same GMST; null when they differ or the GMSTs were not found. A spell that keys no
+        // creator row is served on a Script row (rowless) or the Restore row (heal): both carry the default.
+        const RE::Setting* ClaimedMinCast(const RE::MagicItem* a_spell) {
+            if (!g_rowMinCastOk || !a_spell) return nullptr;
+            const bool         hostile = SpellHasHostileEffect(a_spell);
+            const std::uint8_t self =
+                (a_spell->GetDelivery() == RE::MagicSystem::Delivery::kSelf || (!hostile && !IsPlacementSpell(a_spell))) ? 1 : 0;
+            const RE::Setting* found = nullptr;
+            bool               mixed = false;
+            auto take = [&](int a_row) {
+                if (a_row < 0 || !kExpectedRows[static_cast<std::size_t>(a_row)].creator) return;
+                const auto* s = g_rowMinCast[static_cast<std::size_t>(a_row)];
+                if (!found) found = s;
+                else if (found != s) mixed = true;
+            };
+            for (const auto* e : a_spell->effects) {
+                if (!e || !e->baseEffect) continue;
+                const auto* m    = e->baseEffect;
+                const auto  arch = static_cast<std::int32_t>(m->GetArchetype());
+                const auto  host = static_cast<std::uint8_t>(m->IsHostile() ? 1 : 0);
+                const bool  avk  = AvKeyed(arch);
+                take(RowForKey(arch, avk ? static_cast<std::uint8_t>(static_cast<std::int32_t>(m->data.primaryAV) & 0xFF)
+                                         : static_cast<std::uint8_t>(0xFF),
+                               self, host));
+                const auto sav = static_cast<std::int32_t>(m->data.secondaryAV);
+                if (avk && sav != -1) take(RowForKey(arch, static_cast<std::uint8_t>(sav & 0xFF), self, host));
+            }
+            if (mixed) return nullptr;
+            return found ? found : g_rowMinCast[hostile ? kScriptHostileRow : kScriptBeneficialRow];
+        }
+    }
+
+    bool CapacityRefuses(RE::Actor* a_actor, const RE::MagicItem* a_spell, CapacityWhy* a_why, bool a_scriptRow) {
+        CapacityWhy w{};
+        if (a_actor && a_spell) {
+            const auto type = a_spell->GetSpellType();
+            w.asked = type == RE::MagicSystem::SpellType::kSpell || type == RE::MagicSystem::SpellType::kLesserPower ||
+                      type == RE::MagicSystem::SpellType::kPoison;   // the cost AV is Magicka (AE 0x5C6670)
+            if (w.asked) {
+                w.concentration = a_spell->GetCastingType() == RE::MagicSystem::CastingType::kConcentration;
+                if (auto* avo = a_actor->AsActorValueOwner()) {
+                    w.permanent = avo->GetPermanentActorValue(RE::ActorValue::kMagicka);
+                    w.current   = avo->GetActorValue(RE::ActorValue::kMagicka);
+                }
+                // The one new id-based engine call of ABI v50, verified once (VerifiedAddresses row
+                // CastClassify.MagicItem.CalculateCost). Refused -> "not read", never a guessed cost.
+                static const bool costOk = apmf::allowance::SeatVerified(
+                    REL::Relocation<std::uintptr_t>{ RE::Offset::MagicItem::CalculateCost }.address(),
+                    "CastClassify.MagicItem.CalculateCost");
+                if (costOk) {
+                    w.cost     = a_spell->CalculateMagickaCost(a_actor);
+                    w.costRead = true;
+                }
+                if (w.concentration) {
+                    const RE::Setting* f = a_scriptRow ? (g_rowMinCastOk ? g_rowMinCast[kScriptBeneficialRow] : nullptr)
+                                                       : ClaimedMinCast(a_spell);
+                    w.factorKnown = f != nullptr;
+                    if (f) w.factor = f->GetFloat();
+                }
+            }
+        }
+        const auto v = !w.asked     ? apmf::carrier::Capacity::kNotAsked
+                       : !w.costRead ? apmf::carrier::Capacity::kNotJudged
+                                     : apmf::carrier::CapacityVerdict(true, w.cost, w.permanent, w.concentration,
+                                                                      w.factorKnown, w.factor);
+        w.verdict = static_cast<std::uint8_t>(v);
+        if (a_why) *a_why = w;
+        return v == apmf::carrier::Capacity::kRefuses;
+    }
+
+    std::string CapacitySentence(const CapacityWhy& a_why, bool a_carrier) {
+        using apmf::carrier::Capacity;
+        const auto v = static_cast<Capacity>(a_why.verdict);
+        if (v == Capacity::kNotAsked) return {};
+        const float real = apmf::carrier::CapacityCost(a_why.cost, a_why.concentration, a_why.factor);
+        const std::string costText =
+            a_why.concentration && a_why.factorKnown
+                ? fmt::format("real cost {:.1f} ({:.1f} per second x the row's minimum cast time {:.2f})", real, a_why.cost, a_why.factor)
+                : fmt::format("real cost {:.1f}", a_why.cost);
+        if (v == Capacity::kNotJudged) {
+            if (!a_why.costRead)
+                return " Engine item tests: magicka capacity: real cost not read on this runtime (row refused), NOT judged.";
+            return fmt::format(" Engine item tests: concentration: the engine multiplies the cost ({:.1f} per second) by a "
+                               "factor this replica does not have (the effects key rows with different minimum cast times), "
+                               "capacity NOT judged (permanent magicka {:.0f}).",
+                               a_why.cost, a_why.permanent);
+        }
+        if (v == Capacity::kRefuses) {
+            if (a_carrier)
+                return fmt::format(" NO ITEM WILL BE BUILT (magicka capacity: permanent {:.0f} < {}). The carrier row does not "
+                                   "change the capacity gate.",
+                                   a_why.permanent, costText);
+            return fmt::format(" Engine item tests: magicka capacity: permanent pool {:.0f} < {} (a temporary fortify or lend "
+                               "does not count; current magicka {:.0f}), so the combat AI gives it NO item (no seat changes "
+                               "that).",
+                               a_why.permanent, costText, a_why.current);
+        }
+        // kPasses: nothing for DescribeAdmission, a short confirmation on the carrier line.
+        return a_carrier ? fmt::format(" Magicka capacity: permanent {:.0f} >= {}, item expected.", a_why.permanent, costText)
+                         : std::string{};
+    }
+
+    // ---- THE CARRIER ROW (ABI v50) ----
+    bool SpellHealShaped(const RE::MagicItem* a_spell) {
+        if (!a_spell) return false;
+        for (const auto* e : a_spell->effects)
+            if (LooseHealShaped(e)) return true;
+        return false;
+    }
+
+    void ArmCarrier() {
+        const char* why = nullptr;
+        if (!ReadIniFlag("EnableCarrierRow", 1))
+            why = "[CastSeats] EnableCarrierRow=0 (set in APMF.ini)";
+        else if (g_orig.empty())
+            why = "seat 0 (classify) is not installed on this runtime";
+        else if (!g_rowlessOk)
+            why = "the rowless Script row substitution is not enabled (KEEP-BEST self-check or the live classify table, see "
+                  "the [ch.8b seat 0] lines)";
+        else if (!apmf::equipgate::ScriptItemsHooked())
+            why = "the Script item vtables do not both carry EquipGate's 0x0F seat";
+        else if ((apmf::castseats::CoverageMask() & APMF_API::kCastSeat_Script) == 0)
+            why = "the Script caster seats are not installed (kCastSeat_Script clear)";
+        if (why) {
+            g_carrierWhy.store(why, std::memory_order_release);
+            spdlog::warn("[ch.8b carrier] NOT armed (ABI v50): {} -- a kCastFlag_CarrierRow request is refused and "
+                         "kCastSeat_CarrierRow is not reported.",
+                         why);
+            return;
+        }
+        g_carrierWhy.store("", std::memory_order_release);
+        g_carrierOk.store(true, std::memory_order_release);
+        spdlog::info("[ch.8b carrier] armed (ABI v50): a kCastFlag_CarrierRow claim drives a pool copy keyed on Script row 9 "
+                     "(hostile) / 22 (beneficial); the Script item is admitted on the claimed hand past the shared timer and "
+                     "the foe tests. Explained-zero lift {}. Capacity replica: real cost {}, concentration factor {}.",
+                     g_zeroModelOk.load(std::memory_order_acquire)
+                         ? "verified"
+                         : "NOT verified on this runtime: a carrier copy whose Script row term (aiScore) is 0 scores 0 and "
+                           "may never be selected (no fallback)",
+                     "read through the CastClassify.MagicItem.CalculateCost row (checked at the first use)",
+                     g_rowMinCastOk ? "known (row GMSTs)" : "NOT known (concentration not judged)");
+    }
+
+    bool CarrierArmed() { return g_carrierOk.load(std::memory_order_acquire); }
+
+    const char* CarrierNotArmedReason() { return g_carrierWhy.load(std::memory_order_acquire); }
 
     void InstallSkillGate() {
         if (REL::Module::IsVR()) return;
@@ -1278,6 +1506,29 @@ namespace apmf::castclassify {
                 g_scriptRow[0]    = reinterpret_cast<const void*>(rowB);
                 g_scriptRow[1]    = reinterpret_cast<const void*>(rowH);
                 g_rowlessOk       = true;
+                // ABI v50: the rows' minimum cast time GMSTs (the concentration cost factor). The two Script rows must be
+                // fCombatMagicDefaultMinCastTime (DISASM on all three runtimes), every row an fCombatMagic*MinCastTime.
+                std::string mcBad;
+                for (std::size_t i = 0; i < kTableRows; ++i) {
+                    const auto* s = *reinterpret_cast<const RE::Setting* const*>(tbl.address() + i * kRowSize + 0x10);
+                    const std::string_view n = s ? std::string_view(s->GetName()) : std::string_view{};
+                    const bool script = i == kScriptHostileRow || i == kScriptBeneficialRow;
+                    if (!s || !n.starts_with("fCombatMagic") || !n.ends_with("MinCastTime") ||
+                        (script && n != "fCombatMagicDefaultMinCastTime")) {
+                        if (mcBad.empty()) mcBad = fmt::format("row {} +0x10 is {}", i, s ? fmt::format("'{}'", n) : "null");
+                        continue;
+                    }
+                    g_rowMinCast[i] = s;
+                }
+                g_rowMinCastOk = mcBad.empty();
+                if (g_rowMinCastOk)
+                    spdlog::info("[ch.8b seat 0] capacity replica: every row's minimum cast time GMST found (the Script rows' "
+                                 "fCombatMagicDefaultMinCastTime = {:.2f}).",
+                                 g_rowMinCast[kScriptBeneficialRow]->GetFloat());
+                else
+                    spdlog::warn("[ch.8b seat 0] capacity replica: {}: a Concentration spell's capacity is NOT judged "
+                                 "(never a guessed factor).",
+                                 mcBad);
                 spdlog::info("[ch.8b seat 0] rowless row substitution enabled (KeepBestRow 0x{}, Script rows 0x{} "
                              "beneficial / 0x{} hostile; all 23 table rows match).",
                              apmf::log::Hex(kb.address(), 16), apmf::log::Hex(rowB, 16), apmf::log::Hex(rowH, 16));

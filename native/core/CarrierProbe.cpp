@@ -4,6 +4,9 @@
 #include "core/Allowance.h"
 #include "core/CarrierProbeLogic.h"
 #include "core/CastSeats.h"   // EffectAlreadyOn: the engine's "already applied" test (0x81E400) from form data
+#include "core/CastClassify.h"   // H-C1: CapacityRefuses (the capacity line's real cost, the one reader)
+#include "core/CarrierLogic.h"   // H-C1: Capacity (the verdict names)
+#include "core/ControlMap.h"     // H-C1: the claim's carrier field (the capacity line's factor)
 #include "core/Clock.h"
 #include "core/Log.h"
 
@@ -273,17 +276,22 @@ namespace apmf::carrierprobe {
             }
             std::uint32_t dropped = 0;
             if (!log || !Budget(Lane::kP1Item, dropped)) return;
-            spdlog::info("[carrier P1] Script timer: 0x{} spell 0x{} controller {} -- the Script caster's NotifyStopCast (0x0C) "
-                         "set the ONE Script delay timer on this controller's blackboard to {:.2f} s (effect 0x{}'s aiDelayTimer; "
-                         "AI clock {:.2f} s; write {} on this controller). Before it: {}. Every Script item of his waits this "
-                         "long (in AI-clock time: menus and pause stop it) at its 0x0F.{}",
-                         apmf::log::Hex(fid), apmf::log::Hex(spell), static_cast<void*>(a_cc), delay, apmf::log::Hex(mgef), stamp,
-                         writes,
-                         !had ? std::string("never set on this controller")
-                              : fmt::format("set {:.2f} s ago (AI clock) by spell 0x{} ({:.2f} s), {:.2f} s left", stamp - before.stamp,
-                                            apmf::log::Hex(before.spell), before.delay,
-                                            (std::max)(0.0f, TimerLeftSec(before.stamp, before.delay, stamp))),
-                         DroppedNote(Lane::kP1Item, dropped));
+            // H-C1 amendment 3: a NONZERO written delay is hole H1 of the carrier plan (it delays his NATIVE Script spells
+            // by the kept effect's aiDelayTimer), so it is a WARN with its own prefix, never lost in a census.
+            const auto msg = fmt::format(
+                "[carrier P1] Script timer{}: 0x{} spell 0x{} controller {} -- the Script caster's NotifyStopCast (0x0C) "
+                "set the ONE Script delay timer on this controller's blackboard to {:.2f} s (effect 0x{}'s aiDelayTimer; "
+                "AI clock {:.2f} s; write {} on this controller). Before it: {}. Every Script item of his waits this "
+                "long (in AI-clock time: menus and pause stop it) at its 0x0F.{}",
+                delay > 0.0f ? " NONZERO (hole H1)" : "", apmf::log::Hex(fid), apmf::log::Hex(spell), static_cast<void*>(a_cc),
+                delay, apmf::log::Hex(mgef), stamp, writes,
+                !had ? std::string("never set on this controller")
+                     : fmt::format("set {:.2f} s ago (AI clock) by spell 0x{} ({:.2f} s), {:.2f} s left", stamp - before.stamp,
+                                   apmf::log::Hex(before.spell), before.delay,
+                                   (std::max)(0.0f, TimerLeftSec(before.stamp, before.delay, stamp))),
+                DroppedNote(Lane::kP1Item, dropped));
+            if (delay > 0.0f) spdlog::warn("{}", msg);
+            else spdlog::info("{}", msg);
         }
 
         // ---- P1: Script item vtables (the gate breakdown) ----
@@ -939,16 +947,37 @@ namespace apmf::carrierprobe {
         auto* sp = a_driven ? RE::TESForm::LookupByID<RE::SpellItem>(a_driven) : nullptr;
         std::uint32_t dropped = 0;
         if (!Budget(Lane::kP1Item, dropped)) return;
-        spdlog::info("[carrier P1] capacity 0x{} '{}' form 0x{} '{}': permanent magicka {:.0f} (base + permanent modifier {:.0f}; the engine builds the combat item only when this >= "
-                     "the spell's cost), temporary modifier {:.0f}, damage {:.0f}, current {:.0f}; record cost {} ({}); the real cost (MagicItem::CalculateMagickaCost) is not read here "
-                     "(an id-based call needs a verified address row): MFO's test notes log each spell's cost and his permanent magicka{}",
+        // The real cost and the verdict through the ONE capacity reader (castclassify::CapacityRefuses, game thread: the
+        // census Poll runs on the pump). A carrier copy is kept on a Script row, so its concentration factor is that row's.
+        CastSeatClaim seat{};
+        const bool isCarrier = ControlMap::Get().TryGetCastSeatClaimForForm(a_actor, a_driven, seat) && seat.carrier;
+        castclassify::CapacityWhy cap{};
+        castclassify::CapacityRefuses(actor, sp, &cap, isCarrier);
+        using carrier::Capacity;
+        const auto        v = static_cast<Capacity>(cap.verdict);
+        const std::string real =
+            !cap.asked      ? std::string("not asked (the cost AV is not Magicka)")
+            : !cap.costRead ? std::string("not read on this runtime (row refused)")
+                            : fmt::format("{:.1f}{}", cap.cost,
+                                          cap.concentration ? (cap.factorKnown ? fmt::format(" per second x min cast time {:.2f}", cap.factor)
+                                                                               : std::string(" per second x an unknown factor"))
+                                                            : std::string());
+        spdlog::info("[carrier P1] capacity 0x{} '{}' form 0x{} '{}'{}: real cost {} (MagicItem::CalculateCost for him), record cost {} ({}), "
+                     "permanent magicka {:.0f} (base + permanent modifier {:.0f}), temporary modifier {:.0f}, damage {:.0f}, current {:.0f} "
+                     "-> item expected: {}{}",
                      apmf::log::Hex(a_actor), actor->GetName() ? actor->GetName() : "", apmf::log::Hex(a_driven), sp && sp->GetName() ? sp->GetName() : "?",
+                     isCarrier ? " (carrier copy)" : "", real, sp ? static_cast<int>(sp->data.costOverride) : -1,
+                     sp ? (sp->data.flags.any(RE::SpellItem::SpellFlag::kCostOverride) ? "override" : "auto") : "not a spell",
                      avo->GetPermanentActorValue(RE::ActorValue::kMagicka),
                      actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kPermanent, RE::ActorValue::kMagicka),
                      actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kMagicka),
                      actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka),
-                     avo->GetActorValue(RE::ActorValue::kMagicka), sp ? static_cast<int>(sp->data.costOverride) : -1,
-                     sp ? (sp->data.flags.any(RE::SpellItem::SpellFlag::kCostOverride) ? "override" : "auto-calculated") : "not a spell",
+                     avo->GetActorValue(RE::ActorValue::kMagicka),
+                     v == Capacity::kRefuses   ? "NO"
+                     : v == Capacity::kPasses  ? "yes"
+                     : v == Capacity::kNotAsked ? "yes (the gate is not asked)"
+                     : cap.costRead            ? "not judged (concentration)"
+                                               : "not judged (cost not read)",
                      DroppedNote(Lane::kP1Item, dropped));
     }
 

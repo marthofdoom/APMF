@@ -10,10 +10,13 @@
 #include "core/CastSeats.h"         // ABI v46: EffectAlreadyOn (the row equip admission)
 #include "core/Sources.h"            // RegisterCallSeat: the Light darkness seat in the source census
 #include "core/CarrierProbe.h"         // [Probe] bCarrierProbe: P1 item / Script 0x0F lines, P3 both-hands item
+#include "core/CarrierLogic.h"         // ABI v50: the carrier admission's decision
+#include "core/CastProxy.h"            // ABI v50: IsCarrierForm (the carrier deny, any thread)
 
 #include <cstring>
 #include <intrin.h>
 #include <map>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -250,6 +253,39 @@ namespace apmf::equipgate {
         std::atomic<bool>                  g_ownRowEquipOn{ false };  // Ward, Bound Item
         std::atomic<std::uint32_t>         g_rowEquipFlips{ 0 };
         std::atomic<std::uint32_t>         g_skillDenies{ 0 };
+
+        // ABI v50 CARRIER ROW (H-C1). The two SCRIPT item vtables (MagicScript / StaffScript), resolved once at Install
+        // from the vtables this Install hooked. Kept apart from g_rowItemVts on purpose (that map also gates the
+        // bRowVerdict probe and the g_rowEquipOn arm): a missing Script vtable never disarms another row.
+        std::atomic<std::uintptr_t>        g_scriptItemVt[2]{};
+        std::atomic<bool>                  g_carrierEquipOn{ false };   // both Script item vtables carry the seat
+        std::atomic<std::uint32_t>         g_carrierFlips{ 0 };
+        std::atomic<std::uint32_t>         g_carrierDenies{ 0 };
+        std::set<std::pair<RE::FormID, RE::FormID>> g_carrierNativeLogged;   // guarded by g_rlMx
+        bool IsScriptItemVt(std::uintptr_t a_vt) {
+            return a_vt != 0 && (a_vt == g_scriptItemVt[0].load(std::memory_order_relaxed) ||
+                                 a_vt == g_scriptItemVt[1].load(std::memory_order_relaxed));
+        }
+
+        // The engine's afford test for a spell item (the row admission's S2, carrier-probes-re.md section 3 (4)): a
+        // Magicka-cost spell type whose item cost (CombatInventoryItemMagic::currentAV) is > 0 must be BELOW current
+        // Magicka. A staff is not asked (the cast enforces the charge). The ONE reader for both admissions.
+        bool SpellItemBroke(RE::CombatInventoryItem* a_this, RE::CombatController* a_cc, const RE::MagicItem* a_spell,
+                            float& a_cost, float& a_magicka) {
+            a_cost = a_magicka = 0.0f;
+            if (!a_spell || !a_spell->Is(RE::FormType::Spell)) return false;
+            const auto st = a_spell->GetSpellType();
+            if (st != RE::MagicSystem::SpellType::kSpell && st != RE::MagicSystem::SpellType::kLesserPower &&
+                st != RE::MagicSystem::SpellType::kPoison)
+                return false;
+            a_cost = static_cast<RE::CombatInventoryItemMagic*>(a_this)->currentAV;
+            if (!(a_cost > 0.0f)) return false;
+            auto attPtr = a_cc->attackerHandle.get();
+            auto* avo   = attPtr ? attPtr->AsActorValueOwner() : nullptr;
+            if (!avo) return false;
+            a_magicka = avo->GetActorValue(RE::ActorValue::kMagicka);
+            return !(a_magicka > a_cost);
+        }
         thread_local bool           t_darkArmed   = false;
         thread_local bool           t_darkFlipped = false;
         std::atomic<std::uint64_t>  g_darkFlips{ 0 };
@@ -670,7 +706,9 @@ namespace apmf::equipgate {
                 // `hasHandSeat`/`handSeat` above -- no separate handOk re-check needed.
                 const RE::FormID driven = hasHandSeat ? (handSeat.proxy ? handSeat.proxy : handSeat.spell) : 0;
 
-                if (hasHandSeat && driven != 0 && subjectForm == driven &&
+                // ABI v50: never for a CARRIER copy. Its Restore item would be a NATIVE-row item (trap T1); it falls
+                // through to the carrier deny below, which refuses it loudly.
+                if (hasHandSeat && driven != 0 && subjectForm == driven && !handSeat.carrier &&
                     castWins("the Restore seat's non-chaining YES for the claim's driven form")) {
                     if (LogDue(fid, subjectForm)) {
                         // feat/0x0f-callsite-log: slot 0x0B GetCategory via the vtable
@@ -938,22 +976,8 @@ namespace apmf::equipgate {
                         wardLow = !avo || rowequip::WardTooLow(share, g_wardEquipLimit->GetFloat());
                     }
                     // S2: the engine's afford test for a spell item (see the banner). The cost is the item's own.
-                    bool  broke = false;
                     float cost = 0.0f, magicka = 0.0f;
-                    if (!fleeing && !applied && spell && spell->Is(RE::FormType::Spell)) {
-                        const auto st = spell->GetSpellType();
-                        if (st == RE::MagicSystem::SpellType::kSpell || st == RE::MagicSystem::SpellType::kLesserPower ||
-                            st == RE::MagicSystem::SpellType::kPoison) {
-                            cost = static_cast<RE::CombatInventoryItemMagic*>(a_this)->currentAV;
-                            if (cost > 0.0f) {
-                                auto attPtr = a_cc->attackerHandle.get();
-                                if (auto* avo = attPtr ? attPtr->AsActorValueOwner() : nullptr) {
-                                    magicka = avo->GetActorValue(RE::ActorValue::kMagicka);
-                                    broke   = !(magicka > cost);
-                                }
-                            }
-                        }
-                    }
+                    const bool broke = !fleeing && !applied && SpellItemBroke(a_this, a_cc, spell, cost, magicka);
                     const char* cls     = ResolveTypeName(vt);
                     const auto keep = rowequip::Decide(row, fleeing, onTarget, onCaster, wardLow, broke);
                     if (keep == rowequip::Keep::kAdmit) {
@@ -980,8 +1004,77 @@ namespace apmf::equipgate {
                                      g_rowEquipFlips.load(std::memory_order_relaxed));
                 }
             }
+            // CARRIER ADMISSION (ABI v50, H-C1): the claim's CARRIER copy on its own hand, on the Script item. Overrides
+            // the Script item's shared timer, "applies to the target" and "already applied" asked of the foe
+            // (carrier-probes-re.md section 3: 2, 6, 5). Kept: fleeing, already applied on the CLAIM's target, afford.
+            if (!engineSays && a_cc && fid != 0 && subjectForm != 0 && hasHandSeat && handSeat.carrier &&
+                subjectForm == handSeat.proxy && g_carrierEquipOn.load(std::memory_order_relaxed) && IsScriptItemVt(vt) &&
+                (apmf::castseats::CoverageMask() & APMF_API::kCastSeat_Script) != 0 && castWins("the carrier admission")) {
+                const bool  fleeing  = a_cc->state && a_cc->IsFleeing();
+                auto        tgtPtr   = handSeat.targetHandle.get();
+                auto*       spell    = a_this->item ? a_this->item->As<RE::MagicItem>() : nullptr;
+                const bool  onTarget = !fleeing && spell && apmf::castseats::EffectAlreadyOn(tgtPtr.get(), spell);
+                float       cost = 0.0f, magicka = 0.0f;
+                const bool  broke = !fleeing && !onTarget && SpellItemBroke(a_this, a_cc, spell, cost, magicka);
+                const auto  keep  = apmf::carrier::Decide(fleeing, onTarget, broke);
+                if (keep == apmf::carrier::Keep::kAdmit) {
+                    engineSays = true;
+                    g_carrierFlips.fetch_add(1, std::memory_order_relaxed);
+                }
+                if (DarkLineDue(fid, subjectForm ^ 0x04000000u)) {
+                    const char* cls = ResolveTypeName(vt);
+                    spdlog::info("[t2a carrier equip] 0x{} CheckShouldEquip item=0x{} class={} hand={} (the carrier copy of "
+                                 "the cast claim, claim spell 0x{}, target 0x{}): the engine's Script item said NO -> {} ({} "
+                                 "admission(s) since load).",
+                                 apmf::log::Hex(fid), apmf::log::Hex(subjectForm), cls ? cls : "<unresolved>",
+                                 callerHand == allowance::Hand::kLeft ? "L" : callerHand == allowance::Hand::kRight ? "R" : "?",
+                                 apmf::log::Hex(handSeat.spell), apmf::log::Hex(handSeat.target),
+                                 keep == apmf::carrier::Keep::kFleeing ? std::string("NO kept: the actor is fleeing")
+                                 : keep == apmf::carrier::Keep::kApplied
+                                     ? std::string("NO kept: the spell's effect is already on the claim's target")
+                                 : keep == apmf::carrier::Keep::kBroke
+                                     ? fmt::format("NO kept: he cannot afford it (Magicka {:.0f}, the item's cost {:.0f})", magicka, cost)
+                                     : std::string("ADMITTED: WHETHER and AT WHOM are the claim's (the shared Script timer, "
+                                                   "applies-to-target and already-applied on the foe are not asked)"),
+                                 g_carrierFlips.load(std::memory_order_relaxed));
+                }
+            }
             if (!engineSays) return false;   // the AI already declined -- nothing to own
             if (!a_cc || fid == 0) return engineSays;
+
+            // CARRIER DENY (ABI v50, H-C1). A carrier copy is equipped only while a live outranking claim drives it on
+            // THIS hand, and only as the Script item its claim asked for. Unranked on purpose (it withdraws only what
+            // Harbinger itself created: the one-hop gap after a claim ends, a basis loser, an item that outlived its
+            // claim, another actor's stale item of a re-pointed slot). No dirty write (the skill-gate deny's rule:
+            // the rebuild is incremental). Runs before the skill-gate deny.
+            if (subjectForm != 0 && apmf::castproxy::IsCarrierForm(subjectForm)) {
+                const bool drives = hasHandSeat && handSeat.carrier && handSeat.proxy == subjectForm &&
+                                    castWins("the carrier deny exemption");
+                if (!drives) {
+                    g_carrierDenies.fetch_add(1, std::memory_order_relaxed);
+                    if (DarkLineDue(fid, subjectForm ^ 0x08000000u))
+                        spdlog::info("[t2a carrier] 0x{} CheckShouldEquip item=0x{} -> NO: a carrier copy that no live "
+                                     "outranking claim drives on this hand. {} such refusal(s) since load.",
+                                     apmf::log::Hex(fid), apmf::log::Hex(subjectForm),
+                                     g_carrierDenies.load(std::memory_order_relaxed));
+                    return false;
+                }
+                if (!IsScriptItemVt(vt)) {   // trap T1: never let a carrier claim run on the row it asked to avoid
+                    bool say = false;
+                    {
+                        std::scoped_lock lk(g_rlMx);
+                        say = g_carrierNativeLogged.emplace(fid, subjectForm).second;
+                    }
+                    if (say) {
+                        const char* cls = ResolveTypeName(vt);
+                        spdlog::error("[t2a carrier] 0x{} CheckShouldEquip item=0x{}: the carrier copy's item was built on "
+                                      "a NATIVE row (class {}): it was classified while no claim was visible. NOT admitted, "
+                                      "the claim will not fire on a wrong row.",
+                                      apmf::log::Hex(fid), apmf::log::Hex(subjectForm), cls ? cls : "<unresolved>");
+                    }
+                    return false;
+                }
+            }
 
             // SKILL-GATE DENY (ABI v46, core/CastClassify.cpp THE SKILL GATE). An item that exists only because
             // a claim's driven form was admitted past the engine's minimum-skill test outlives that claim for
@@ -1215,6 +1308,19 @@ namespace apmf::equipgate {
             }
         }
         const std::size_t hostileN = g_rowItemVts.size();
+        {   // ABI v50: the two Script item vtables, for the carrier admission and the carrier deny (both or neither).
+            const REL::Relocation<std::uintptr_t> ms{ RE::VTABLE_CombatInventoryItemMagicT_CombatInventoryItemMagic_CombatMagicCasterScript_[0] };
+            const REL::Relocation<std::uintptr_t> ss{ RE::VTABLE_CombatInventoryItemMagicT_CombatInventoryItemStaff_CombatMagicCasterScript_[0] };
+            const bool both = g_orig.contains(ms.address()) && g_orig.contains(ss.address());
+            if (both) {
+                g_scriptItemVt[0].store(ms.address(), std::memory_order_relaxed);
+                g_scriptItemVt[1].store(ss.address(), std::memory_order_relaxed);
+            }
+            g_carrierEquipOn.store(both, std::memory_order_release);
+            if (!both)
+                spdlog::error("[t2a carrier] the Script item vtables do not both carry the 0x0F seat: the carrier row "
+                              "(ABI v50) cannot be armed.");
+        }
         {   // Ward and Bound Item: all four item vtables and the GMST, or neither row.
             const std::pair<REL::VariantID, std::uint32_t> ownItems[] = {
                 { RE::VTABLE_CombatInventoryItemMagicT_CombatInventoryItemMagic_CombatMagicCasterWard_[0], APMF_API::kCastSeat_Ward },
@@ -1277,6 +1383,8 @@ namespace apmf::equipgate {
     }
 
     bool RowEquipAdmissionArmed() { return g_rowEquipOn.load(std::memory_order_acquire); }
+
+    bool ScriptItemsHooked() { return g_carrierEquipOn.load(std::memory_order_acquire); }
 
     bool DenyCompleteActive() {
         return g_hooked.load(std::memory_order_acquire) == kSpellStaffVtables &&

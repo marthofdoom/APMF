@@ -68,7 +68,16 @@
 // version-robust lever for it on the pinned CommonLib (#7), and inventing one
 // would be manufacturing the AI's decision (#0).
 //
-// THREADING. Every entry point here is WRITER/MAIN-THREAD ONLY -- the
+// THE CARRIER KIND (ABI v50, kCastFlag_CarrierRow, H-C1). A claim with the carrier bit drives a pool copy that
+// seat 0 keys on the Script row (core/CastClassify.cpp). The copy keeps its source's delivery (Flip::kNone) unless
+// a flip is called for anyway; either way its KIND is part of the pool key. Two rules differ from a plain copy:
+//   * TEACH AFTER PUBLISH (trap T1): Acquire does not teach a carrier copy, ControlMap posts TeachIfLive, which
+//     runs on the pump after the claim's Publish. An item built while no claim is visible would be keyed natively
+//     for its whole life.
+//   * ANY-THREAD ID MIRROR: IsCarrierForm answers "is this form a carrier copy" on the combat thread, so the 0x0F
+//     carrier deny (core/EquipGate.cpp) refuses a carrier copy that no live outranking claim drives.
+//
+// THREADING. Every entry point here is WRITER/MAIN-THREAD ONLY (IsCarrierForm excepted: any thread) -- the
 // `ControlMap::Drain` seat (where `Acquire` runs, from `ApplyRequest`), the
 // `apmf::mainthread` pump (where `Unref` runs, one hop AFTER the claim's removal
 // has been published -- see core/ControlMap.cpp PostProxyUnref; Drain and Pump
@@ -94,7 +103,8 @@ namespace apmf::castproxy {
     // TargetActor spell claimed at the claimant ITSELF (the self-flip proxy,
     // feat/apmf-self-delivery-proxy). Part of the pool key; Acquire refuses a direction
     // the source's own delivery does not call for.
-    enum class Flip : std::uint8_t { kToTargetActor = 0, kToSelf = 1 };
+    // kNone (ABI v50): a same-delivery copy, legal ONLY as a carrier (Acquire refuses it otherwise).
+    enum class Flip : std::uint8_t { kToTargetActor = 0, kToSelf = 1, kNone = 2 };
 
     // Hand this owner a delivery-flip proxy for `a_src` on `a_hand`, flipped `a_flip`,
     // and TEACH it so the AI's own inventory can build an item for it. Keyed by (owner,
@@ -119,7 +129,21 @@ namespace apmf::castproxy {
     // Slot choice for a mint (review F3): a free slot already mirroring this source with
     // this flip, else a never-minted slot, else the one freed longest ago -- a freed form
     // can still be the `spell` of a live effect until it runs out (APMF-B58).
-    RE::FormID Acquire(RE::FormID a_owner, RE::SpellItem* a_src, Hand a_hand, Flip a_flip);
+    // CARRIER KIND (ABI v50, kCastFlag_CarrierRow): `a_carrier` is part of the key in the share loop AND in the
+    // free-slot rank (a plain copy's form id is never re-used as a carrier with a stale item of the same kind, trap
+    // T1). A carrier copy is configured but NOT taught here: the caller posts TeachIfLive after Publish, so seat 0
+    // sees the claim before the engine can build an item for the copy. Flip::kNone is legal only with a_carrier.
+    RE::FormID Acquire(RE::FormID a_owner, RE::SpellItem* a_src, Hand a_hand, Flip a_flip, bool a_carrier);
+
+    // Teach a CARRIER copy (ABI v50) to its owner, only if the slot holding `a_proxy` is still that owner's, still
+    // carrier kind and still holds a ref; logs either way. Posted by ControlMap::ApplyRequest (mainthread::Post),
+    // so it runs on the pump strictly AFTER the claim's Publish (trap T1). WRITER/MAIN THREAD ONLY.
+    void TeachIfLive(RE::FormID a_owner, RE::FormID a_proxy);
+
+    // Is `a_form` a pool form configured as a CARRIER copy (ABI v50)? Relaxed atomic loads over the minted prefix,
+    // no lock: ANY THREAD (the 0x0F carrier deny on the combat thread). Zeroed by ResetAll; a slot re-pointed from
+    // carrier to plain clears its entry (REVIEW-BACKLOG N1: a stale item of that form is then not denied by id).
+    bool IsCarrierForm(RE::FormID a_form);
 
     // Give back ONE claim's ref on `a_proxy` (the FormID Acquire returned to it).
     // Un-teaches + deselects + releases the slot only when the LAST ref goes, so

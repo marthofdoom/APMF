@@ -59,6 +59,7 @@ namespace apmf::castproxy {
             std::uint32_t  refs   = 0;         // live claims naming this form; owner != 0 <=> refs > 0
             Hand           hand   = Hand::kRight;   // the hand key it serves (meaningful while owned)
             Flip           flip   = Flip::kToTargetActor;   // which way it flips (meaningful while owned)
+            bool           carrier = false;    // a CARRIER-kind copy (ABI v50): part of the key, kept on a free slot
             std::uint64_t  freedMs = 0;        // when its last ref went (0 = never freed); slot ranking (F3)
             // Every OTHER spell this form mirrored earlier this session (a re-point). An effect of an old
             // mirror can outlive the re-point (APMF-B58); the save sweep finds its real spell here.
@@ -70,7 +71,15 @@ namespace apmf::castproxy {
         };
 
         const char* FlipName(Flip f) {
-            return f == Flip::kToSelf ? "self-flip proxy (kSelf copy)" : "delivery-flip proxy (kTargetActor copy)";
+            switch (f) {
+            case Flip::kToSelf: return "self-flip proxy (kSelf copy)";
+            case Flip::kNone:   return "same-delivery copy";
+            default:            return "delivery-flip proxy (kTargetActor copy)";
+            }
+        }
+        // The kind as every [castproxy] line names it: the carrier kind says "carrier" (F2 of the parent plan).
+        std::string KindName(Flip f, bool a_carrier) {
+            return a_carrier ? fmt::format("carrier {}", FlipName(f)) : std::string(FlipName(f));
         }
 
         const char* HandName(Hand h) {
@@ -101,6 +110,11 @@ namespace apmf::castproxy {
         std::atomic<std::uint32_t> g_minted{ 0 };
         std::atomic<std::uint64_t> g_overflows{ 0 };   // pool overflows since the DLL loaded (never reset)
         std::uint32_t MintedCount() { return g_minted.load(std::memory_order_relaxed); }
+        // ANY-THREAD id mirror of the carrier-kind slots (ABI v50): slot i's form id while it is configured as a
+        // carrier, else 0. Written by the writer/main thread when Acquire configures a slot (a FREE slot's kind
+        // changes only there) and zeroed by ResetAll; read relaxed by IsCarrierForm on the combat thread (0x0F).
+        // A form id is stable from mint to ResetAll, so a stale read is at most one configure old.
+        std::atomic<RE::FormID> g_carrierId[kPoolCap]{};
 
         // ---- SAVE / LOAD INTEGRITY state (the block before PreSaveSweep has the mechanism) ----
         // An active effect PreSaveSweep re-keyed from its proxy to the source spell for the length of
@@ -204,8 +218,9 @@ namespace apmf::castproxy {
         // description is shared through the borrowed Effect* already).
         void Configure(RE::SpellItem* a_p, RE::SpellItem* a_src, Flip a_flip) {
             a_p->data          = a_src->data;                                // castingType/cost/etc.
-            a_p->data.delivery = a_flip == Flip::kToSelf ? RE::MagicSystem::Delivery::kSelf
-                                                         : RE::MagicSystem::Delivery::kTargetActor;   // the ONLY change
+            if (a_flip != Flip::kNone)   // a carrier's same-delivery copy (ABI v50) keeps the source's delivery
+                a_p->data.delivery = a_flip == Flip::kToSelf ? RE::MagicSystem::Delivery::kSelf
+                                                             : RE::MagicSystem::Delivery::kTargetActor;   // the ONLY change
             a_p->effects.clear();
             for (auto* e : a_src->effects) a_p->effects.push_back(e);        // shared source Effect*
             a_p->fullName       = a_src->fullName;         // TESFullName +0x30/+0x08: owned pool reference
@@ -214,34 +229,45 @@ namespace apmf::castproxy {
 
     }
 
-    RE::FormID Acquire(RE::FormID a_owner, RE::SpellItem* a_src, Hand a_hand, Flip a_flip) {
+    RE::FormID Acquire(RE::FormID a_owner, RE::SpellItem* a_src, Hand a_hand, Flip a_flip, bool a_carrier) {
         if (!a_src || !a_owner) return 0;
         auto* actor = RE::TESForm::LookupByID<RE::Actor>(a_owner);
         if (!actor) return 0;   // no actor to teach the proxy to -- it could never be selected
 
         const auto sid = a_src->GetFormID();
 
+        // A same-delivery copy has a purpose only as a carrier (ABI v50): any delivery, carrier kind only.
+        if (a_flip == Flip::kNone && !a_carrier) {
+            spdlog::error("[castproxy] 0x{} asked for a plain same-delivery copy of spell 0x{} -- REFUSED (only a "
+                          "carrier copy keeps the delivery), no proxy.",
+                          apmf::log::Hex(a_owner), apmf::log::Hex(sid));
+            return 0;
+        }
         // The direction must be the one the source's own delivery calls for. A caller
         // asking otherwise is a bug: refused loudly, no ref taken, nothing taught.
         const bool srcSelf = a_src->GetDelivery() == RE::MagicSystem::Delivery::kSelf;
-        if (srcSelf != (a_flip == Flip::kToTargetActor)) {
+        if (a_flip != Flip::kNone && srcSelf != (a_flip == Flip::kToTargetActor)) {
             spdlog::error("[castproxy] 0x{} asked for a {} of spell 0x{} whose delivery is {} -- REFUSED (wrong "
                           "direction for this source), no proxy.",
-                          apmf::log::Hex(a_owner), FlipName(a_flip), apmf::log::Hex(sid),
+                          apmf::log::Hex(a_owner), KindName(a_flip, a_carrier), apmf::log::Hex(sid),
                           static_cast<int>(a_src->GetDelivery()));
             return 0;
         }
 
         // This owner already has a live proxy for THIS spell on THIS hand key: share
         // it (one more ref) and re-teach if it is somehow unknown. Never
-        // re-Configured -- its source is already this spell.
+        // re-Configured -- its source is already this spell. The KIND (carrier or plain) is part of the key.
+        // A carrier copy is NEVER taught here (trap T1): its claim may not be published yet (two carrier claims
+        // drained in one batch share a slot before either is published), so the caller posts TeachIfLive.
         for (std::uint32_t i = 0; i < MintedCount(); ++i) {
             auto& s = g_slot[i];
-            if (s.owner != a_owner || s.source != sid || s.hand != a_hand || s.flip != a_flip || !s.form) continue;
+            if (s.owner != a_owner || s.source != sid || s.hand != a_hand || s.flip != a_flip || s.carrier != a_carrier ||
+                !s.form)
+                continue;
             ++s.refs;
-            if (!actor->HasSpell(s.form)) actor->AddSpell(s.form);   // TRANSIENT teach
+            if (!a_carrier && !actor->HasSpell(s.form)) actor->AddSpell(s.form);   // TRANSIENT teach
             spdlog::info("[castproxy] 0x{} SHARES {} 0x{} for spell 0x{} on the {} hand (refs {} -> {}).",
-                         apmf::log::Hex(a_owner), FlipName(a_flip), apmf::log::Hex(s.form->GetFormID()),
+                         apmf::log::Hex(a_owner), KindName(a_flip, a_carrier), apmf::log::Hex(s.form->GetFormID()),
                          apmf::log::Hex(sid), HandName(a_hand), s.refs - 1, s.refs);
             return s.form->GetFormID();
         }
@@ -262,7 +288,7 @@ namespace apmf::castproxy {
         for (std::uint32_t i = 0; i < minted; ++i) {
             auto& c = g_slot[i];
             if (c.owner != 0) continue;
-            const int r = (c.source == sid && c.flip == a_flip) ? 1 : 3;
+            const int r = (c.source == sid && c.flip == a_flip && c.carrier == a_carrier) ? 1 : 3;   // kind in the key
             if (r < rank || (r == 3 && rank == 3 && c.freedMs < pick->freedMs)) { pick = &c; rank = r; }
         }
         if (rank > 2 && minted < kPoolCap) { pick = &g_slot[minted]; rank = 2; }
@@ -305,20 +331,26 @@ namespace apmf::castproxy {
             if (s.source != 0 && s.source != sid && std::find(s.past.begin(), s.past.end(), s.source) == s.past.end())
                 s.past.push_back(s.source);   // the save sweep's SourceOf looks an old mirror's effect up here
             Configure(s.form, a_src, a_flip);   // only ever on a FREE slot (refs == 0)
-            s.source = sid;
-            s.owner  = a_owner;
-            s.refs   = 1;
-            s.hand   = a_hand;
-            s.flip   = a_flip;
-            if (!actor->HasSpell(s.form)) actor->AddSpell(s.form);   // TRANSIENT teach
+            s.source  = sid;
+            s.owner   = a_owner;
+            s.refs    = 1;
+            s.hand    = a_hand;
+            s.flip    = a_flip;
+            s.carrier = a_carrier;
+            g_carrierId[static_cast<std::size_t>(&s - g_slot)].store(a_carrier ? s.form->GetFormID() : 0u,
+                                                                     std::memory_order_relaxed);
+            // TEACH AFTER PUBLISH for a carrier copy (trap T1): an item the engine built for it before its claim is
+            // visible to seat 0 would keep its NATIVE row for life. The caller posts TeachIfLive after Publish.
+            if (!a_carrier && !actor->HasSpell(s.form)) actor->AddSpell(s.form);   // TRANSIENT teach
             const bool taught = actor->HasSpell(s.form);
             const char* pname = s.form->fullName.c_str();
             spdlog::info("[castproxy] 0x{} minted {} 0x{} for spell 0x{} (delivery {} -> {}) on the {} hand "
                          "(shared effects, transiently taught: {}; refs 0 -> 1; name \"{}\", equip slot 0x{} (the "
                          "factory's, not the source's), menu display object 0x{}).",
-                         apmf::log::Hex(a_owner), FlipName(a_flip), apmf::log::Hex(s.form->GetFormID()),
+                         apmf::log::Hex(a_owner), KindName(a_flip, a_carrier), apmf::log::Hex(s.form->GetFormID()),
                          apmf::log::Hex(sid), static_cast<int>(a_src->GetDelivery()),
-                         static_cast<int>(s.form->GetDelivery()), HandName(a_hand), taught ? "yes" : "NO",
+                         static_cast<int>(s.form->GetDelivery()), HandName(a_hand),
+                         taught ? "yes" : (a_carrier ? "not yet (a carrier is taught after its claim is published)" : "NO"),
                          pname ? pname : "", apmf::log::Hex(s.form->equipSlot ? s.form->equipSlot->GetFormID() : 0u),
                          apmf::log::Hex(s.form->menuDispObject ? s.form->menuDispObject->GetFormID() : 0u));
             {
@@ -356,7 +388,7 @@ namespace apmf::castproxy {
                       "live cast claims [{}] -- the claim gets NO proxy, so the seats will not force the original form "
                       "(a kSelf form at another actor is an unproven road, APMF-B62, and an aimed form at the caster is a "
                       "ray at its own shooter) and the claim stands as a plain deny of its hand.",
-                      n, apmf::log::Hex(a_owner), apmf::log::Hex(sid), HandName(a_hand), FlipName(a_flip),
+                      n, apmf::log::Hex(a_owner), apmf::log::Hex(sid), HandName(a_hand), KindName(a_flip, a_carrier),
                       static_cast<int>(kPoolCap), holders);
         return 0;
     }
@@ -380,7 +412,7 @@ namespace apmf::castproxy {
             }
             spdlog::info("[castproxy] 0x{} FREED {} 0x{} (spell 0x{}; refs 1 -> 0) -- un-taught, slot "
                          "released.",
-                         apmf::log::Hex(a_owner), FlipName(s.flip), apmf::log::Hex(a_proxy), apmf::log::Hex(s.source));
+                         apmf::log::Hex(a_owner), KindName(s.flip, s.carrier), apmf::log::Hex(a_proxy), apmf::log::Hex(s.source));
             {
                 auto&            w = g_watch[static_cast<std::size_t>(&s - g_slot)];
                 std::scoped_lock lk(w.mx);
@@ -428,6 +460,7 @@ namespace apmf::castproxy {
             Disarm(w);
         }
         g_minted.store(0, std::memory_order_relaxed);   // every slot is unminted again (s = {} above)
+        for (auto& c : g_carrierId) c.store(0, std::memory_order_relaxed);   // no carrier form survives a reset
         // Save / load integrity state: the outgoing world's effect addresses and watched actors mean
         // nothing in the next one. A queued load-watch tick sees the new generation and stops.
         g_rekeyed.clear();
@@ -1236,9 +1269,42 @@ namespace apmf::castproxy {
             actor->AddSpell(s.form);   // TRANSIENT teach, exactly as Acquire does
             spdlog::info("[castproxy] 0x{} re-taught {} 0x{} (spell 0x{}, {} hand, refs {}) after the save "
                          "sweep -- its claim is still live.",
-                         apmf::log::Hex(s.owner), FlipName(s.flip), apmf::log::Hex(s.form->GetFormID()),
+                         apmf::log::Hex(s.owner), KindName(s.flip, s.carrier), apmf::log::Hex(s.form->GetFormID()),
                          apmf::log::Hex(s.source), HandName(s.hand), s.refs);
         }
+    }
+
+    void TeachIfLive(RE::FormID a_owner, RE::FormID a_proxy) {
+        for (std::uint32_t i = 0; i < MintedCount(); ++i) {
+            auto& s = g_slot[i];
+            if (!s.form || s.form->GetFormID() != a_proxy) continue;
+            if (s.owner != a_owner || s.refs == 0 || !s.carrier) {
+                spdlog::info("[castproxy] 0x{} {} 0x{} NOT taught: its claim ended before the teach ran (slot owner "
+                             "0x{}, refs {}).",
+                             apmf::log::Hex(a_owner), KindName(s.flip, s.carrier), apmf::log::Hex(a_proxy),
+                             apmf::log::Hex(s.owner), s.refs);
+                return;
+            }
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(a_owner);
+            if (!actor || actor->HasSpell(s.form)) return;
+            actor->AddSpell(s.form);   // TRANSIENT teach, after the claim was published (trap T1)
+            spdlog::info("[castproxy] 0x{} taught {} 0x{} (spell 0x{}, {} hand, refs {}) after its claim was "
+                         "published: taught {}.",
+                         apmf::log::Hex(a_owner), KindName(s.flip, s.carrier), apmf::log::Hex(a_proxy),
+                         apmf::log::Hex(s.source), HandName(s.hand), s.refs, actor->HasSpell(s.form) ? "yes" : "NO");
+            return;
+        }
+        spdlog::warn("[castproxy] 0x{} teach of proxy 0x{} matched NO minted slot (a reset ran between the claim and "
+                     "the teach). Nothing taught.",
+                     apmf::log::Hex(a_owner), apmf::log::Hex(a_proxy));
+    }
+
+    bool IsCarrierForm(RE::FormID a_form) {
+        if (a_form == 0) return false;
+        const std::uint32_t minted = MintedCount();
+        for (std::uint32_t i = 0; i < minted && i < kPoolCap; ++i)
+            if (g_carrierId[i].load(std::memory_order_relaxed) == a_form) return true;
+        return false;
     }
 
 }

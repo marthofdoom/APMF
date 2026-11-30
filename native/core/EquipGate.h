@@ -11,6 +11,10 @@ namespace apmf::equipgate {
     // admission is armed (all 8 item vtables hooked and [CastSeats] EnableRowEquipAdmission on). Any thread.
     bool RowEquipAdmissionArmed();
 
+    // ABI v50 (kCastSeat_CarrierRow): both SCRIPT item vtables (MagicScript / StaffScript) carry this 0x0F seat, so the
+    // carrier admission and the carrier deny can run. Decided once at Install. Any thread.
+    bool ScriptItemsHooked();
+
     // True when the per-hand DENY-COMPLETE refusal stands: all 30 vtables patched, the two hand
     // slots resolved, and [EquipGate] EnableEquipDenyComplete on. The combat substrate's spell
     // equip (channels/SubstrateEquip.cpp) refuses to open without it: the floored hand would

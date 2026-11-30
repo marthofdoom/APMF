@@ -644,7 +644,8 @@ namespace apmf::castertypecensus {
         for (std::size_t i = 0; i < seen.size(); ++i) {
             if (predicted[i].empty()) continue;
             auto* spell = RE::TESForm::LookupByID<RE::MagicItem>(seen[i].driven);
-            predicted[i] = PredictRows(spell, static_cast<bool>(seen[i].claim.targetHandle));
+            predicted[i] = seen[i].claim.carrier ? std::string("Script (carrier)")   // ABI v50: label only
+                                                 : PredictRows(spell, static_cast<bool>(seen[i].claim.targetHandle));
         }
 
         // ---- 2. reconcile the windows (under the leaf lock; lines collected, logged after) ----
