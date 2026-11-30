@@ -47,6 +47,12 @@ namespace apmf::carrierprobe {
                     const RE::BGSEquipSlot* a_itemSlot);                                            // combat thread
     void NoteLeaf(RE::FormID a_actor, std::uintptr_t a_leafVtable);                                 // combat thread
 
+    // P1 capacity. Game thread, from the [ctcensus] OPEN line of a claimed form (Poll of CasterTypeCensus): ONE passive line with the
+    // actor's permanent magicka (base + permanent modifier, what the engine's combat-item admission compares to the spell's cost, MFO
+    // disasm 12-01), his temporary modifier and damage, and the record's own cost fields. The spell's REAL cost (MagicItem::CalculateCost) is
+    // NOT read: it has no row in VerifiedAddresses.h (needs one: ids 11213 SE / 11321 AE).
+    void NoteCensusOpen(RE::FormID a_actor, RE::FormID a_driven);
+
     // Game thread, every frame (from castobserve::Poll). One relaxed load when idle.
     void Poll();
 }
