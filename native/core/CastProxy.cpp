@@ -213,9 +213,16 @@ namespace apmf::castproxy {
         // BSFixedString: the copy-assign takes its own reference (inline acquire) and drops the
         // old one (BSStringPool release, id 67847 / 69192, mapped on 1.7.104 in the fork's
         // idmap), so the proxy OWNS its name -- nothing borrowed, the form's own destructor drops
-        // it. NOT copied (on purpose): KEYWORDS (an engine array allocation, and #19 would need
-        // a reset for it -- REVIEW-BACKLOG APMF-B206), the TESDescription (not copyable; the MGEF
-        // description is shared through the borrowed Effect* already).
+        // it. KEYWORDS (APMF-B206, H-C1 step H, 2026-11-30): an OWNED copy of the source's keyword
+        // array on every kind, written on EVERY Configure (a re-point frees the old spell's array
+        // first). The array is allocated by BGSKeywordForm::AddKeywords (RE::calloc) and the old one
+        // freed with RE::free, the allocator the form's own BGSKeywordForm destructor frees `keywords`
+        // with on all three runtimes (carrier-probes-re.md 6.3: MemoryManager::Deallocate(singleton,
+        // p, false)). Nothing is borrowed, so ResetAll does NOT touch it: the form's destructor frees
+        // it in the load purge, like fullName. Why: a perk entry conditioned on a SPELL keyword
+        // applies to the copy as to its source (real cost, capacity, cost parity). NOT copied (on
+        // purpose): the TESDescription (not copyable; the MGEF description is shared through the
+        // borrowed Effect* already).
         void Configure(RE::SpellItem* a_p, RE::SpellItem* a_src, Flip a_flip) {
             a_p->data          = a_src->data;                                // castingType/cost/etc.
             if (a_flip != Flip::kNone)   // a carrier's same-delivery copy (ABI v50) keeps the source's delivery
@@ -225,6 +232,12 @@ namespace apmf::castproxy {
             for (auto* e : a_src->effects) a_p->effects.push_back(e);        // shared source Effect*
             a_p->fullName       = a_src->fullName;         // TESFullName +0x30/+0x08: owned pool reference
             a_p->menuDispObject = a_src->menuDispObject;   // BGSMenuDisplayObject +0xA0/+0x08
+            // KEYWORDS (APMF-B206): drop the previous array (owned, engine heap), then own a copy of the source's.
+            RE::free(a_p->keywords);
+            a_p->keywords    = nullptr;
+            a_p->numKeywords = 0;
+            if (a_src->keywords && a_src->numKeywords != 0)
+                a_p->AddKeywords(std::vector<RE::BGSKeyword*>(a_src->keywords, a_src->keywords + a_src->numKeywords));
         }
 
     }

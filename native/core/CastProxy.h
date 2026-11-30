@@ -58,7 +58,8 @@
 //     copies the source's menu display object (a borrowed form pointer, nulled
 //     by `ResetAll` too) and its name (an OWNED pool reference, left to the form's
 //     own destructor). The equip slot stays the factory's EitherHand (every proxy
-//     has had it; review F1 of 6ea134d). Keywords are not copied (APMF-B206).
+//     has had it; review F1 of 6ea134d). Since H-C1 step H every copy OWNS a copy of its source's
+//     keyword array (APMF-B206 closed): engine heap, freed by the form's own destructor, never by ResetAll.
 //
 // CLIENT DEPENDENCY (documented, not enforceable from here). Teaching the proxy
 // only makes it selectable once the actor's `CombatInventory` REBUILDS -- the one
