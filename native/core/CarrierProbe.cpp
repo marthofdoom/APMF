@@ -54,25 +54,40 @@ namespace apmf::carrierprobe {
         static_assert(offsetof(RE::Actor::ACTOR_RUNTIME_DATA, selectedSpells) ==
                       offsetof(RE::Actor::ACTOR_RUNTIME_DATA, magicCasters) + 4 * sizeof(void*));
 
-        // ---- the one shared line budget (all [carrier ...] lines), dropped lines counted and printed ----
-        std::atomic<std::uint64_t> g_budgetSec{ 0 };
-        std::atomic<std::uint32_t> g_budgetUsed{ 0 };
-        std::atomic<std::uint32_t> g_budgetDropped{ 0 };
-        constexpr std::uint32_t    kLinesPerSecond = 20;
-        // True when a line may print; a_dropped is the count dropped since the last printed line.
-        bool Budget(std::uint32_t& a_dropped) {
+        // ---- line budgets, one per probe (F5): a busy probe drops its own lines, never another's. The one table of the
+        // per-second limits; drops are counted per probe and printed on that probe's next line. ----
+        enum class Lane : std::uint8_t { kP1Item, kP1Gate, kP2, kP3, kCount };
+        constexpr std::array<std::uint32_t, static_cast<std::size_t>(Lane::kCount)> kLinesPerSecond{
+            8,    // P1 item lines and the Script timer writes
+            8,    // P1 Script 0x0F breakdowns (they re-print on a reason flip)
+            10,   // P2 start windows and the discovery lines
+            6,    // P3 both-hands items and the dual road
+        };
+        constexpr std::array<const char*, static_cast<std::size_t>(Lane::kCount)> kLaneName{ "P1 item", "P1 Script 0x0F", "P2",
+                                                                                               "P3" };
+        struct LaneBudget {
+            std::atomic<std::uint64_t> sec{ 0 };
+            std::atomic<std::uint32_t> used{ 0 };
+            std::atomic<std::uint32_t> dropped{ 0 };
+        };
+        std::array<LaneBudget, static_cast<std::size_t>(Lane::kCount)> g_budget;
+        // True when a line of this lane may print; a_dropped is the lane's count dropped since its last printed line.
+        bool Budget(Lane a_lane, std::uint32_t& a_dropped) {
+            auto&      b   = g_budget[static_cast<std::size_t>(a_lane)];
             const auto sec = apmf::clock::MonotonicMs() / 1000;
-            auto       cur = g_budgetSec.load(std::memory_order_relaxed);
-            if (cur != sec && g_budgetSec.compare_exchange_strong(cur, sec)) g_budgetUsed.store(0, std::memory_order_relaxed);
-            if (g_budgetUsed.fetch_add(1, std::memory_order_relaxed) >= kLinesPerSecond) {
-                g_budgetDropped.fetch_add(1, std::memory_order_relaxed);
+            auto       cur = b.sec.load(std::memory_order_relaxed);
+            if (cur != sec && b.sec.compare_exchange_strong(cur, sec)) b.used.store(0, std::memory_order_relaxed);
+            if (b.used.fetch_add(1, std::memory_order_relaxed) >= kLinesPerSecond[static_cast<std::size_t>(a_lane)]) {
+                b.dropped.fetch_add(1, std::memory_order_relaxed);
                 return false;
             }
-            a_dropped = g_budgetDropped.exchange(0, std::memory_order_relaxed);
+            a_dropped = b.dropped.exchange(0, std::memory_order_relaxed);
             return true;
         }
-        std::string DroppedNote(std::uint32_t a_n) {
-            return a_n ? fmt::format(" ({} earlier [carrier] line(s) dropped by the 20/s budget)", a_n) : std::string{};
+        std::string DroppedNote(Lane a_lane, std::uint32_t a_n) {
+            return a_n ? fmt::format(" ({} earlier [carrier {}] line(s) dropped by its {}/s budget)", a_n,
+                                     kLaneName[static_cast<std::size_t>(a_lane)], kLinesPerSecond[static_cast<std::size_t>(a_lane)])
+                       : std::string{};
         }
 
         std::mutex g_mx;   // leaf lock over every table below
@@ -135,6 +150,26 @@ namespace apmf::carrierprobe {
                                : shape == SlotShape::kSplitPerHand   ? "split into one combat item per hand"
                                                                      : "one hand");
         }
+        // The engine's casting source for an item's equip slot (1.6.1170 0x14E150, 1.5.97 0x103C90, 1.7.104 0x1536E0): the
+        // default objects LeftHand / RightHand / Voice -> 0 / 1 / 2, else the first parent's source, else 3. The one reader
+        // of it here: the afford resource (F2) and the dual-chance source (F3) both call it. -1 = unresolved (no slot, the
+        // default objects did not resolve, or a parent chain deeper than any vanilla slot).
+        std::atomic<RE::BGSEquipSlot*> g_slotLeft{ nullptr }, g_slotRight{ nullptr }, g_slotVoice{ nullptr };
+        int EngineCastingSource(const RE::BGSEquipSlot* a_s) {
+            const auto* l = g_slotLeft.load(std::memory_order_acquire);
+            const auto* r = g_slotRight.load(std::memory_order_acquire);
+            const auto* v = g_slotVoice.load(std::memory_order_acquire);
+            if (!l || !r || !v) return -1;
+            for (int depth = 0; a_s && depth < 8; ++depth) {
+                if (a_s == l) return 0;
+                if (a_s == r) return 1;
+                if (a_s == v) return 2;
+                if (a_s->parentSlots.empty()) return 3;
+                a_s = a_s->parentSlots[0];
+            }
+            return -1;
+        }
+
         RE::BGSEquipSlot* SpellSlot(RE::MagicItem* a_mi) {
             auto* sp = a_mi ? a_mi->As<RE::SpellItem>() : nullptr;
             return sp ? static_cast<RE::BGSEquipType*>(sp)->equipSlot : nullptr;   // the member, not the vfunc
@@ -158,15 +193,31 @@ namespace apmf::carrierprobe {
         }
 
         // ---- P1: the Script delay timer, Harbinger's record of the Script caster's own writes ----
+        // The engine keeps the timer in the CombatController's blackboard (controller+0x18), stamped with its AI clock, so the
+        // record is keyed by the controller and kept in AI-clock seconds (F1). A new controller (combat ended and began
+        // again) has no stamp, exactly as its fresh blackboard has none.
+        std::atomic<std::uintptr_t> g_aiClock{ 0 };   // the engine's AI clock (a float), from the 0x0C body; 0 = refused
+        float AiClockNow() { return *reinterpret_cast<const volatile float*>(g_aiClock.load(std::memory_order_relaxed)); }
+
         struct Stop {
-            std::uint64_t ms     = 0;
+            float         stamp  = 0.0f;   // AI clock seconds, as the engine stored it
             float         delay  = 0.0f;
+            RE::FormID    actor  = 0;      // the controller's attacker at the write
             RE::FormID    spell  = 0;
             RE::FormID    mgef   = 0;
             std::uint32_t writes = 0;
-            std::uint64_t logMs  = 0;
+            std::uint64_t logMs  = 0;      // wall ms, the line's own rate limit only
         };
-        std::unordered_map<RE::FormID, Stop> g_stops;   // per actor: his ONE Script timer
+        std::unordered_map<std::uintptr_t, Stop> g_stops;   // per CombatController: the ONE Script timer on its blackboard
+
+        // The record for this controller and actor, or none. A record whose actor differs (the controller's memory was
+        // reused) or whose stamp is ahead of the clock (the AI clock went back: a load) is not this blackboard's: none.
+        bool StopFor(std::uintptr_t a_cc, RE::FormID a_actor, float a_now, Stop& a_out) {
+            const auto it = g_stops.find(a_cc);
+            if (it == g_stops.end() || it->second.actor != a_actor || a_now < it->second.stamp) return false;
+            a_out = it->second;
+            return true;
+        }
 
         using NotifyStop_t = void (*)(RE::CombatMagicCaster*, RE::CombatController*);
         std::unordered_map<std::uintptr_t, std::uintptr_t> g_stopOrig;   // filled at Install, read-only after
@@ -179,8 +230,12 @@ namespace apmf::carrierprobe {
             // not patched by this file, so its slot holds a real callable: call THAT, never skip the engine's write.
             const auto orig = it != g_stopOrig.end() ? reinterpret_cast<NotifyStop_t>(it->second)
                                                      : *reinterpret_cast<NotifyStop_t*>(vt + kNotifyStopCast * sizeof(void*));
+            // The clock the engine is about to stamp with (a read only: the engine's own first instruction reads the same
+            // float on this thread; the frame loop advances it between frames).
+            const bool  clockOk = g_aiClock.load(std::memory_order_relaxed) != 0;
+            const float stamp   = clockOk ? AiClockNow() : 0.0f;
             orig(a_this, a_cc);   // THE ENGINE'S WRITE, first and unchanged
-            if (!g_on.load(std::memory_order_relaxed) || !a_this || !a_cc) return;
+            if (!g_on.load(std::memory_order_relaxed) || !clockOk || !a_this || !a_cc) return;
 
             // What the engine just wrote: {its AI clock now, inventoryItem->effect->baseEffect->data.aiDelayTimer}
             // (1.6.1170 0x823080, 1.5.97 0x786C30, 1.7.104 0x838570: [this+0x10] -> +0x48 -> +0x10 -> +0x150).
@@ -194,36 +249,41 @@ namespace apmf::carrierprobe {
             auto             att   = a_cc->attackerHandle.get();
             const RE::FormID fid   = att ? att->GetFormID() : 0;
             if (fid == 0) return;
-            const auto now = apmf::clock::MonotonicMs();
-            Stop       before{};
-            bool       log = false;
+            const auto    ccKey = reinterpret_cast<std::uintptr_t>(a_cc);
+            const auto    nowMs = apmf::clock::MonotonicMs();
+            Stop          before{};
+            bool          had = false, log = false;
             std::uint32_t writes = 0;
             {
                 std::scoped_lock lk(g_mx);
-                if (g_stops.size() > 512 && !g_stops.contains(fid)) g_stops.clear();
-                auto& s = g_stops[fid];
-                before  = s;
-                s.ms    = now;
-                s.delay = delay;
-                s.spell = spell;
-                s.mgef  = mgef;
-                writes  = ++s.writes;
-                if (s.logMs == 0 || now - s.logMs >= 1000 || before.spell != spell) {
-                    s.logMs = now;
+                if (g_stops.size() > 512 && !g_stops.contains(ccKey)) g_stops.clear();
+                had      = StopFor(ccKey, fid, stamp, before);
+                auto& s  = g_stops[ccKey];
+                if (!had) s = Stop{};
+                s.stamp  = stamp;
+                s.delay  = delay;
+                s.actor  = fid;
+                s.spell  = spell;
+                s.mgef   = mgef;
+                writes   = ++s.writes;
+                if (s.logMs == 0 || nowMs - s.logMs >= 1000 || before.spell != spell) {
+                    s.logMs = nowMs;
                     log     = true;
                 }
             }
             std::uint32_t dropped = 0;
-            if (!log || !Budget(dropped)) return;
-            const auto leftBefore = TimerLeftMs(before.ms, before.delay, now);
-            spdlog::info("[carrier P1] Script timer: 0x{} spell 0x{} -- the Script caster's NotifyStopCast (0x0C) set "
-                         "his ONE Script delay timer to {:.2f} s (effect 0x{}'s aiDelayTimer; write {} since load). Before "
-                         "it: {}. Every Script item of his waits this long at its 0x0F.{}",
-                         apmf::log::Hex(fid), apmf::log::Hex(spell), delay, apmf::log::Hex(mgef), writes,
-                         before.ms == 0 ? std::string("never set by a Script stop this session")
-                                        : fmt::format("set {} ms ago by spell 0x{} ({:.2f} s), {} ms left", now - before.ms,
-                                                      apmf::log::Hex(before.spell), before.delay, leftBefore),
-                         DroppedNote(dropped));
+            if (!log || !Budget(Lane::kP1Item, dropped)) return;
+            spdlog::info("[carrier P1] Script timer: 0x{} spell 0x{} controller {} -- the Script caster's NotifyStopCast (0x0C) "
+                         "set the ONE Script delay timer on this controller's blackboard to {:.2f} s (effect 0x{}'s aiDelayTimer; "
+                         "AI clock {:.2f} s; write {} on this controller). Before it: {}. Every Script item of his waits this "
+                         "long (in AI-clock time: menus and pause stop it) at its 0x0F.{}",
+                         apmf::log::Hex(fid), apmf::log::Hex(spell), static_cast<void*>(a_cc), delay, apmf::log::Hex(mgef), stamp,
+                         writes,
+                         !had ? std::string("never set on this controller")
+                              : fmt::format("set {:.2f} s ago (AI clock) by spell 0x{} ({:.2f} s), {:.2f} s left", stamp - before.stamp,
+                                            apmf::log::Hex(before.spell), before.delay,
+                                            (std::max)(0.0f, TimerLeftSec(before.stamp, before.delay, stamp))),
+                         DroppedNote(Lane::kP1Item, dropped));
         }
 
         // ---- P1: Script item vtables (the gate breakdown) ----
@@ -259,6 +319,7 @@ namespace apmf::carrierprobe {
             RE::FormID    item = 0;
             std::uint64_t ms   = 0;
             bool          fired = false;
+            std::int8_t   source = -1;      // the engine's casting source for the caster's item (F3), -1 unresolved
         };
         std::unordered_map<RE::FormID, std::array<CasterRec, 6>> g_casters;
         std::unordered_map<RE::FormID, std::uint32_t>            g_casterNext;
@@ -300,6 +361,33 @@ namespace apmf::carrierprobe {
             g_leafImmediate{ 0 }, g_leafConc{ 0 };
 
         std::unordered_map<std::string, std::uint32_t> g_startKeys;   // game thread only
+
+        // F4 discovery: a dual / ritual-named tag that opens no window, once per distinct name (16 names a session).
+        struct Discovered {
+            RE::FormID actor = 0;
+            std::string tag;
+        };
+        std::vector<std::string> g_discoveredNames;   // under g_mx
+        std::vector<Discovered>  g_discoverQueue;     // under g_mx, drained by Poll
+        constexpr std::size_t    kMaxDiscovered = 16;
+
+        void DrainDiscovered() {
+            std::vector<Discovered> q;
+            {
+                std::scoped_lock lk(g_mx);
+                q.swap(g_discoverQueue);
+            }
+            for (const auto& d : q) {
+                std::uint32_t dropped = 0;
+                if (!Budget(Lane::kP2, dropped)) continue;
+                auto* actor = RE::TESForm::LookupByID<RE::Actor>(d.actor);
+                spdlog::info("[carrier P2] unseen tag 0x{} '{}': the graph sent '{}' (it names a dual / ritual road but opens "
+                             "no start window here: not BeginCastLeft / BeginCastRight, DualMagic_*Start, RitualSpell*Start or "
+                             "IdleRitualSpellStart). Printed once per name.{}",
+                             apmf::log::Hex(d.actor), actor && actor->GetName() ? actor->GetName() : "", d.tag,
+                             DroppedNote(Lane::kP2, dropped));
+            }
+        }
 
         const char* LeafName(std::uintptr_t a_vt) {
             if (a_vt == 0) return "?";
@@ -353,7 +441,9 @@ namespace apmf::carrierprobe {
                     best = &r;
             if (!best) return "none (no CombatMagicCaster seen for this spell around the start)";
             const auto rel = static_cast<std::int64_t>(best->ms) - static_cast<std::int64_t>(a_openMs);
-            return fmt::format("{} ({} at {:+} ms)", best->type, best->fired ? "NotifyStartCast" : "CheckStartCast", rel);
+            return fmt::format("{} ({} at {:+} ms; its item's casting source {}{})", best->type,
+                               best->fired ? "NotifyStartCast" : "CheckStartCast", rel, SourceName(best->source),
+                               DualChancePossible(best->source) ? "" : ": the AI's dual chance is 0 for it");
         }
 
         void DrainWindows(std::uint64_t a_now) {
@@ -370,7 +460,7 @@ namespace apmf::carrierprobe {
                         ++it;
                     }
                 }
-                g_pending.store(!g_windows.empty() || !g_leafHits.empty(), std::memory_order_relaxed);
+                g_pending.store(!g_windows.empty() || !g_leafHits.empty() || !g_discoverQueue.empty(), std::memory_order_relaxed);
             }
             // While a window is open: read its hand's spell and both casters once (game thread).
             for (const auto& [actorId, hand] : open) {
@@ -378,8 +468,15 @@ namespace apmf::carrierprobe {
                 if (c.read) continue;
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId);
                 if (!actor) continue;
-                auto* mc = actor->GetActorRuntimeData().magicCasters[hand];
-                auto* cs = mc ? mc->currentSpell : nullptr;
+                // A both-hands window reads the left caster first (the dual start runs the LEFT caster), then the right.
+                RE::MagicItem* cs = nullptr;
+                for (const int h : hand == kBothHands ? std::array<int, 2>{ 0, 1 } : std::array<int, 2>{ hand, hand }) {
+                    auto* mc = actor->GetActorRuntimeData().magicCasters[h];
+                    if (mc && mc->currentSpell) {
+                        cs = mc->currentSpell;
+                        break;
+                    }
+                }
                 if (!cs) continue;   // not charging yet: read again next frame
                 c.spell = cs->GetFormID();
                 c.read  = true;
@@ -392,16 +489,17 @@ namespace apmf::carrierprobe {
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(w.actor);
                 if (!actor) continue;
                 auto* spell = c.spell ? RE::TESForm::LookupByID<RE::MagicItem>(c.spell) : nullptr;
-                // Was the OTHER hand's window opened within 300 ms of this one (both hands began together)?
-                bool both = false;
+                // Was the OTHER hand's window opened within 300 ms of this one (both hands began together)? A both-hands
+                // start tag answers it by itself.
+                bool both = w.hand == kBothHands;
                 {
                     std::scoped_lock lk(g_mx);
                     for (const auto& o : g_windows)
-                        if (o.actor == w.actor && o.hand != w.hand && (o.openMs > w.openMs ? o.openMs - w.openMs : w.openMs - o.openMs) <= 300)
+                        if (o.actor == w.actor && o.hand != w.hand && o.hand != kBothHands && (o.openMs > w.openMs ? o.openMs - w.openMs : w.openMs - o.openMs) <= 300)
                             both = true;
                 }
                 for (const auto& o : done)
-                    if (&o != &w && o.actor == w.actor && o.hand != w.hand &&
+                    if (&o != &w && o.actor == w.actor && o.hand != w.hand && o.hand != kBothHands &&
                         (o.openMs > w.openMs ? o.openMs - w.openMs : w.openMs - o.openMs) <= 300)
                         both = true;
                 std::string startTag = "none", tags;
@@ -420,14 +518,15 @@ namespace apmf::carrierprobe {
                 ++count;
                 if (!RepeatDue(count)) continue;
                 std::uint32_t dropped = 0;
-                if (!Budget(dropped)) continue;
+                if (!Budget(Lane::kP2, dropped)) continue;
                 spdlog::info("[carrier P2] start 0x{} '{}' hand {}: spell {} ({}) | caster type {} | start tag {} | tags: {}{} | "
                              "casters at charge: {} | both hands began together: {} | this (spell, hand, caster, start tag, "
                              "both) seen {} time(s){}",
-                             apmf::log::Hex(w.actor), actor->GetName() ? actor->GetName() : "", w.hand == 0 ? "L" : "R",
+                             apmf::log::Hex(w.actor), actor->GetName() ? actor->GetName() : "",
+                             w.hand == 0 ? "L" : w.hand == 1 ? "R" : "BOTH (a dual / ritual start tag opened it)",
                              FormDesc(spell), SpellFacts(spell), caster, startTag, tags.empty() ? "none" : tags,
                              w.closed ? "" : " (window timed out)", c.read ? c.hands : std::string("not read (no spell seen in the hand)"),
-                             both ? "YES" : "no", count, DroppedNote(dropped));
+                             both ? "YES" : "no", count, DroppedNote(Lane::kP2, dropped));
             }
             if (g_captured.size() > 256) g_captured.clear();
         }
@@ -437,7 +536,7 @@ namespace apmf::carrierprobe {
             {
                 std::scoped_lock lk(g_mx);
                 hits.swap(g_leafHits);
-                g_pending.store(!g_windows.empty(), std::memory_order_relaxed);
+                g_pending.store(!g_windows.empty() || !g_discoverQueue.empty(), std::memory_order_relaxed);
             }
             for (const auto& h : hits) {
                 auto& last = g_leafLogMs[h.actor];
@@ -448,18 +547,46 @@ namespace apmf::carrierprobe {
                 bool dual = false;
                 const auto hands = HandsDesc(actor, dual);
                 std::uint32_t dropped = 0;
-                if (!Budget(dropped)) continue;
+                if (!Budget(Lane::kP3, dropped)) continue;
                 spdlog::info("[carrier P3] dual road 0x{} '{}': the AI entered {} {} ms ago (its dual / both-hands start: "
                              "PrepareDualCast -> CastImmediateSpell<bool> / CastConcentrationSpell<bool> -> the actor's "
                              "dual start, same spell selected in both hands). Casters now: {}.{}",
                              apmf::log::Hex(h.actor), actor->GetName() ? actor->GetName() : "", LeafName(h.vt),
-                             a_now - h.ms, hands, DroppedNote(dropped));
+                             a_now - h.ms, hands, DroppedNote(Lane::kP3, dropped));
             }
             if (g_leafLogMs.size() > 256) g_leafLogMs.clear();
         }
     }
 
     bool Enabled() { return g_on.load(std::memory_order_relaxed); }
+
+    namespace {
+        // F1: the AI clock's address from the Script caster's own NotifyStopCast body (movss xmm0, [rip+disp] at fn+0x0D),
+        // cross-checked against the address read per runtime (1.6.1170 0x319B05C, 1.5.97 0x2F3A644, 1.7.104 0x324430C).
+        // 0 = refused (logged by name).
+        std::uintptr_t ReadStopCastClock(std::uintptr_t a_fn) {
+            const auto     base   = REL::Module::get().base();
+            const auto     insn   = a_fn + kStopCastClockLoadOffset;
+            std::uint8_t   b[8]{};
+            std::memcpy(b, reinterpret_cast<const void*>(insn), sizeof(b));
+            const auto     clock  = static_cast<std::uintptr_t>(DecodeRipMovssLoad(b, insn));
+            const std::uintptr_t want = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170) ? 0x319B05C :
+                                        REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97)   ? 0x2F3A644 :
+                                        allowance::IsRuntime1_7_104()                      ? 0x324430C : 0;
+            if (clock == 0) {
+                spdlog::error("[carrier probe] NotifyStopCast+0x0D holds {:02X} {:02X} {:02X} {:02X}, not the engine's AI clock "
+                              "load (movss xmm0, [rip+disp], F3 0F 10 05): the Script timer seat and its lines are REFUSED.",
+                              b[0], b[1], b[2], b[3]);
+                return 0;
+            }
+            if (want == 0 || clock != base + want) {
+                spdlog::error("[carrier probe] NotifyStopCast loads its clock from 0x{:X}, not the AI clock read for this runtime "
+                              "(0x{:X}): the Script timer seat and its lines are REFUSED.", clock - base, want);
+                return 0;
+            }
+            return clock;
+        }
+    }
 
     void Install() {
         if (g_installed.exchange(true)) return;
@@ -489,6 +616,21 @@ namespace apmf::carrierprobe {
             if (allowance::SeatVerified(s.address(), "[carrier probe] Script staff item vtable")) g_scriptStaffVt.store(s.address());
         }
 
+        // The engine's three casting-source slots (the same default objects its 0x14E150 compares; indices 19 / 20 / 22 sit
+        // below every 1.7.104 insertion). A miss leaves the source "unresolved" and the afford "not replicated", never a guess.
+        if (auto* dobj = RE::BGSDefaultObjectManager::GetSingleton()) {
+            const auto slot = [&](RE::DEFAULT_OBJECT a_i) {
+                auto* f = dobj->GetObject(a_i);
+                return f ? f->As<RE::BGSEquipSlot>() : nullptr;
+            };
+            g_slotLeft.store(slot(RE::DEFAULT_OBJECT::kLeftHandEquip), std::memory_order_release);
+            g_slotRight.store(slot(RE::DEFAULT_OBJECT::kRightHandEquip), std::memory_order_release);
+            g_slotVoice.store(slot(RE::DEFAULT_OBJECT::kVoiceEquip), std::memory_order_release);
+        }
+        if (!g_slotLeft.load() || !g_slotRight.load() || !g_slotVoice.load())
+            spdlog::error("[carrier probe] the LeftHand / RightHand / Voice default objects did not all resolve: casting sources "
+                          "read 'unresolved' and the Script afford is 'not replicated'.");
+
         // The Script caster's NotifyStopCast (slot 0x0C), per runtime (rule 11): it must still be the engine's own body
         // (read for package P: blackboard(controller+0x18).Set(timer key, {AI clock now, the item effect's aiDelayTimer})).
         // Anything else in the slot (another module, a different layout) refuses the timer seat by name.
@@ -506,7 +648,11 @@ namespace apmf::carrierprobe {
                 spdlog::error("[carrier probe] CombatMagicCasterScript slot 0x0C holds 0x{:X}, not the engine's NotifyStopCast "
                               "0x{:X} (another module patched it, or this layout differs): the Script timer seat is REFUSED and "
                               "the Script 0x0F lines read the timer as 'not observed'.", cur - base, want);
+            } else if (const auto clock = ReadStopCastClock(base + want); clock == 0) {
+                // (F1) The timer is stamped and tested in the engine's AI clock; without its address the replica cannot
+                // compare in the engine's own time, so the timer lines are refused rather than read against wall time.
             } else {
+                g_aiClock.store(clock, std::memory_order_relaxed);
                 REL::Relocation<void*> casterTD{ RE::RTTI_CombatMagicCaster };
                 const int n = allowance::InstallOnVtables(std::span<const REL::VariantID>(&RE::VTABLE_CombatMagicCasterScript[0], 1),
                                                           kNotifyStopCast, &NotifyStopCastThunk, casterTD.get(),
@@ -653,12 +799,27 @@ namespace apmf::carrierprobe {
     void NoteAnimTag(RE::FormID a_actor, std::string_view a_tag) {
         if (!g_on.load(std::memory_order_relaxed) || a_actor == 0 || a_tag.empty()) return;
         const auto now   = apmf::clock::MonotonicMs();
-        const int  begin = BeginHand(a_tag);
+        const int  begin = StartHand(a_tag);
         std::scoped_lock lk(g_mx);
+        if (begin < 0 && DiscoveryTag(a_tag) && g_discoveredNames.size() < kMaxDiscovered &&
+            std::find(g_discoveredNames.begin(), g_discoveredNames.end(), a_tag) == g_discoveredNames.end()) {
+            g_discoveredNames.emplace_back(a_tag);
+            g_discoverQueue.push_back({ a_actor, std::string(a_tag) });
+            g_pending.store(true, std::memory_order_relaxed);
+        }
         if (begin >= 0) {
-            // A new start on this hand closes any window still open for it, then opens its own.
-            for (auto& w : g_windows)
-                if (w.actor == a_actor && w.hand == begin && !w.closed) w.closed = true;
+            // A new start on this hand closes any window still open for it, then opens its own. A both-hands start tag
+            // that arrives inside an open one-hand window is ALSO recorded in it (the dual start may follow BeginCastLeft).
+            for (auto& w : g_windows) {
+                if (w.actor != a_actor || w.closed) continue;
+                if (w.hand == begin) {
+                    w.closed = true;
+                } else if (begin == kBothHands && w.n < w.tags.size()) {
+                    auto& t = w.tags[w.n++];
+                    std::memcpy(t.s, a_tag.data(), (std::min)(a_tag.size(), sizeof(t.s) - 1));
+                    t.at = static_cast<std::uint32_t>(now - w.openMs);
+                }
+            }
             if (g_windows.size() >= kMaxWindows) return;
             Window w{};
             w.actor  = a_actor;
@@ -681,8 +842,9 @@ namespace apmf::carrierprobe {
         }
     }
 
-    void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired) {
+    void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired, const RE::BGSEquipSlot* a_itemSlot) {
         if (!g_on.load(std::memory_order_relaxed) || a_actor == 0) return;
+        const auto source = static_cast<std::int8_t>(EngineCastingSource(a_itemSlot));
         std::scoped_lock lk(g_mx);
         if (g_casters.size() > 256 && !g_casters.contains(a_actor)) {
             g_casters.clear();
@@ -690,7 +852,7 @@ namespace apmf::carrierprobe {
         }
         auto& ring = g_casters[a_actor];
         auto& next = g_casterNext[a_actor];
-        ring[next++ % ring.size()] = CasterRec{ a_type, a_item, apmf::clock::MonotonicMs(), a_fired };
+        ring[next++ % ring.size()] = CasterRec{ a_type, a_item, apmf::clock::MonotonicMs(), a_fired, source };
     }
 
     void NoteLeaf(RE::FormID a_actor, std::uintptr_t a_leafVtable) {
@@ -706,5 +868,6 @@ namespace apmf::carrierprobe {
         const auto now = apmf::clock::MonotonicMs();
         DrainLeaves(now);
         DrainWindows(now);
+        DrainDiscovered();
     }
 }
