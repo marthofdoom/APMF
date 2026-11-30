@@ -940,15 +940,15 @@ namespace apmf::carrierprobe {
         std::uint32_t dropped = 0;
         if (!Budget(Lane::kP1Item, dropped)) return;
         spdlog::info("[carrier P1] capacity 0x{} '{}' form 0x{} '{}': permanent magicka {:.0f} (base + permanent modifier {:.0f}; the engine builds the combat item only when this >= "
-                     "the spell's cost), temporary modifier {:.0f}, damage {:.0f}, current {:.0f}; record cost {} ({}); the real cost (MagicItem::CalculateCost) is not read: "
-                     "no verified address row{}",
+                     "the spell's cost), temporary modifier {:.0f}, damage {:.0f}, current {:.0f}; record cost {} ({}); the real cost (MagicItem::CalculateMagickaCost) is not read here "
+                     "(an id-based call needs a verified address row): MFO's test notes log each spell's cost and his permanent magicka{}",
                      apmf::log::Hex(a_actor), actor->GetName() ? actor->GetName() : "", apmf::log::Hex(a_driven), sp && sp->GetName() ? sp->GetName() : "?",
                      avo->GetPermanentActorValue(RE::ActorValue::kMagicka),
                      actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kPermanent, RE::ActorValue::kMagicka),
                      actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kMagicka),
                      actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka),
                      avo->GetActorValue(RE::ActorValue::kMagicka), sp ? static_cast<int>(sp->data.costOverride) : -1,
-                     sp ? (sp->data.flags.any(RE::SpellItem::SpellFlag::kCostOverride) ? "override" : "auto-calculated, a lower bound only") : "not a spell",
+                     sp ? (sp->data.flags.any(RE::SpellItem::SpellFlag::kCostOverride) ? "override" : "auto-calculated") : "not a spell",
                      DroppedNote(Lane::kP1Item, dropped));
     }
 
