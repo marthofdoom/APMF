@@ -93,7 +93,8 @@ namespace APMF_API {
     // ABI history (v10..v48, what each added and how an older APMF degrades). Gate every use on abiVersion >=
     // N.
     // History: Docs/APMF_API-HISTORY.md#abi-history
-    inline constexpr std::uint32_t kABIVersion = 48;
+    inline constexpr std::uint32_t kABIVersion = 50;
+    // ABI 49 is RESERVED for the placed plan's point seat (H1) and is not implemented: nothing gates on 49.
 
     // The exported query function's undecorated name and pointer type.
     // const APMF_API_v1* APMF_GetInterface(std::uint32_t abiVersion);
@@ -1620,6 +1621,18 @@ namespace APMF_API {
                                              //   IGNORES the bit and the claim repeats: gate on abiVersion >= 47
                                              //   and kCastSeat_FireOnce. See "ABI v47: FIRE ONCE" at the end of
                                              //   this header.
+
+        kCastFlag_CarrierRow    = 1u << 18,  // ABI v50. Cast a POOL COPY of the spell (same effects, same delivery
+                                             //   unless a flip is minted anyway) that the engine's classifier keys
+                                             //   on the SCRIPT row (9 hostile / 22 beneficial, one row per spell)
+                                             //   for this actor while this claim is live and outranks. The copy is
+                                             //   cast by the Script caster with its own animated start. RequestCast
+                                             //   only. REFUSED (kInvalidHandle, logged) when not armed, with
+                                             //   kCastFlag_DenyHandOnly, kCastFlag_CorpseTarget, kCastFlag_DualCast,
+                                             //   kCastFlag_FromPackage, a stop percent, and on RequestEx. An APMF
+                                             //   older than v50 IGNORES the bit and the claim runs on its native
+                                             //   row: gate on abiVersion >= 50 AND kCastSeat_CarrierRow. See "ABI
+                                             //   v50: CARRIER ROW" at the end of this header.
     };
 
     // Build the bits 8-15 stop-percent field for CastFlags (see above). `pct` is a
@@ -3965,6 +3978,7 @@ namespace APMF_API {
         kCastSeat_TypeEquip    = 1u << 16,   // v46: the equip-condition admission for bits 10..13 is installed
         kCastSeat_SkillGate    = 1u << 17,   // v46: the minimum-skill admission is installed
         kCastSeat_FireOnce     = 1u << 18,   // v47: kCastFlag_FireOnce is served (on the rows whose own bit is set)
+        kCastSeat_CarrierRow   = 1u << 19,   // v50: kCastFlag_CarrierRow is served (needs kCastSeat_Script too)
     };
 
     // ---- ABI v47: FIRE ONCE (kCastFlag_FireOnce, kIntent_Cast) ---------------------------------------------
@@ -3998,6 +4012,43 @@ namespace APMF_API {
     // A Reanimate spell is served only with kCastFlag_CorpseTarget. A row whose coverage bit is clear, or a seat
     // whose facet another source outranks, keeps the engine's own answers: the bit does nothing there.
     // SERVED when APMF_ServeInfo::castSeats has kCastSeat_FireOnce ([CastSeats] EnableFireOnce, default 1).
+
+    // ---- ABI v50: CARRIER ROW (kCastFlag_CarrierRow, kIntent_Cast) -----------------------------------------
+    // No new slot and no layout change: one cast flag and one CastSeatCoverage bit. The interface object stays an
+    // APMF_API_v48 and `abiVersion` reports 50. ABI 49 is reserved (see kABIVersion) and adds nothing.
+    // WHAT IT IS. A spell whose effects key a row with no working caster for a claim (or a caster type the client
+    // does not want) can be carried on the SCRIPT row instead: Harbinger mints a pool copy of the spell (same
+    // effects by pointer, same costs and keywords, same delivery unless the claim already needs a delivery flip),
+    // teaches it after the claim is published, and seat 0 keys that copy, for that actor, while the claim is live
+    // and outranks, on Script row 22 (beneficial) or 9 (any hostile effect). The engine then builds a Script item,
+    // equips it and casts it through the Script caster with its own animated start. Only the KEY is replaced: the
+    // engine's own scoring still picks which effect the item keeps. On the claimed hand the Script item is
+    // admitted past the Script caster's shared timer and "applies to / already on the foe"; fleeing, afford and
+    // "already applied on the claim's target" stay the engine's. The copy is cast and logged under its source
+    // (GetCastProxy), and a copy no live outranking claim drives is never equipped.
+    // REFUSED AT THE CALL (kInvalidHandle, logged, CanServe says why) when:
+    //   * the carrier is not armed on this install (kServeRefusal_NotInstalled; kCastSeat_CarrierRow clear);
+    //   * with kCastFlag_DenyHandOnly (a deny-only claim drives nothing);
+    //   * with kCastFlag_CorpseTarget (the corpse seat is the Reanimate caster's);
+    //   * with a stop percent in bits 8-15 (read by the Restore caster only, a Script caster reads none);
+    //   * with kCastFlag_DualCast (not served together in ABI 50);
+    //   * with kCastFlag_FromPackage (the spell must be named at the call);
+    //   * on RequestEx (that form carries no target).
+    // THE BIT DOES NOTHING (the claim stands on its native row, logged once per actor and spell) when the spell is
+    // a placement spell (Summon / Reanimate), any of its effects is heal shaped (the heal road owns it), the client
+    // brought its own proxy (param.castProxy), or the form is not a SpellItem. When the pool is full the claim
+    // occupies its hand and drives nothing (logged): never a fallback to the native row.
+    // THE CLIENT'S PART: the engine builds no combat item for a spell whose real cost for the actor is above his
+    // PERMANENT Magicka (base plus permanent modifiers. A temporary fortify does not count). The carrier row does
+    // not change that. A client must not count a spell as castable through any claim, carrier or not, below it.
+    // Harbinger logs the verdict for the copy when the claim is drained ("NO ITEM WILL BE BUILT").
+    // FIRE ONCE composes: it keys on the driven form, which is the copy. Two carrier claims of one spell, one per
+    // hand, are two copies and (with kCastFlag_FireOnce) cast once EACH.
+    // The flags are fixed at RequestCast; Repoint cannot add or clear the bit or change the form.
+    // CLIENT GATE: abiVersion >= 50 AND APMF_ServeInfo::castSeats has kCastSeat_CarrierRow. An APMF under v50
+    // IGNORES the bit (it does not refuse it) and the claim runs on its native row.
+    // SERVED when kCastSeat_CarrierRow is set ([CastSeats] EnableCarrierRow, default 1, plus the rowless Script row
+    // substitution, both Script item equip seats and the Script caster seats verified on this runtime).
 
     // ═════════════════════════════════════════════════════════════════════════════
     // ABI v48: STRICT MOVEMENT ORDER (ch.24, kApproach_Strict)
