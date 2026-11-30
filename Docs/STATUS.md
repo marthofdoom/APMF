@@ -4,6 +4,18 @@ Updated 2026-11-24 (ch.8b fire once branch `feat/cast-fire-once` first; 2026-11-
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## HEAD OF WORK 2026-11-30 -- H-C1 THE CARRIER ROW (ABI v50), branch `feat/hc1-carrier-row` (from 3dec61b), NOT merged, NOT field run
+
+Plan: `_agentlogs/mfo/hc1-plan.md` (Fable), coded by Opus. MFO mirror branch `feat/hc1-abi50-mirror` (the header only).
+- `kCastFlag_CarrierRow` (bit 18) + `kCastSeat_CarrierRow` (bit 19), `kABIVersion` 50 (49 reserved, not implemented).
+- Seat 0 keys a claim's CARRIER copy on the Script row (9 / 22) without the chain, 0x0F admits its Script item past the
+  shared timer and the foe tests and denies a carrier copy no live claim drives (`core/CastClassify.cpp`,
+  `core/EquipGate.cpp`). The pool's carrier kind is part of the key and is taught after Publish (`core/CastProxy.cpp`).
+- The magicka capacity gate has ONE reader, `castclassify::CapacityRefuses` (new verified row
+  `CastClassify.MagicItem.CalculateCost`), on the claimed line, the carrier line and the probe's capacity line.
+- Pool copies own a copy of their source's keywords (APMF-B206 closed).
+- No new hook. Deck session C1 (plan 11.3) needs MFO's dev driver M-C0 first.
+
 ## HEAD OF WORK 2026-11-29 -- CARRIER PROBES (double proxy plan package P), branch `feat/carrier-probes` (from e2fcfe0), NOT merged, NOT field run
 
 Plan: MFO `Docs/research/2026-11/double-proxy-plan.md` sections 2, 7, 8, 12. Research: `Docs/research/carrier-probes-re.md` (and

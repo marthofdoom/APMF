@@ -267,6 +267,8 @@ A client built against an older header keeps working. Each item below needs its 
 | 45 | 0.20.0 | `kIntent_CombatStyle` (ch.33): the actor fights by a combat style the mod names, actor-wide or for the equipment choice only (`kCombatStyle_EquipChoiceOnly`), through the existing `RequestEx` and `Repoint` (no struct, no slot) | `abiVersion >= 45`. An older APMF refuses the intent |
 | 47 | the release after 0.20.5 | `kCastFlag_FireOnce` (ch.8b): the claim casts at most once on any caster type. `kCastSeat_FireOnce`, `kClaimEnd_Fired`. No struct, no slot | `abiVersion >= 47` and `castSeats & kCastSeat_FireOnce`. An older APMF ignores the bit and the claim repeats |
 | 48 | the release after 0.20.5 | ch.24 strict movement order: `kApproach_Strict`, `SetMoveOrder`, `GetMoveOrderState`, `moveCaps`, `kApproachState_Unreachable` ([reference](APMF_API-REFERENCE.md#abi-v48-strict-movement-order-ch24-kapproach_strict)) | `abiVersion >= 48` and `moveCaps & kMoveCaps_Strict`. An older APMF ignores the bit: do not file |
+| 49 | reserved | Reserved for the placed plan's point seat. Not implemented: nothing gates on 49 | none |
+| 50 | the release after 0.20.5 | `kCastFlag_CarrierRow` (ch.8b): the claim drives a pool copy the engine keys on the Script row, cast with the Script caster's animated start. `kCastSeat_CarrierRow`. No struct, no slot. The client's part: no item for a spell above his PERMANENT Magicka | `abiVersion >= 50` and `castSeats & kCastSeat_CarrierRow`. An older APMF ignores the bit and the claim runs on its native row |
 
 ### Place (ABI 28)
 
