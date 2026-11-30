@@ -931,6 +931,27 @@ namespace apmf::carrierprobe {
         g_pending.store(true, std::memory_order_relaxed);
     }
 
+    void NoteCensusOpen(RE::FormID a_actor, RE::FormID a_driven) {
+        if (!g_on.load(std::memory_order_relaxed) || a_actor == 0) return;
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(a_actor);
+        auto* avo   = actor ? actor->AsActorValueOwner() : nullptr;
+        if (!avo) return;
+        auto* sp = a_driven ? RE::TESForm::LookupByID<RE::SpellItem>(a_driven) : nullptr;
+        std::uint32_t dropped = 0;
+        if (!Budget(Lane::kP1Item, dropped)) return;
+        spdlog::info("[carrier P1] capacity 0x{} '{}' form 0x{} '{}': permanent magicka {:.0f} (base + permanent modifier {:.0f}; the engine builds the combat item only when this >= "
+                     "the spell's cost), temporary modifier {:.0f}, damage {:.0f}, current {:.0f}; record cost {} ({}); the real cost (MagicItem::CalculateCost) is not read: "
+                     "no verified address row{}",
+                     apmf::log::Hex(a_actor), actor->GetName() ? actor->GetName() : "", apmf::log::Hex(a_driven), sp && sp->GetName() ? sp->GetName() : "?",
+                     avo->GetPermanentActorValue(RE::ActorValue::kMagicka),
+                     actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kPermanent, RE::ActorValue::kMagicka),
+                     actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kMagicka),
+                     actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka),
+                     avo->GetActorValue(RE::ActorValue::kMagicka), sp ? static_cast<int>(sp->data.costOverride) : -1,
+                     sp ? (sp->data.flags.any(RE::SpellItem::SpellFlag::kCostOverride) ? "override" : "auto-calculated, a lower bound only") : "not a spell",
+                     DroppedNote(Lane::kP1Item, dropped));
+    }
+
     void Poll() {
         if (!g_on.load(std::memory_order_relaxed) || !g_pending.load(std::memory_order_relaxed)) return;
         const auto now = apmf::clock::MonotonicMs();

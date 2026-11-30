@@ -8,6 +8,7 @@
 #include "core/CastObserve.h"   // NoteCaster (castobs interrupt attribution)
 #include "core/CastClassify.h"   // IsPlacementSpell (label only)
 #include "core/CastSeats.h"      // SeatCountsLine (heartbeat only)
+#include "core/CarrierProbe.h"    // NoteCensusOpen ([Probe] bCarrierProbe capacity line)
 
 #include <algorithm>
 #include <array>
@@ -769,6 +770,7 @@ namespace apmf::castertypecensus {
         // Stamp series ids on windows opened this poll, and flush quiet series.
         {
             std::vector<std::pair<RE::FormID, std::string>> opens;
+            std::vector<std::pair<RE::FormID, RE::FormID>>  openForms;   // (actor, driven form) of the windows opened this poll
             {
                 std::scoped_lock lk(g_mx);
                 for (auto& [fid, vec] : g_windows) {
@@ -781,6 +783,7 @@ namespace apmf::castertypecensus {
                         w.series    = sr.id;
                         w.seriesIdx = sr.count;
                         const std::uint64_t gap = (continues && sr.lastFireMs) ? now - sr.lastFireMs : 0;
+                        openForms.emplace_back(fid, w.driven);
                         opens.emplace_back(fid, fmt::format(
                             "[ctcensus] 0x{} OPEN #{}.{} driven=0x{} spell=0x{}{} hand={} target=0x{}({}) conc={} "
                             "controller={} {}| predicted {}",
@@ -795,6 +798,7 @@ namespace apmf::castertypecensus {
                 }
             }
             for (auto& o : opens) lines.push_back(std::move(o.second));
+            for (const auto& [fid, form] : openForms) apmf::carrierprobe::NoteCensusOpen(fid, form);
         }
         for (auto it = g_series.begin(); it != g_series.end();) {
             auto& sr = it->second;
