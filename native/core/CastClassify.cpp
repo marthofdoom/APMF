@@ -765,7 +765,7 @@ namespace apmf::castclassify {
                         // Explained-zero capture, as after the chain below: the lift must still explain a 0 (trap T9).
                         if (t_capArmed && static_cast<const RE::TESForm*>(spellPtr) == t_cap.spell) {
                             if (t_cap.count < apmf::castclassify::ScoreCapture::kMax)
-                                t_cap.e[t_cap.count++] = { eff, *selfFlag, t_served };
+                                t_cap.e[t_cap.count++] = { eff, *selfFlag, t_served, true };   // carrier: served row only
                             else
                                 t_cap.overflow = true;
                         }
@@ -1216,8 +1216,10 @@ namespace apmf::castclassify {
                     w.current   = avo->GetActorValue(RE::ActorValue::kMagicka);
                 }
                 // The one new id-based engine call of ABI v50, verified once (VerifiedAddresses row
-                // CastClassify.MagicItem.CalculateCost). Refused -> "not read", never a guessed cost.
-                static const bool costOk = apmf::allowance::SeatVerified(
+                // CastClassify.MagicItem.CalculateCost). Refused -> "not read", never a guessed cost. Gated on
+                // RuntimeSupported() first (review F8): the fork's Relocation makes an id miss FATAL, so it is never
+                // constructed on a runtime outside the three proven builds.
+                static const bool costOk = apmf::allowance::RuntimeSupported() && apmf::allowance::SeatVerified(
                     REL::Relocation<std::uintptr_t>{ RE::Offset::MagicItem::CalculateCost }.address(),
                     "CastClassify.MagicItem.CalculateCost");
                 if (costOk) {
@@ -1606,23 +1608,27 @@ namespace apmf::castclassify {
             const auto  host = static_cast<std::uint8_t>(m->IsHostile() ? 1 : 0);
             const bool  avk  = AvKeyed(arch);
             const char* why  = "";
+            // Which rows this entry keyed (review F1): a carrier entry keyed only the Script row seat 0 served, its
+            // native keys were never computed (the chain was not asked), so they are not evaluated for it.
+            const auto  keys = apmf::carrier::ZeroTermsFor(c.carrier, c.served);
             // The engine visitor's primary key (AE 0x81D830): the primary AV byte for AV-keyed archetypes.
             const auto pByte = avk ? static_cast<std::uint8_t>(static_cast<std::int32_t>(m->data.primaryAV) & 0xFF)
                                    : static_cast<std::uint8_t>(0xFF);
-            if (const int r = RowForKey(arch, pByte, c.self, host); r >= 0) {
+            if (const int r = keys.nativeKeys ? RowForKey(arch, pByte, c.self, host) : -1; r >= 0) {
                 note(r, c.effect);
                 if (!TermIsZero(c.effect, r, 1.0f, why)) return refuse(why);
             }
             // Its secondary key: AV-keyed archetypes with a secondary AV, weighted by secondAVWeight.
             const auto sav = static_cast<std::int32_t>(m->data.secondaryAV);
-            if (avk && sav != -1) {
+            if (keys.nativeKeys && avk && sav != -1) {
                 if (const int r = RowForKey(arch, static_cast<std::uint8_t>(sav & 0xFF), c.self, host); r >= 0) {
                     note(r, c.effect);
                     if (!TermIsZero(c.effect, r, m->data.secondAVWeight, why)) return refuse(why);
                 }
             }
-            // A row this file served for it (KEEP-BEST weight 1.0).
-            if (c.served >= 0 && static_cast<std::size_t>(c.served) < kTableRows) {
+            // A row this file served for it (KEEP-BEST weight 1.0). For a carrier entry this is the Script row, the
+            // first and only row noted, so a_out.row names it.
+            if (keys.served && static_cast<std::size_t>(c.served) < kTableRows) {
                 note(c.served, c.effect);
                 if (!TermIsZero(c.effect, c.served, 1.0f, why)) return refuse(why);
             }

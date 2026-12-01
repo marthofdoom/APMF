@@ -411,6 +411,13 @@ takes a hit by the actor. Refused while a block hold stands (GuardHeld) or the w
 row. 1.6.1170 and 1.5.97. An older APMF refuses the value at the call: gate on abiVersion >= 44. No co-save.
 Docs/FACETS.md "Power attack".
 
+ABI v50 (2026-11-30, branch feat/hc1-carrier-row, H-C1): CARRIER ROW (ch.8b). No slot, no struct change:
+kCastFlag_CarrierRow = 1 << 18, kCastSeat_CarrierRow = 1 << 19 in castSeats. The interface object stays an
+APMF_API_v48. An APMF under v50 IGNORES the bit (the claim runs on its native row): gate on `abiVersion >= 50` and
+`castSeats & kCastSeat_CarrierRow`. Section "ABI v50 carrier row" below.
+
+ABI 49: RESERVED for the placed plan's point seat (H1). Not implemented, adds nothing: nothing gates on 49.
+
 ABI v48 (2026-11-24, branch feat/hm1-pa): STRICT MOVEMENT ORDER (ch.24). `APMF_API_v48 : APMF_API_v38` with TWO slots
 (`SetMoveOrder`, `GetMoveOrderState`), `APMF_MoveOrder` and `APMF_MoveOrderInfo` (64 bytes each), `kApproach_Strict` = 1 << 2,
 `kApproachState_Unreachable` = 14, the enums MoveMode, MoveFlags, MovePhase, MoveOrderResult, MoveBlockWhy, MovePass, MoveCaps, and
@@ -486,6 +493,16 @@ Moved verbatim from `native/APMF_API.h` (line 2191 at 9d01cdf). The header keeps
 ```text
 This is MFO's field-proven Sightline own-ray recipe (2026-09-30), now Harbinger's.
 ```
+
+## ABI v50 carrier row: a spell cast through the Script caster (ch.8b)
+
+The header: `kABIVersion` 50 (49 reserved, see above), `kCastFlag_CarrierRow` (bit 18 of `CastFlags`), `kCastSeat_CarrierRow` (bit 19 of `CastSeatCoverage`). No struct, no slot. A v50 client still holds an `APMF_API_v48*`.
+
+**Why.** A spell whose effects key a row with no working caster for a claim (the Ward row's item said NO 753 of 753 in the field) could not be cast at all. The carrier claim drives a pool COPY of the spell (same effects by pointer, same costs and keywords) that seat 0 keys on the Script row (22 beneficial, 9 any hostile effect), so the engine builds, equips and casts a Script item with its own animated start.
+
+**Refused at the call** with kCastFlag_DenyHandOnly, kCastFlag_CorpseTarget, kCastFlag_DualCast, kCastFlag_FromPackage, a stop percent, on RequestEx, or when not armed. The bit does nothing (native row, logged) for placement spells, heal-shaped effects, a client proxy, or a non-SpellItem. The engine's magicka capacity gate (permanent Magicka below the real cost: no item) still applies and is the client's to respect. Full text: the header's "ABI v50: CARRIER ROW" block.
+
+**Degrade.** An APMF under v50 ignores the bit and the claim runs on its native row: gate on `abiVersion >= 50` and `castSeats & kCastSeat_CarrierRow`.
 
 ## ABI v47 fire once: a claim that casts at most once (ch.8b)
 

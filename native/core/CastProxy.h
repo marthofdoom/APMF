@@ -59,7 +59,8 @@
 //     by `ResetAll` too) and its name (an OWNED pool reference, left to the form's
 //     own destructor). The equip slot stays the factory's EitherHand (every proxy
 //     has had it; review F1 of 6ea134d). Since H-C1 step H every copy OWNS a copy of its source's
-//     keyword array (APMF-B206 closed): engine heap, freed by the form's own destructor, never by ResetAll.
+//     keyword array (APMF-B206 closed): engine heap, freed by the form's own destructor, never by ResetAll;
+//     a re-point RETIRES the old array, never frees it (review F2, a worker may still read the form).
 //
 // CLIENT DEPENDENCY (documented, not enforceable from here). Teaching the proxy
 // only makes it selectable once the actor's `CombatInventory` REBUILDS -- the one

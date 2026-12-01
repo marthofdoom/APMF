@@ -1682,9 +1682,21 @@ front of `combatops::FlushForSave`, with `mainthread::DrainForSave()`:
   carrier copy, `ControlMap::ApplyRequest` posts the teach from inside Drain (so it runs in the same frame's Pump, never
   queued at a save) and it teaches only while the published snapshot has a carrier claim driving the form. An
   any-thread id mirror (`g_carrierId`) is zeroed by `ResetAll`. KEYWORDS (step H, APMF-B206): every pool copy OWNS a copy
-  of its source's keyword array, allocated by `BGSKeywordForm::AddKeywords` from the engine heap, the form's own
-  destructor frees it in the load purge with the same allocator (`carrier-probes-re.md` 6.3), so `ResetAll` does not
-  touch it (like `fullName`). Nothing is borrowed.
+  of its source's keyword array, allocated with `RE::calloc` from the engine heap (`CastProxy.cpp` `OwnKeywords`), the
+  form's own destructor frees the CURRENT array in the load purge with the same allocator (`carrier-probes-re.md` 6.3),
+  so `ResetAll` does not touch it (like `fullName`). Nothing is borrowed.
+  **A RE-POINT RETIRES THE OLD KEYWORD ARRAY, IT NEVER FREES IT (review F2 of 6433cd5, threading carve-out, 2026-11-30).**
+  `Configure` runs on the writer/main thread while a combat or actor-update worker may still read the same form (a
+  lingering CombatInventory item until the rebuild, a live effect of the old copy, APMF-B58). Freeing the old array
+  there would hand that reader freed memory, and no later point is provably reader-free either (a deferred free only
+  shrinks the window). So the old array is LEAKED on purpose and counted (`g_retiredArrays` / `g_retiredBytes`, an INFO
+  line at every 256 KiB). Bound: one array per Configure that CHANGES the keyword set (identical sets write nothing),
+  numKeywords x 8 bytes each (~64 B for a spell), under 1 MB for ~10,000 keyword-changing re-points in one process. The
+  stores are ordered count 0, pointer, count, so a reader never pairs a pointer with a count larger than its array.
+  RESIDUAL, NOT changed by F2: the effect list's `BSTArray` (clear + push_back on the same Configure) has the same
+  shape. `clear` keeps the buffer, so only a re-point to a source with MORE effects than the slot ever held grows it,
+  and that grow frees the old buffer (the `Effect*` it held are the source's, never freed). Recorded in
+  `Docs/REVIEW-BACKLOG.md` with F2. Do NOT reintroduce `RE::free` of a keyword array outside the form's destructor.
 
 ## Logging
 

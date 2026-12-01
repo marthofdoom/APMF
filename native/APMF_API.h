@@ -90,7 +90,7 @@ namespace RE {
 
 namespace APMF_API {
 
-    // ABI history (v10..v48, what each added and how an older APMF degrades). Gate every use on abiVersion >=
+    // ABI history (v10..v50, what each added and how an older APMF degrades). Gate every use on abiVersion >=
     // N.
     // History: Docs/APMF_API-HISTORY.md#abi-history
     inline constexpr std::uint32_t kABIVersion = 50;

@@ -64,4 +64,16 @@ namespace apmf::carrier {
         return a_concentration ? a_cost * a_factor : a_cost;
     }
 
+    // Explained-zero (castclassify::ExplainZero, review F1 on 6433cd5): which row terms one captured entry of a
+    // score call contributes. A normal entry counts the engine's own primary / secondary keys plus any row Harbinger
+    // served. A carrier copy's entry (seat 0's carrier branch) skipped the chain, so the engine computed ONE row for
+    // it, the served Script row: its native keys never entered the score and are not evaluated.
+    struct ZeroTerms {
+        bool nativeKeys;   // evaluate the effect's native primary / secondary key rows
+        bool served;       // evaluate the served row
+    };
+    constexpr ZeroTerms ZeroTermsFor(bool a_carrierEntry, int a_served) {
+        return { !a_carrierEntry, a_served >= 0 };
+    }
+
 }

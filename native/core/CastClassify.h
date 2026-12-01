@@ -184,7 +184,8 @@ namespace apmf::castclassify {
     //   cost      -- Effect::cost (+0x18): Paralyze, Summon (both), Invisibility, BoundItem
     //   aiScore   -- EffectSetting data.aiScore (+0x14C): the two Script rows (fn+0x20 is discarded)
     // An exact 0.0 is EXPLAINED when every row an effect actually keyed during THAT scoring call has
-    // a zero data term. Seat 0's visitor thunk records what it saw (each effect, the self flag the
+    // a zero data term. A carrier copy's entry keyed ONE row, the Script row seat 0 served (its native
+    // keys were never computed), so only that row's aiScore term counts for it. Seat 0's visitor thunk records what it saw (each effect, the self flag the
     // engine keyed with, a row this file served by substitution) while the 0x0C thunk has the capture
     // armed. Thread-local, so no lock. Nothing here changes a classification.
     struct ScoreCapture {
@@ -193,6 +194,8 @@ namespace apmf::castclassify {
             const RE::Effect* effect = nullptr;
             std::uint8_t      self   = 0;    // the resolver's +0x4c as the engine keyed this effect
             std::int8_t       served = -1;   // table row this file substituted for it (heal / rowless), else -1
+            bool              carrier = false;   // seat 0's carrier branch (ABI v50): the chain was not asked, so
+                                                 // `served` (the Script row) is the ONLY row the engine computed
         };
         const RE::TESForm* spell    = nullptr;
         std::uint8_t       count    = 0;

@@ -771,11 +771,17 @@ re-reads the PUBLISHED snapshot and calls `TeachIfLive` (owner + refs + carrier 
 (trap T1: an item built while no claim is visible keeps its native row for life). `g_carrierId[kPoolCap]` is the any-thread
 id mirror read by `IsCarrierForm` (EquipGate's carrier deny), set when a slot is configured, zeroed by `ResetAll`. Every
 `[castproxy]` line names the kind through `KindName` ("carrier ..."). `ReteachLive` re-teaches carrier slots too (their claims
-are published). KEYWORDS (step H, APMF-B206 closed): `Configure` frees the old array (`RE::free`) and gives every copy an
-OWNED copy of its source's (`AddKeywords`), the form's destructor frees it, so `ResetAll` must not.
+are published). KEYWORDS (step H, APMF-B206 closed): `Configure` -> `OwnKeywords` gives every copy an OWNED copy of its source's
+(`RE::calloc`), the form's destructor frees the current one, so `ResetAll` must not. A re-point RETIRES the old array,
+NEVER frees it (review F2 of 6433cd5: a worker may still read the form; bounded counted leak, INVARIANTS #19 carrier
+note); identical keyword sets write nothing.
 What breaks: dropping the kind from either loop re-uses a plain copy's form id for a carrier (T1), teaching a carrier in
 `Acquire` opens T1's front, `IsCarrierForm` must stay lock-free (combat thread). REVIEW-BACKLOG APMF-B308 (plan N1): a stale item of a form
-that was a carrier and is now a plain copy is not denied by id.
+that was a carrier and is now a plain copy is not denied by id. REVIEW-BACKLOG "feat/hc1-carrier-row ... against 6433cd5":
+F4 (CarrierProbe unverified GetActorValueModifier), F5 (carrier outrank counter per effect), F6 (rank-3 re-point to the
+same owner's old plain slot), F7 (Restore-block reason text), F9 (ClaimedMinCast mixed GMST text), and the F2 residual
+(the effect list's BSTArray grow frees its old buffer). ExplainZero: a carrier capture entry counts ONLY its served Script
+row (review F1, `ScoreCapture::Entry::carrier`, `carrier::ZeroTermsFor`).
 
 ### `native/core/PositionCast.{h,cpp}` — ABI v11 POSITION CAST (one-shot remote cast) + the shared XMarker helpers
 Also exports `MarkersSupported()` / `PlaceMarker()` / `DeleteMarker()`, used by the cast
@@ -1010,7 +1016,9 @@ engine keyed it with (`+0x4c` after seat 0's decision) and a row `ServeUnclassed
 (`t_served`). `ExplainZero` turns that into "every keyed row term is 0 by the spell's own data" using `kRowTerm`: the row's
 fn+0x20 / fn+0x28 classes (magnitude A for most rows, Effect::cost B for rows 8/14/15/18/19, MGEF aiScore +0x14C E for the
 Script rows 9/22 whose fn+0x20 is discarded, D = rows 1/2 not modelled -> refused). Primary key weight 1.0, secondary key
-weight `secondAVWeight`, substitution weight 1.0. `VerifyZeroModel` (Install, no new address id) checks the live table
+weight `secondAVWeight`, substitution weight 1.0. A CARRIER entry (ABI v50, `Entry::carrier`, set only by seat 0's carrier
+branch) keyed ONE row, the served Script row (the chain was skipped), so `carrier::ZeroTermsFor` drops its native keys and
+the report names the Script row (review F1 of 6433cd5; host test `tools/carrier`). `VerifyZeroModel` (Install, no new address id) checks the live table
 rows, the five pointer classes and the code bytes (A + its GetMagnitude target, B, E, C's head and tail): identical on
 1.6.1170 / 1.5.97 / 1.7.104 (agentlog candlelight-phase2). A failure refuses only the model, loudly; seat 0 still installs.
 - **What breaks:** recording outside an armed score call (the capture must stay scoped to the 0x0C original); recording

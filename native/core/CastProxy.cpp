@@ -6,6 +6,7 @@
 #include "core/Allowance.h"    // RuntimeSupported: the save / load direct member writes run on the three proven builds only
 #include "core/MainThread.h"   // Post: the load watch re-checks on every pump
 
+#include <algorithm>       // std::equal / std::copy: OwnKeywords
 #include <unordered_set>
 
 // ============================================================================
@@ -214,15 +215,57 @@ namespace apmf::castproxy {
         // old one (BSStringPool release, id 67847 / 69192, mapped on 1.7.104 in the fork's
         // idmap), so the proxy OWNS its name -- nothing borrowed, the form's own destructor drops
         // it. KEYWORDS (APMF-B206, H-C1 step H, 2026-11-30): an OWNED copy of the source's keyword
-        // array on every kind, written on EVERY Configure (a re-point frees the old spell's array
-        // first). The array is allocated by BGSKeywordForm::AddKeywords (RE::calloc) and the old one
-        // freed with RE::free, the allocator the form's own BGSKeywordForm destructor frees `keywords`
-        // with on all three runtimes (carrier-probes-re.md 6.3: MemoryManager::Deallocate(singleton,
-        // p, false)). Nothing is borrowed, so ResetAll does NOT touch it: the form's destructor frees
-        // it in the load purge, like fullName. Why: a perk entry conditioned on a SPELL keyword
-        // applies to the copy as to its source (real cost, capacity, cost parity). NOT copied (on
-        // purpose): the TESDescription (not copyable; the MGEF description is shared through the
-        // borrowed Effect* already).
+        // array on every kind, written on EVERY Configure by OwnKeywords below (a re-point to a source
+        // with a different keyword set RETIRES the old spell's array, it never frees it: review F2).
+        // The array is allocated with RE::calloc, the allocator the form's own BGSKeywordForm
+        // destructor frees `keywords` with on all three runtimes (carrier-probes-re.md 6.3:
+        // MemoryManager::Deallocate(singleton, p, false)). Nothing is borrowed, so ResetAll does NOT
+        // touch it: the form's destructor frees the CURRENT array in the load purge, like fullName.
+        // Why: a perk entry conditioned on a SPELL keyword applies to the copy as to its source (real
+        // cost, capacity, cost parity). NOT copied (on purpose): the TESDescription (not copyable;
+        // the MGEF description is shared through the borrowed Effect* already).
+        //
+        // RETIRED, NOT FREED (review F2 of 6433cd5, threading carve-out, INVARIANTS #19): Configure runs
+        // on the writer/main thread while a combat or actor-update worker may still be reading the same
+        // form's keywords (a lingering CombatInventory item until the rebuild, a live effect of the old
+        // copy, APMF-B58). A free here would hand that reader freed memory. So the old array is LEAKED
+        // on purpose and counted. BOUND: one array per Configure that CHANGES the keyword set (a re-point
+        // to a source with identical keywords writes nothing), each numKeywords x 8 bytes (a spell carries
+        // a handful: ~64 B), so ~10,000 keyword-changing re-points in one process cost under 1 MB. The
+        // total is logged at every 256 KiB step, never silent. The three member stores are ordered so no
+        // reader sees a pointer with a count larger than ITS array: count 0, then the pointer, then the
+        // count (the pre-F2 order exposed (nullptr, n) between AddKeywords' two stores).
+        std::atomic<std::uint64_t> g_retiredArrays{ 0 };   // keyword arrays retired since the DLL loaded (never reset)
+        std::atomic<std::uint64_t> g_retiredBytes{ 0 };    // their total size
+
+        void OwnKeywords(RE::SpellItem* a_p, const RE::SpellItem* a_src) {
+            RE::BGSKeyword* const* const srcK = a_src->keywords;
+            const std::uint32_t          srcN = srcK ? a_src->numKeywords : 0u;
+            RE::BGSKeyword** const       old  = a_p->keywords;
+            const std::uint32_t          oldN = old ? a_p->numKeywords : 0u;
+            if (oldN == srcN && (srcN == 0 || std::equal(srcK, srcK + srcN, old))) return;   // same set: no write
+
+            RE::BGSKeyword** fresh = nullptr;
+            if (srcN != 0) {
+                fresh = RE::calloc<RE::BGSKeyword*>(srcN);
+                std::copy(srcK, srcK + srcN, fresh);
+            }
+            std::atomic_ref<std::uint32_t>(a_p->numKeywords).store(0, std::memory_order_release);
+            std::atomic_ref<RE::BGSKeyword**>(a_p->keywords).store(fresh, std::memory_order_release);
+            std::atomic_ref<std::uint32_t>(a_p->numKeywords).store(srcN, std::memory_order_release);
+
+            if (old) {   // RETIRE: never RE::free (see above)
+                const std::uint64_t bytes = static_cast<std::uint64_t>(oldN) * sizeof(RE::BGSKeyword*);
+                const auto          n     = g_retiredArrays.fetch_add(1, std::memory_order_relaxed) + 1;
+                const auto          prev  = g_retiredBytes.fetch_add(bytes, std::memory_order_relaxed);
+                constexpr std::uint64_t kStep = 256ull * 1024ull;
+                if ((prev + bytes) / kStep != prev / kStep)
+                    spdlog::info("[castproxy] keyword arrays retired (not freed, review F2): {} arrays, {} bytes since load "
+                                 "(bounded leak: one per keyword-changing re-point).",
+                                 n, prev + bytes);
+            }
+        }
+
         void Configure(RE::SpellItem* a_p, RE::SpellItem* a_src, Flip a_flip) {
             a_p->data          = a_src->data;                                // castingType/cost/etc.
             if (a_flip != Flip::kNone)   // a carrier's same-delivery copy (ABI v50) keeps the source's delivery
@@ -232,12 +275,8 @@ namespace apmf::castproxy {
             for (auto* e : a_src->effects) a_p->effects.push_back(e);        // shared source Effect*
             a_p->fullName       = a_src->fullName;         // TESFullName +0x30/+0x08: owned pool reference
             a_p->menuDispObject = a_src->menuDispObject;   // BGSMenuDisplayObject +0xA0/+0x08
-            // KEYWORDS (APMF-B206): drop the previous array (owned, engine heap), then own a copy of the source's.
-            RE::free(a_p->keywords);
-            a_p->keywords    = nullptr;
-            a_p->numKeywords = 0;
-            if (a_src->keywords && a_src->numKeywords != 0)
-                a_p->AddKeywords(std::vector<RE::BGSKeyword*>(a_src->keywords, a_src->keywords + a_src->numKeywords));
+            // KEYWORDS (APMF-B206): own a copy of the source's; the previous array is retired, never freed (F2).
+            OwnKeywords(a_p, a_src);
         }
 
     }
