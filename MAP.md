@@ -774,7 +774,10 @@ id mirror read by `IsCarrierForm` (EquipGate's carrier deny), set when a slot is
 are published). KEYWORDS (step H, APMF-B206 closed): `Configure` -> `OwnKeywords` gives every copy an OWNED copy of its source's
 (`RE::calloc`), the form's destructor frees the current one, so `ResetAll` must not. A re-point RETIRES the old array,
 NEVER frees it (review F2 of 6433cd5: a worker may still read the form; bounded counted leak, INVARIANTS #19 carrier
-note); identical keyword sets write nothing.
+note); identical keyword sets write nothing. The engine reader (HasKeyword, all three runtimes) reads the count once and
+the pointer every iteration (review R1 of 6dfff92), so arrays are SIZED, not ordered: `carrier::PlanKeywords` /
+`FillKeywords` (`core/CarrierLogic.h`, host-tested in `tools/carrier`) keep the pointer with count 0 for a keywordless
+source and pad a shorter set to the current capacity (`Slot::kwCap`). Changing the publish = edit PlanKeywords.
 What breaks: dropping the kind from either loop re-uses a plain copy's form id for a carrier (T1), teaching a carrier in
 `Acquire` opens T1's front, `IsCarrierForm` must stay lock-free (combat thread). REVIEW-BACKLOG APMF-B308 (plan N1): a stale item of a form
 that was a carrier and is now a plain copy is not denied by id. REVIEW-BACKLOG "feat/hc1-carrier-row ... against 6433cd5":

@@ -95,6 +95,39 @@ int main() {
         CHECK(ModelExplain({ false, 20, 0.0f, -1, 0.0f }, row) && row == 20);
     }
 
+    // PlanKeywords / FillKeywords (review R1 of 6dfff92): every published array covers every count a count-first
+    // reader can still hold.
+    {
+        using K = KeywordPlan::Kind;
+        // no keywords on either side, or the same set: no write
+        CHECK(PlanKeywords(0, 0, 0, true).kind == K::kNoWrite);
+        CHECK(PlanKeywords(3, 3, 3, true).kind == K::kNoWrite);
+        CHECK(PlanKeywords(5, 0, 0, true).kind == K::kNoWrite);   // after a zero-count: still nothing to do
+        // case 1: srcN == 0 with an array: count 0 only, pointer kept
+        const auto z = PlanKeywords(4, 4, 0, false);
+        CHECK(z.kind == K::kZeroCount && z.count == 0);
+        // case 2: 0 < srcN < oldN: capacity oldN, count srcN, padded with the first keyword
+        const auto s = PlanKeywords(4, 4, 2, false);
+        CHECK(s.kind == K::kNewArray && s.capacity == 4 && s.count == 2);
+        int src[2] = { 7, 9 };
+        int dst[4] = { 0, 0, 0, 0 };
+        FillKeywords(dst, src, s.count, s.capacity);
+        CHECK(dst[0] == 7 && dst[1] == 9 && dst[2] == 7 && dst[3] == 7);
+        // case 3: srcN >= oldN: capacity srcN, no padding
+        const auto g = PlanKeywords(2, 2, 5, false);
+        CHECK(g.kind == K::kNewArray && g.capacity == 5 && g.count == 5);
+        const auto e = PlanKeywords(3, 3, 3, false);   // same size, different set
+        CHECK(e.kind == K::kNewArray && e.capacity == 3 && e.count == 3);
+        int src3[3] = { 1, 2, 3 }, dst3[3] = { 0, 0, 0 };
+        FillKeywords(dst3, src3, e.count, e.capacity);
+        CHECK(dst3[0] == 1 && dst3[1] == 2 && dst3[2] == 3);
+        // the current array's capacity is the floor, not only its count (a padded or zero-counted array)
+        const auto c = PlanKeywords(6, 0, 2, false);   // zero-counted array of 6, source of 2
+        CHECK(c.kind == K::kNewArray && c.capacity == 6 && c.count == 2);
+        const auto p = PlanKeywords(6, 2, 1, false);   // padded array (cap 6, count 2), source of 1
+        CHECK(p.kind == K::kNewArray && p.capacity == 6 && p.count == 1);
+    }
+
     std::printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "PASS", g_n, g_fail);
     return g_fail ? 1 : 0;
 }

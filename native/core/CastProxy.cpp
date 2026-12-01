@@ -5,8 +5,9 @@
 #include "core/Clock.h"        // MonotonicMs: the self-flip landing watch's grace window + slot ranking
 #include "core/Allowance.h"    // RuntimeSupported: the save / load direct member writes run on the three proven builds only
 #include "core/MainThread.h"   // Post: the load watch re-checks on every pump
+#include "core/CarrierLogic.h" // PlanKeywords / FillKeywords: OwnKeywords' publish plan (review R1 of 6dfff92)
 
-#include <algorithm>       // std::equal / std::copy: OwnKeywords
+#include <algorithm>       // std::equal: OwnKeywords
 #include <unordered_set>
 
 // ============================================================================
@@ -61,6 +62,7 @@ namespace apmf::castproxy {
             Hand           hand   = Hand::kRight;   // the hand key it serves (meaningful while owned)
             Flip           flip   = Flip::kToTargetActor;   // which way it flips (meaningful while owned)
             bool           carrier = false;    // a CARRIER-kind copy (ABI v50): part of the key, kept on a free slot
+            std::uint32_t  kwCap  = 0;         // capacity of the form's current keyword array (OwnKeywords; 0 = none)
             std::uint64_t  freedMs = 0;        // when its last ref went (0 = never freed); slot ranking (F3)
             // Every OTHER spell this form mirrored earlier this session (a re-point). An effect of an old
             // mirror can outlive the re-point (APMF-B58); the save sweep finds its real spell here.
@@ -230,32 +232,48 @@ namespace apmf::castproxy {
         // form's keywords (a lingering CombatInventory item until the rebuild, a live effect of the old
         // copy, APMF-B58). A free here would hand that reader freed memory. So the old array is LEAKED
         // on purpose and counted. BOUND: one array per Configure that CHANGES the keyword set (a re-point
-        // to a source with identical keywords writes nothing), each numKeywords x 8 bytes (a spell carries
+        // to a source with identical keywords writes nothing), each capacity x 8 bytes (a spell carries
         // a handful: ~64 B), so ~10,000 keyword-changing re-points in one process cost under 1 MB. The
-        // total is logged at every 256 KiB step, never silent. The three member stores are ordered so no
-        // reader sees a pointer with a count larger than ITS array: count 0, then the pointer, then the
-        // count (the pre-F2 order exposed (nullptr, n) between AddKeywords' two stores).
+        // total is logged at every 256 KiB step, never silent.
+        // THE READER (review R1 of 6dfff92): the engine's BGSKeywordForm::HasKeyword (slot 4; 1.6.1170
+        // 0x1401D3320, 1.5.97 0x140188240, 1.7.104 0x1401D89E0, all three disassembled) reads the COUNT
+        // ONCE before its loop and RELOADS THE POINTER every iteration, compare-only. No store order can
+        // stop that reader pairing an old count with the new pointer, so the ARRAYS are sized instead
+        // (carrier::PlanKeywords): a source with no keywords stores count 0 only and keeps the pointer (the
+        // old array stays the form's, freed by its destructor); a shorter set gets an array as long as the
+        // current one's capacity, padded with its first keyword (a duplicate is harmless to a compare-only
+        // reader). The ordered release stores below (count 0, pointer, count) only order the copy before
+        // the publish. A POINTER-FIRST reader (old pointer, then a larger new count) is not protected by any
+        // store order; none was found on the checked engine path.
         std::atomic<std::uint64_t> g_retiredArrays{ 0 };   // keyword arrays retired since the DLL loaded (never reset)
         std::atomic<std::uint64_t> g_retiredBytes{ 0 };    // their total size
 
-        void OwnKeywords(RE::SpellItem* a_p, const RE::SpellItem* a_src) {
+        void OwnKeywords(RE::SpellItem* a_p, const RE::SpellItem* a_src, std::uint32_t& a_cap) {
             RE::BGSKeyword* const* const srcK = a_src->keywords;
             const std::uint32_t          srcN = srcK ? a_src->numKeywords : 0u;
             RE::BGSKeyword** const       old  = a_p->keywords;
             const std::uint32_t          oldN = old ? a_p->numKeywords : 0u;
-            if (oldN == srcN && (srcN == 0 || std::equal(srcK, srcK + srcN, old))) return;   // same set: no write
-
-            RE::BGSKeyword** fresh = nullptr;
-            if (srcN != 0) {
-                fresh = RE::calloc<RE::BGSKeyword*>(srcN);
-                std::copy(srcK, srcK + srcN, fresh);
+            // The current array's capacity: what this slot allocated, or (a form we never wrote) its own count.
+            const std::uint32_t oldCap = old ? (a_cap > oldN ? a_cap : oldN) : 0u;
+            const bool          same   = oldN == srcN && srcN != 0 && std::equal(srcK, srcK + srcN, old);
+            const auto          plan   = carrier::PlanKeywords(oldCap, oldN, srcN, same);
+            using K = carrier::KeywordPlan::Kind;
+            if (plan.kind == K::kNoWrite) return;   // same set: no write
+            if (plan.kind == K::kZeroCount) {       // keep the pointer (still the form's own), count 0 only
+                std::atomic_ref<std::uint32_t>(a_p->numKeywords).store(0, std::memory_order_release);
+                a_cap = oldCap;
+                return;
             }
+
+            RE::BGSKeyword** const fresh = RE::calloc<RE::BGSKeyword*>(plan.capacity);
+            carrier::FillKeywords(fresh, srcK, plan.count, plan.capacity);   // [count, capacity) = srcK[0]
             std::atomic_ref<std::uint32_t>(a_p->numKeywords).store(0, std::memory_order_release);
             std::atomic_ref<RE::BGSKeyword**>(a_p->keywords).store(fresh, std::memory_order_release);
-            std::atomic_ref<std::uint32_t>(a_p->numKeywords).store(srcN, std::memory_order_release);
+            std::atomic_ref<std::uint32_t>(a_p->numKeywords).store(plan.count, std::memory_order_release);
+            a_cap = plan.capacity;
 
             if (old) {   // RETIRE: never RE::free (see above)
-                const std::uint64_t bytes = static_cast<std::uint64_t>(oldN) * sizeof(RE::BGSKeyword*);
+                const std::uint64_t bytes = static_cast<std::uint64_t>(oldCap) * sizeof(RE::BGSKeyword*);
                 const auto          n     = g_retiredArrays.fetch_add(1, std::memory_order_relaxed) + 1;
                 const auto          prev  = g_retiredBytes.fetch_add(bytes, std::memory_order_relaxed);
                 constexpr std::uint64_t kStep = 256ull * 1024ull;
@@ -266,7 +284,7 @@ namespace apmf::castproxy {
             }
         }
 
-        void Configure(RE::SpellItem* a_p, RE::SpellItem* a_src, Flip a_flip) {
+        void Configure(RE::SpellItem* a_p, RE::SpellItem* a_src, Flip a_flip, std::uint32_t& a_kwCap) {
             a_p->data          = a_src->data;                                // castingType/cost/etc.
             if (a_flip != Flip::kNone)   // a carrier's same-delivery copy (ABI v50) keeps the source's delivery
                 a_p->data.delivery = a_flip == Flip::kToSelf ? RE::MagicSystem::Delivery::kSelf
@@ -276,7 +294,7 @@ namespace apmf::castproxy {
             a_p->fullName       = a_src->fullName;         // TESFullName +0x30/+0x08: owned pool reference
             a_p->menuDispObject = a_src->menuDispObject;   // BGSMenuDisplayObject +0xA0/+0x08
             // KEYWORDS (APMF-B206): own a copy of the source's; the previous array is retired, never freed (F2).
-            OwnKeywords(a_p, a_src);
+            OwnKeywords(a_p, a_src, a_kwCap);
         }
 
     }
@@ -382,7 +400,7 @@ namespace apmf::castproxy {
             }
             if (s.source != 0 && s.source != sid && std::find(s.past.begin(), s.past.end(), s.source) == s.past.end())
                 s.past.push_back(s.source);   // the save sweep's SourceOf looks an old mirror's effect up here
-            Configure(s.form, a_src, a_flip);   // only ever on a FREE slot (refs == 0)
+            Configure(s.form, a_src, a_flip, s.kwCap);   // only ever on a FREE slot (refs == 0)
             s.source  = sid;
             s.owner   = a_owner;
             s.refs    = 1;

@@ -11,6 +11,7 @@
 //   to admit a carrier past one more engine reason -> Decide
 //   to refuse one more flag pair at the call       -> RefuseFlags
 //   the capacity gate's verdict (castclassify::CapacityRefuses supplies the engine numbers) -> CapacityVerdict
+//   how a proxy re-point publishes its owned keyword array (castproxy OwnKeywords, every kind) -> PlanKeywords
 namespace apmf::carrier {
 
     // The two Script rows of the classify table (core/CastClassify.cpp kExpectedRows): {Script, other, hostile} and
@@ -74,6 +75,41 @@ namespace apmf::carrier {
     };
     constexpr ZeroTerms ZeroTermsFor(bool a_carrierEntry, int a_served) {
         return { !a_carrierEntry, a_served >= 0 };
+    }
+
+    // The proxy's OWNED keyword array (castproxy OwnKeywords, every proxy kind, not only carriers; review R1 of
+    // 6dfff92): how a re-point publishes the source's keywords while another thread may be inside the engine's reader.
+    // That reader, BGSKeywordForm::HasKeyword (vtable slot 4: 1.6.1170 0x1401D3320, 1.5.97 0x140188240, 1.7.104
+    // 0x1401D89E0), reads the COUNT once before its loop and RELOADS THE POINTER every iteration, compare-only. So a
+    // reader may pair the count of the array it started on with ANY later pointer. The plan keeps every array it
+    // publishes at least as long as every count a reader can still hold:
+    //   kNoWrite   - the same set (or none on both sides): nothing is written.
+    //   kZeroCount - the source has none but the proxy has an array: store count 0 only and KEEP the pointer (the old
+    //                array stays the form's own, freed by its destructor, not retired). A nullptr would be indexed by a
+    //                reader that already holds the old count.
+    //   kNewArray  - a fresh array of `capacity` slots = max(source count, capacity of the current array); `count` =
+    //                the source's. Slots past `count` repeat the first keyword (FillKeywords): a duplicate is harmless to
+    //                a compare-only reader, garbage is not.
+    // A POINTER-FIRST reader (old pointer, then a larger new count) is not protected by any store order; none was
+    // found on the checked engine path (all three HasKeyword bodies are count-first).
+    struct KeywordPlan {
+        enum class Kind : std::uint8_t { kNoWrite, kZeroCount, kNewArray } kind;
+        std::uint32_t capacity;   // kNewArray: slots to allocate
+        std::uint32_t count;      // the count to publish (kZeroCount: 0)
+    };
+    // a_oldCap: the current array's capacity (0 = no array); a_oldN: its published count; a_sameSet: the source's
+    // keywords equal the current [0, a_oldN) (only meaningful when a_oldN == a_srcN).
+    constexpr KeywordPlan PlanKeywords(std::uint32_t a_oldCap, std::uint32_t a_oldN, std::uint32_t a_srcN, bool a_sameSet) {
+        using K = KeywordPlan::Kind;
+        if (a_srcN == 0) return a_oldN == 0 ? KeywordPlan{ K::kNoWrite, 0, 0 } : KeywordPlan{ K::kZeroCount, 0, 0 };
+        if (a_oldN == a_srcN && a_sameSet) return { K::kNoWrite, 0, 0 };
+        const std::uint32_t floor = a_oldCap > a_oldN ? a_oldCap : a_oldN;
+        return { K::kNewArray, a_srcN > floor ? a_srcN : floor, a_srcN };
+    }
+    // Fill a kNewArray: copy the source's a_srcN entries, pad [a_srcN, a_cap) with the first (a_srcN > 0).
+    template <class T>
+    constexpr void FillKeywords(T* a_dst, const T* a_src, std::uint32_t a_srcN, std::uint32_t a_cap) {
+        for (std::uint32_t i = 0; i < a_cap; ++i) a_dst[i] = i < a_srcN ? a_src[i] : a_src[0];
     }
 
 }

@@ -1691,8 +1691,17 @@ front of `combatops::FlushForSave`, with `mainthread::DrainForSave()`:
   there would hand that reader freed memory, and no later point is provably reader-free either (a deferred free only
   shrinks the window). So the old array is LEAKED on purpose and counted (`g_retiredArrays` / `g_retiredBytes`, an INFO
   line at every 256 KiB). Bound: one array per Configure that CHANGES the keyword set (identical sets write nothing),
-  numKeywords x 8 bytes each (~64 B for a spell), under 1 MB for ~10,000 keyword-changing re-points in one process. The
-  stores are ordered count 0, pointer, count, so a reader never pairs a pointer with a count larger than its array.
+  capacity x 8 bytes each (~64 B for a spell), under 1 MB for ~10,000 keyword-changing re-points in one process.
+  **THE READER SETS THE SHAPE (review R1 of 6dfff92).** The engine's `BGSKeywordForm::HasKeyword` (vtable slot 4; 1.6.1170
+  0x1401D3320, 1.5.97 0x140188240, 1.7.104 0x1401D89E0, all three disassembled, same shape) reads the COUNT once before its
+  loop and RELOADS THE POINTER every iteration, compare-only. No store order stops it pairing an old count with a new
+  pointer, so the ARRAYS are sized (`carrier::PlanKeywords`, host-tested): a source with no keywords stores count 0 only
+  and KEEPS the pointer (the old array stays the form's, freed by its destructor, not retired); a shorter set gets an
+  array as long as the current one's capacity, padded with its first keyword (a duplicate is harmless to a compare-only
+  reader); a longer or equal set gets its own size. The release stores (count 0, pointer, count) only order the copy
+  before the publish. A POINTER-FIRST reader (old pointer, then a larger new count) is not protected by any store
+  order; none was found on the checked engine path. A new engine reader of proxy keywords that dereferences
+  `keywords[i]` or reads the pointer first must be checked against this before it is relied on.
   RESIDUAL, NOT changed by F2: the effect list's `BSTArray` (clear + push_back on the same Configure) has the same
   shape. `clear` keeps the buffer, so only a re-point to a source with MORE effects than the slot ever held grows it,
   and that grow frees the old buffer (the `Effect*` it held are the source's, never freed). Recorded in
