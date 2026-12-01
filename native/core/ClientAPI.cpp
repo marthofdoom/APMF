@@ -509,7 +509,8 @@ namespace {
                              (apmf::reanimateseat::Installed() ? APMF_API::kCastSeat_Reanimate : 0u) |
                              (apmf::equipgate::RowEquipAdmissionArmed() && (rows & hostile) != 0 ? APMF_API::kCastSeat_TypeEquip : 0u) |
                              (apmf::castclassify::SkillGateInstalled() ? APMF_API::kCastSeat_SkillGate : 0u) |
-                             (apmf::castseats::FireOnceArmed() ? APMF_API::kCastSeat_FireOnce : 0u);   // ABI v47
+                             (apmf::castseats::FireOnceArmed() ? APMF_API::kCastSeat_FireOnce : 0u) |   // ABI v47
+                             (apmf::castclassify::CarrierArmed() ? APMF_API::kCastSeat_CarrierRow : 0u);   // ABI v50
             info.moveCaps = apmf::moveorder::Caps();   // ABI v48
             if (verdict == APMF_API::kServe_Refused && chk.why) {
                 std::size_t n = 0;
@@ -588,6 +589,8 @@ namespace {
         case 46: return "the release after 0.20.5";   // cast seat coverage (name it at the cut)
         case 47: return "the release after 0.20.5";   // ch.8b kCastFlag_FireOnce: the same release (confirm at the cut)
         case 48: return "the release after 0.20.5";   // ch.24 strict movement order: the same release (confirm at the cut)
+        case 49: return "a later release (reserved: the placed plan's point seat)";   // not implemented, nothing gates on 49
+        case 50: return "the release after 0.20.5";   // ch.8b kCastFlag_CarrierRow (confirm at the cut)
         default: return "a release newer than this one";
         }
     }

@@ -353,6 +353,8 @@ namespace {
                                                   // "what the AI wanted" against "what the claim
                                                   // answered". The 5th seat (0x0F CheckShouldEquip)
                                                   // lives in equipgate above. VR-refused inside.
+            apmf::castclassify::ArmCarrier();    // ABI v50 CARRIER ROW: decided once, after seat 0, EquipGate's Script
+                                                  // item seats and the Script caster seats above (no hook of its own).
             apmf::reanimateseat::Install();      // ch.8b REANIMATE CORPSE SEAT (ABI v42, kCastFlag_CorpseTarget,
                                                   // MFO card G7): 0x06 + 0x0D on the CombatMagicCasterReanimate
                                                   // vtable, which castseats never seats. Exact runtimes, VR

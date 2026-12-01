@@ -292,6 +292,9 @@ owns it — no release/re-request (the "own the gambit" retarget primitive).
   `try/catch(...)` — NO exception may unwind across the client DLL (#14). The enqueue
   path is the ONE control path (the hotkeys use it too) — never add a parallel one.
 
+**ABI v50 (H-C1):** `CanServe` ORs `kCastSeat_CarrierRow` when `castclassify::CarrierArmed()`. `MinReleaseForAbi` names 49
+(reserved, not implemented) and 50.
+
 ### `native/core/ControlMap.{h,cpp}` — the multi-NPC engine (Phase 1 heart), RCU snapshot
 `unordered_map<FormID, NpcCtl>` published as an immutable `shared_ptr<const MapType>`
 generation (each NpcCtl = engaged channels + per-channel client claims + captured
@@ -385,6 +388,19 @@ predicates are SHARED helpers (`CastDrainCollides`, `CastDrainReadsPackage`, use
   single copy-out — a second read for the scope would let the seat see a set and a scope
   from different generations; and `ApplySetEquipScope` must keep firing `OnOwnerChanged`
   on a CHANGE only, or a scope-ticking client turns the enforce hop into a per-tick walk.
+
+**ABI v50 CARRIER ROW (H-C1, 2026-11-30, NOT field run).** `RequestCast` refuses `kCastFlag_CarrierRow` by name after
+the FireOnce block (`castclassify::CarrierArmed` / `carrier::RefuseFlags`, any thread), and `RequestEx(kIntent_Cast)` refuses
+it. `ApplyRequest` decides `wantCarrier` BEFORE the two flip blocks (the bit does nothing, one WARN per actor and spell, for
+a placement spell, a heal-shaped spell, a client proxy, a non-SpellItem) and passes it into both flip `Acquire` calls (the
+kind is part of the pool key), with no flip it acquires a `Flip::kNone` carrier copy, pool full -> target handle invalid,
+the claim drives nothing. `Claim::castCarrier` -> `CastSeatClaim::carrier` at the three fill sites (the seats read the field,
+never the flag). The carrier line `[ch.8b carrier] ... drives carrier copy ...` carries the capacity sentence computed for
+the COPY (a WARN "NO ITEM WILL BE BUILT" when it refuses, the claim is not dropped). `PostCarrierTeach` after the claim's
+`push_back`: teach strictly after Publish, and only while the PUBLISHED snapshot still has a carrier claim driving it.
+Extension point: to refuse one more flag pair at the call, edit `carrier::RefuseFlags` in `core/CarrierLogic.h`.
+What breaks: a seat reading the raw flag instead of `carrier`, a carrier teach not deferred past Publish (T1).
+`ControlMap.cpp` is past the 2500 backstop (relaxed until the next major): no split inside a task.
 
 ### `native/core/AvLedger.{h,cpp}` — co-saved AV override ledger
 `(FormID, ActorValue) -> {prev, applied}`, co-saved via SKSE serialization (unique
@@ -661,8 +677,8 @@ and `menuDispObject` (a plain member write, offset verified on all three binarie
 re-point never keeps the old spell's; `ResetAll` nulls the borrowed `menuDispObject` with the effects; the equip slot
 is NOT copied: every proxy keeps the SpellItem factory's EitherHand (default object 0x15, set by the constructor),
 which is what every field-proven proxy cast ran with (review F1 of 6ea134d: a source's BothHands / single-hand / Voice
-slot would change the hands, a null slot keeps the proxy out of the CombatInventory); keywords are NOT copied,
-REVIEW-BACKLOG APMF-B206) that the AI selects and casts instead.
+slot would change the hands, a null slot keeps the proxy out of the CombatInventory), keywords: an OWNED copy since
+H-C1 step H, APMF-B206 closed) that the AI selects and casts instead.
 `Acquire` (mint or SHARE + TRANSIENT `AddSpell`; +1 ref) / `Unref` (-1 ref; un-teach +
 deselect + release the slot only at 0) / `ResetAll` (revert + kPreLoadGame) /
 `PreSaveSweep` (the `kSaveGame` MESSAGE, before the engine writes; 2026-11-15: every actor of the four process
@@ -747,6 +763,28 @@ claim decrements. `plugin.cpp` (`ResetAll` on revert + kPreLoadGame, `PreSaveSwe
   above, not a replacement, and only fires while the hook is already being called for
   the actor (i.e. it has at least one OTHER magic/staff item already) — see that
   file's own comment for the documented edge case.
+
+**ABI v50 CARRIER KIND (H-C1, 2026-11-30, NOT field run).** `Flip::kNone` (a same-delivery copy, legal ONLY with
+`a_carrier`) and `Acquire(..., bool a_carrier)`: the kind is part of the key in BOTH the share loop and the free-slot rank 1
+(`Slot::carrier`). A carrier copy is NEVER taught in `Acquire` (mint or share): `ControlMap` posts `PostCarrierTeach`, which
+re-reads the PUBLISHED snapshot and calls `TeachIfLive` (owner + refs + carrier kind checked) on the pump after Publish
+(trap T1: an item built while no claim is visible keeps its native row for life). `g_carrierId[kPoolCap]` is the any-thread
+id mirror read by `IsCarrierForm` (EquipGate's carrier deny), set when a slot is configured, zeroed by `ResetAll`. Every
+`[castproxy]` line names the kind through `KindName` ("carrier ..."). `ReteachLive` re-teaches carrier slots too (their claims
+are published). KEYWORDS (step H, APMF-B206 closed): `Configure` -> `OwnKeywords` gives every copy an OWNED copy of its source's
+(`RE::calloc`), the form's destructor frees the current one, so `ResetAll` must not. A re-point RETIRES the old array,
+NEVER frees it (review F2 of 6433cd5: a worker may still read the form; bounded counted leak, INVARIANTS #19 carrier
+note); identical keyword sets write nothing. The engine reader (HasKeyword, all three runtimes) reads the count once and
+the pointer every iteration (review R1 of 6dfff92), so arrays are SIZED, not ordered: `carrier::PlanKeywords` /
+`FillKeywords` (`core/CarrierLogic.h`, host-tested in `tools/carrier`) keep the pointer with count 0 for a keywordless
+source and pad a shorter set to the current capacity (`Slot::kwCap`). Changing the publish = edit PlanKeywords.
+What breaks: dropping the kind from either loop re-uses a plain copy's form id for a carrier (T1), teaching a carrier in
+`Acquire` opens T1's front, `IsCarrierForm` must stay lock-free (combat thread). REVIEW-BACKLOG APMF-B308 (plan N1): a stale item of a form
+that was a carrier and is now a plain copy is not denied by id. REVIEW-BACKLOG "feat/hc1-carrier-row ... against 6433cd5":
+F4 (CarrierProbe unverified GetActorValueModifier), F5 (carrier outrank counter per effect), F6 (rank-3 re-point to the
+same owner's old plain slot), F7 (Restore-block reason text), F9 (ClaimedMinCast mixed GMST text), and the F2 residual
+(the effect list's BSTArray grow frees its old buffer). ExplainZero: a carrier capture entry counts ONLY its served Script
+row (review F1, `ScoreCapture::Entry::carrier`, `carrier::ZeroTermsFor`).
 
 ### `native/core/PositionCast.{h,cpp}` — ABI v11 POSITION CAST (one-shot remote cast) + the shared XMarker helpers
 Also exports `MarkersSupported()` / `PlaceMarker()` / `DeleteMarker()`, used by the cast
@@ -981,7 +1019,9 @@ engine keyed it with (`+0x4c` after seat 0's decision) and a row `ServeUnclassed
 (`t_served`). `ExplainZero` turns that into "every keyed row term is 0 by the spell's own data" using `kRowTerm`: the row's
 fn+0x20 / fn+0x28 classes (magnitude A for most rows, Effect::cost B for rows 8/14/15/18/19, MGEF aiScore +0x14C E for the
 Script rows 9/22 whose fn+0x20 is discarded, D = rows 1/2 not modelled -> refused). Primary key weight 1.0, secondary key
-weight `secondAVWeight`, substitution weight 1.0. `VerifyZeroModel` (Install, no new address id) checks the live table
+weight `secondAVWeight`, substitution weight 1.0. A CARRIER entry (ABI v50, `Entry::carrier`, set only by seat 0's carrier
+branch) keyed ONE row, the served Script row (the chain was skipped), so `carrier::ZeroTermsFor` drops its native keys and
+the report names the Script row (review F1 of 6433cd5; host test `tools/carrier`). `VerifyZeroModel` (Install, no new address id) checks the live table
 rows, the five pointer classes and the code bytes (A + its GetMagnitude target, B, E, C's head and tail): identical on
 1.6.1170 / 1.5.97 / 1.7.104 (agentlog candlelight-phase2). A failure refuses only the model, loudly; seat 0 still installs.
 - **What breaks:** recording outside an armed score call (the capture must stay scoped to the 0x0C original); recording
@@ -1075,6 +1115,27 @@ the same forced answer within one classify pass — see the .cpp's comment).
   **What breaks:** feeding a non-claimed spell to `ServeRowless`; deciding "rowless" from
   anything but the replicated key (a native row must always win); adding a row without updating
   `kExpectedRows` (Install then refuses, by design). Open review items: APMF-B58 (b)(c), APMF-B59 (d)(e)(f).
+
+**ABI v50 CARRIER ROW (H-C1, 2026-11-30, NOT field run).** `ClassifyThunk` has a branch at the TOP (before the self-flag
+force): when the deliberating actor's live claim drives a CARRIER copy (`CastSeatClaim::carrier`, never the raw flag),
+the resolver classifies that copy (`seat.proxy == spellForm`) and the claim outranks (`ClaimOutranksClassify(..., true)`,
+the counted decision), every effect is handed to KEEP-BEST with the ONE Script row of the spell (9 any hostile, 22 else) and
+the visitor returns 1 WITHOUT the chain (`carrier-probes-re.md` 6.1: the visitor writes nothing but through KEEP-BEST).
+`t_served` and the explained-zero capture are set as after the chain. The self-flag force and its diagnostic skip carrier
+claims. `ArmCarrier` (called once from `plugin.cpp` right after `castseats::Install`) arms it: `[CastSeats] EnableCarrierRow`
+(default 1), seat 0 hooked, `g_rowlessOk`, `equipgate::ScriptItemsHooked()`, `kCastSeat_Script`, else `CarrierNotArmedReason`.
+THE CAPACITY READER: `CapacityRefuses(actor, item, why, scriptRow)` is the ONE reader of the engine's magicka capacity gate
+(spell types kSpell / kLesserPower / kPoison, `CalculateMagickaCost` through the verified row
+`CastClassify.MagicItem.CalculateCost`, permanent Magicka by the AVO vcall, the Concentration factor = the kept row's
+minimum cast time GMST read from the live table's `+0x10` at Install, `g_rowMinCast`). GAME THREAD ONLY (it calls the engine
+and walks perks): `DescribeAdmission`, the carrier line in `ControlMap::ApplyRequest` and the probe's capacity line. Never from
+a seat. `CapacitySentence` is its text. `SpellHealShaped` / `SpellHasHostileEffect` are the spell-level readers the carrier
+block uses.
+Extension points: to change which row carries, edit `CarrierRowFor` in `core/CarrierLogic.h`, to change the capacity
+verdict, edit `CapacityVerdict` there (the numbers come from `CapacityRefuses`).
+What breaks: calling the chain for a carrier copy lets a native key add a second row, setting the self flag for it keys a
+self row, `CapacityRefuses` off the game thread. `CastClassify.cpp` is past ~1500 lines after H-C1: the next brief that
+touches it proposes the split.
 
 ### `native/core/CastSeats.{h,cpp}` — ch.8b: THE ENGINE CAST SEATS (the keystone)
 **ABI v46, FOURTEEN TYPES (2026-11-23, `feat/seat-unseated-casters`, NOT field run).** `SeatTypes()` now also lists Stagger
@@ -1777,6 +1838,18 @@ Refused off exactly 1.6.1170 / 1.5.97 / 1.7.104 (VR included; G1 2026-10-04), in
   the 0x0F force/deny decisions above always log at the seat's own throttle
   regardless of that flag.
 
+**ABI v50 CARRIER ROW (H-C1, 2026-11-30, NOT field run).** Two additions keyed on the hand claim's `carrier` field.
+(a) CARRIER ADMISSION, after the row equip admission: on one of the two SCRIPT item vtables (`g_scriptItemVt`, resolved at
+Install from the hooked set, NOT in `g_rowItemVts`, which also gates the bRowVerdict probe and the hostile-eight arm), for
+the claim's carrier copy on its own hand, `carrier::Decide(fleeing, onTarget, broke)`: overrides the shared Script timer,
+"applies to the target" and "already applied" on the foe, keeps fleeing, applied on the claim's target, afford. Tag
+`[t2a carrier equip]`. The afford test is ONE reader for both admissions (`SpellItemBroke`). (b) CARRIER DENY, after
+`if (!engineSays) return false;` and BEFORE the skill-gate deny, unranked: `castproxy::IsCarrierForm(subjectForm)` and no
+live outranking carrier claim drives it on this hand -> NO (`[t2a carrier]`), driven but the item is not a Script item ->
+NO plus one ERROR per (actor, form) (trap T1). No dirty write. The Restore non-chaining YES never answers a carrier copy.
+`ScriptItemsHooked()` arms `castclassify::ArmCarrier`.
+Extension point: to admit a carrier past one more engine reason, edit `carrier::Decide` in `core/CarrierLogic.h`. Open: REVIEW-BACKLOG APMF-B308.
+
 ### `native/core/ActionGate.{h,cpp}` — T1: the combat behavior-tree allowance (ch.7 ONLY)
 **ch.33 COMBAT STYLE (ABI v45, 2026-11-11, `core/CombatStyle.{h,cpp}` + `channels/CombatStyle.cpp`, `feat/melee-moves`):** `kIntent_CombatStyle`
 (33), `param.form` = a TESCombatStyle, `param.ival` = `CombatStyleFlags` (`kCombatStyle_EquipChoiceOnly`). Two `write_call<5>` seats, both
@@ -2213,6 +2286,11 @@ Script 0x0F 8, P2 10, P3 6 lines/s), each with its own dropped count (fix round 
   keep chaining first (the engine's timer write is the thing observed). P2 / P3 read only on the game thread
   (`magicCasters[]` slot read, never `GetMagicCaster`). Caster types come from the census: `bCasterTypeCensus=0` leaves
   P2's caster column "none".
+
+**H-C1 (2026-11-30):** the P1 capacity line at census OPEN now prints the REAL cost and the verdict through
+`castclassify::CapacityRefuses` (the one reader, the carrier copy's factor is the Script row's), so "item expected:
+yes / NO / not judged". The P1 Script timer line is a WARN starting `[carrier P1] Script timer NONZERO (hole H1)` when the
+written delay is above 0 (amendment 3). `NotifyStopCastThunk` and its install are untouched.
 
 ### `native/core/AttackSelectProbe.{h,cpp}` — `[Probe] bAttackSelect`: the attack-selection probe (PASSIVE, 2026-10-27)
 ClickUp 86e3bw775, the combat-behaviour facet's design pass (principle 5: watch the engine's attack-selection points run

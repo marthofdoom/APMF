@@ -1232,6 +1232,34 @@ Nothing else changes: equip, aim, duration, magicka and animation are as for any
 
 Refused: `RequestEx`, `kCastFlag_DenyHandOnly`, not armed (VR, an unverified build, the INI key, no event source). Log tag `[ch.8b fire once]`. Field status: not run.
 
+### Carrier row (`kCastFlag_CarrierRow`)
+
+*A spell whose own caster type has no working road for a claim is cast on the Script caster instead, with the engine's own animated start.*
+
+ABI 50. `EnableCarrierRow` in `[CastSeats]`. Harbinger mints a pool copy of the spell (same effects, costs and keywords, same delivery unless a delivery flip is needed anyway) and the engine's classifier keys that copy on the Script row, 22 for a beneficial spell and 9 when any effect is hostile. Only the key changes: the engine still picks the effect the item keeps, builds the Script item and caster, and casts it. The copy is cast and logged under its source (`GetCastProxy`).
+
+```cpp
+req.flags = APMF_API::kCastFlag_CarrierRow;   // plus the hand, and kCastFlag_FireOnce for a one-cast buff
+if (g_apmf->abiVersion >= 50 && (info.castSeats & APMF_API::kCastSeat_CarrierRow))
+    Handle h = g_apmf->RequestCast(follower->GetFormID(), kBasis, &req);
+```
+
+| On the claimed hand, the Script item's equip test | |
+|---|---|
+| not asked any more | the Script caster's shared delay timer, "applies to the target" and "already applied" asked of the foe |
+| kept | fleeing, the effect already on the claim's target, afford (Magicka above the item's cost) |
+
+| The bit does nothing (the claim stands on its native row, logged) when | |
+|---|---|
+| the spell is a placement spell | Summon and Reanimate keep their own rows and placement |
+| an effect is heal shaped | the heal road owns it |
+| the client brought its own proxy | Harbinger did not mint it |
+| the form is not a SpellItem | |
+
+THE CLIENT'S PART: the engine builds no combat item for a spell whose real cost for the actor is above his PERMANENT Magicka (base plus permanent modifiers, a temporary fortify does not count). The carrier row does not change that. Harbinger says so for the copy when the claim is drained (`NO ITEM WILL BE BUILT`). A client must not count a spell as castable below it. A full pool leaves the claim on its hand driving nothing, never the original on its native row. A copy no live claim drives is never equipped.
+
+Refused at the call: `RequestEx`, `kCastFlag_DenyHandOnly`, `kCastFlag_CorpseTarget`, `kCastFlag_DualCast`, `kCastFlag_FromPackage`, a stop percent, not armed (VR, an unverified build, the INI key, the rowless Script row or a Script seat not verified). An APMF under 50 ignores the bit. Fire once composes (it keys on the copy). Log tags `[ch.8b carrier]`, `[ch.8b seat 0] ... carrier copy`, `[t2a carrier equip]`, `[t2a carrier]`. Field status: not run.
+
 ### Corpse target (`kCastFlag_CorpseTarget`)
 
 *A Reanimate spell is aimed by its own caster, which picks the highest-level corpse in range. With this bit the claim names the corpse and the engine's own reanimate cast uses it.*

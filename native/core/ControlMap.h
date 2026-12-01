@@ -93,6 +93,10 @@ namespace apmf {
         std::uint32_t   flags      = 0;   // APMF_API::kCastFlag_* (hand hint, concentration, stop-pct)
         std::uint64_t   expiresMs  = 0;   // monotonic-ms hard cap; 0 == none (never for a real cast claim)
         APMF_API::Handle handle    = APMF_API::kInvalidHandle;   // the claim's handle; set only by TryGetCastSeatClaimForForm
+        // ABI v50 (H-C1): this claim drives a CARRIER copy (Claim::castCarrier): `proxy` is a carrier-kind pool form
+        // that seat 0 keys on the Script row. The seats read THIS, never the raw kCastFlag_CarrierRow bit: a claim
+        // whose bit did nothing (placement, heal shaped, own proxy) is false here. Internal, not ABI.
+        bool             carrier   = false;
     };
 
     // feat/per-hand-cast-claims (2026-09-06): which hand a T2 gate has resolved
@@ -551,6 +555,10 @@ namespace apmf {
             // The UNCLAMPED count of the last deny list that overflowed kMaxEquipDeny (0 == never), for
             // the once-per-handle-per-distinct-overflow log (equipRequested's shape).
             std::uint32_t  equipDenyRequested = 0;
+            // ABI v50 (H-C1): true only when ApplyRequest acquired a CARRIER-kind pool copy for this claim
+            // (kCastFlag_CarrierRow and none of the "bit does nothing" cases). Copied into CastSeatClaim::carrier.
+            // POD, appended at the END.
+            bool           castCarrier = false;
         };
 
         // ---- THE ONE CLAIM COMPARATOR (2026-09-06) ------------------------------

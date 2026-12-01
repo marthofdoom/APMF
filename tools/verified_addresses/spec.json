@@ -195,6 +195,20 @@
    "doc": "STATUS.md:142"
   },
   {
+   "seat": "CastClassify.MagicItem.CalculateCost",
+   "kind": "function",
+   "construct": "RE::Offset::MagicItem::CalculateCost RELOCATION_ID(11213, 11321)",
+   "ids": {
+    "1.6.1170": 11321,
+    "1.5.97": 11213
+   },
+   "sig": {
+    "1.6.1170": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 30 48 8B 01 48 8B EA 0F 29 74 24 20",
+    "1.5.97": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 30 48 8B 01 48 8B EA 0F 29 74 24 20"
+   },
+   "source": "native/core/CastClassify.cpp CapacityRefuses (H-C1, ABI v50: the magicka capacity replica's real cost, game thread, read only)"
+  },
+  {
    "seat": "CombatProjectileAimController",
    "kind": "vtable",
    "construct": "RE::VTABLE_CombatProjectileAimController[0]",

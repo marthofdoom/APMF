@@ -95,7 +95,8 @@ namespace {
 
         void Engage(RE::FormID id, RE::Actor* actor, const APMF_API::APMF_Param& param) override {
             // ABI v46 (passive): the engine's three pre-classification item tests for this spell and actor
-            // (core/CastClassify.h DescribeAdmission). Game thread, form data only.
+            // (core/CastClassify.h DescribeAdmission), and since ABI v50 its magicka capacity gate. Game thread:
+            // it reads form data and makes one engine call (MagicItem::CalculateCost, a verified row).
             std::string admit;
             if (actor && param.form != 0)
                 if (auto* spell = RE::TESForm::LookupByID<RE::MagicItem>(param.form))

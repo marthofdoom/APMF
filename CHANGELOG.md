@@ -1,3 +1,12 @@
+## Unreleased -- The carrier row: a claimed spell cast on the Script caster (ABI 50)
+
+- **A mod can now send a spell through the Script caster.** With the new `kCastFlag_CarrierRow` on a cast claim, Harbinger makes a copy of the spell and the game files that copy under its Script row, so the follower casts it with the Script caster's own animated start. This is for spells whose own caster type never fires for a claim, such as wards and some buffs. Only the row changes: the game still picks the effect, builds the item and plays the cast.
+- **The Script item's own doubts are set aside for the claim.** Its shared wait, its "does it apply to the foe" and its "is it already on the foe" tests are not asked on the claimed hand. Fleeing, too little Magicka and an effect already on the claimed target still say no.
+- **No item below the Magicka pool, said out loud.** The game builds no combat item for a spell that costs more than the follower's permanent Magicka (a temporary fortify does not count). Harbinger now reads the real cost and says so when a claim is made, for a carried spell too. The carrier does not change that rule.
+- **Pool copies keep their source's keywords.** A perk that changes a spell's cost or power by keyword now applies to the copy too, heal-other copies included.
+- **A carried copy nobody drives is never equipped.** A mod gates on ABI 50 and the new `kCastSeat_CarrierRow`. An older Harbinger ignores the bit.
+- **Not field run yet.**
+
 ## Unreleased -- Carrier probes for the double proxy (test switch, off)
 
 - **A new test switch, `[Probe] bCarrierProbe`, off.** For a spell a mod has told a follower to cast, it logs the combat item the game builds for it, which of the Script row's own equip tests says no and how long that row's shared wait still runs, the start animation the game picks, and how a spell held in both hands is cast. This is what the next step, a carrier row for spells with no animated road, is planned from.

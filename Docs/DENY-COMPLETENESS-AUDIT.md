@@ -320,6 +320,25 @@ Not a hole in the cast facet: the on-hit road is synchronous inside the hit, occ
 The pass is exact (the form equals the enchantment of the weapon in that hand, non-staff), so no spell, scroll or staff
 enchantment can come through it.
 
+## The carrier row (`kCastFlag_CarrierRow`, ABI v50, H-C1, 2026-11-30, NOT field run)
+
+For each facet the carrier switches on, the complete deny, and where the holes are (plan `_agentlogs/mfo/hc1-plan.md` section 6).
+
+| Facet switched on | Complete deny | Hole |
+|---|---|---|
+| A new castable form on the actor | taught only after its claim is published, and only while a ref is held and the published snapshot has a carrier claim driving it. At 0x0F every other spell item on the claimed hand is denied (deny-complete), and a carrier form's item is refused whenever no live outranking claim drives it on that hand (the carrier deny, by form id, any actor) | none known. Walk: the one-hop gap after a claim ends, a basis loser, kPreLoadGame, `ReteachLive` after a save |
+| The row override | scoped to the deliberating actor, the form being the claim's carrier copy, a live claim with a valid target, and the claim outranking. Read from the snapshot's `carrier` field, never from the flag alone, never for the original spell | none by construction |
+| The original spell's own item while its copy is driven | on the claimed hand only the driven form passes. The other hand is the engine's (per hand, #18) | not new, same as every flip copy |
+| A native-row item of the copy (classified while no claim was visible) | prevented at the front (teach after publish) and refused at the back (0x0F, loud ERROR) | the stale item sits unused until the next rebuild, and a NEW carrier claim of that spell by that actor in that window is refused loudly instead of served. Visible, bounded by the rebuild |
+| Script item 0x0F reasons overridden (the shared timer, applies-to-target, applied on the foe) | they are the engine's opinion on WHETHER and AT WHOM, which the claim declared. Kept: fleeing, afford, applied on the claim's target | none |
+| The shared Script timer written by a carrier cast | NOT denied (hole H1), bounded by the kept effect's `aiDelayTimer`, measured 0.00 s twice. The probe line is a WARN when it is nonzero | H1, open by decision |
+| List placement (category 0 under a 30 s tactical duration, else 4) | the hand claim and the score steer put the claimed item first in its list | category 0 with a carrier is UNPROVEN (a short buff competes in the offensive list) |
+| A hostile carrier on the Script caster | ch.25 keys on the spell's effects, never the caster class (`carrier-probes-re.md` 1). 0x0A answers the claim's target | UNPROVEN whether a self blast also hits its caster |
+| Capacity | not a deny: an engine fact left standing, reported by the one reader (`castclassify::CapacityRefuses`) on the claimed line, the carrier line and the probe | none. A client that ignores it gets a claim that never fires, loudly |
+| Keywords on every pool copy (APMF-B206) | none needed: the copy is more like its source | behaviour change for the shipped flip copies too (a keyword-conditioned perk now applies to a heal-other copy) |
+| Crime, aggression | the client owns the consequences | none new |
+| Save and load (#19) | same pool, same sweep. New state: `Slot::carrier`, `g_carrierId` (reset in `ResetAll`), an owned keyword array (freed by the form) | none known |
+
 ## Non-hand casters (INVARIANTS #18 amendment, fix/apmf-cast-instant-caster, 2026-09-29)
 
 An actor owns four `ActorMagicCaster`s, one per `MagicSystem::CastingSource`: `kLeftHand`,

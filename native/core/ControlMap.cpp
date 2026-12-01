@@ -10,6 +10,7 @@
 #include "core/CastSeats.h"           // ABI v47 kCastFlag_FireOnce: FireOnceArmed (refusal), FireOnceSpent (Repoint)
 #include "core/ReanimateSeat.h"       // ABI v42 kCastFlag_CorpseTarget: Installed (call-time refusal)
 #include "core/CastProxy.h"         // castproxy::Acquire/Unref (ch.8b kSelf delivery-flip, writer thread)
+#include "core/CarrierLogic.h"      // ABI v50 kCastFlag_CarrierRow: RefuseFlags (call time), CarrierRowFor (the line)
 #include "core/MainThread.h"        // mainthread::Post (defer proxy teardown past this Drain's Publish)
 #include <cstring>                  // std::memcpy (ABI v25 instance bytes)
 #include "channels/Travel.h"  // ch.19 Installed()/NotInstalledReason() for the synchronous refusal
@@ -33,6 +34,8 @@
 #include "core/CombatStyle.h"      // ch.33 combat style (ABI v45): RefuseReason() for the synchronous refusal
 
 #include <cmath>
+#include <map>                      // ABI v50 carrier line throttle
+#include <tuple>
 
 namespace apmf {
 
@@ -54,6 +57,17 @@ namespace apmf {
             std::scoped_lock lk(g_selfClaimLogMx);
             auto& last = g_selfClaimLastLogMs[key];
             if (now - last < kSelfClaimLogThrottleMs) return false;
+            last = now;
+            return true;
+        }
+
+        // ABI v50: the carrier lines of ApplyRequest, once per (actor, spell, which line) on the same cadence.
+        std::map<std::tuple<RE::FormID, RE::FormID, std::uint8_t>, std::uint64_t> g_carrierLastLogMs;   // g_selfClaimLogMx
+        bool CarrierLogDue(RE::FormID a_actor, RE::FormID a_spell, std::uint8_t a_line) {
+            const auto       now = apmf::clock::MonotonicMs();
+            std::scoped_lock lk(g_selfClaimLogMx);
+            auto& last = g_carrierLastLogMs[{ a_actor, a_spell, a_line }];
+            if (last != 0 && now - last < kSelfClaimLogThrottleMs) return false;
             last = now;
             return true;
         }
@@ -93,6 +107,22 @@ namespace apmf {
         // already incremented by then, so a re-aim's new claim keeps the form.
         void PostProxyUnref(RE::FormID a_owner, RE::FormID a_proxy) {
             apmf::mainthread::Post([a_owner, a_proxy] { apmf::castproxy::Unref(a_owner, a_proxy); });
+        }
+
+        // ABI v50 (trap T1): teach a CARRIER copy only once a PUBLISHED claim drives it. Posted by ApplyRequest on
+        // the same road as PostProxyUnref, so it runs on the pump after this Drain's Publish; it re-reads the
+        // published snapshot, so a claim added and removed inside one Drain (never published) never teaches.
+        void PostCarrierTeach(RE::FormID a_owner, RE::FormID a_proxy) {
+            apmf::mainthread::Post([a_owner, a_proxy] {
+                CastSeatClaim seat{};
+                if (ControlMap::Get().TryGetCastSeatClaimForForm(a_owner, a_proxy, seat) && seat.carrier) {
+                    apmf::castproxy::TeachIfLive(a_owner, a_proxy);
+                } else {
+                    spdlog::info("[castproxy] 0x{} carrier copy 0x{} NOT taught: no published live claim drives it "
+                                 "(it ended before the teach ran).",
+                                 apmf::log::Hex(a_owner), apmf::log::Hex(a_proxy));
+                }
+            });
         }
     }
 
@@ -581,6 +611,18 @@ namespace apmf {
             return APMF_API::kInvalidHandle;
         }
 
+        // ABI v50: kCastFlag_CarrierRow on that same degenerate form: no target, so no claim to carry. RequestCast only.
+        if (intent == APMF_API::kIntent_Cast && param &&
+            (static_cast<std::uint32_t>(param->ival) & APMF_API::kCastFlag_CarrierRow) != 0) {
+            if (dry)
+                return DryRefuse(dry, APMF_API::kServeRefusal_BadRequest,
+                                 "kCastFlag_CarrierRow on RequestEx(kIntent_Cast): that form carries no target");
+            spdlog::warn("[api] cast claim REFUSED (actor 0x{}): kCastFlag_CarrierRow on RequestEx(kIntent_Cast). That "
+                         "form carries no target. Use RequestCast.",
+                         apmf::log::Hex(actor));
+            return APMF_API::kInvalidHandle;
+        }
+
         // ABI v11: a kIntent_Cast RequestEx carrying kCastFlag_AtPosition is a
         // POSITION CAST -- a one-shot remote cast at param.pos (core/PositionCast.h).
         // It NEVER enters the control map: no claim is published, so no engine seat
@@ -853,6 +895,16 @@ namespace apmf {
                 return APMF_API::kInvalidHandle;
             }
         }
+        // ABI v50: kCastFlag_CarrierRow (core/CarrierLogic.h RefuseFlags; flags and atomics only, any thread).
+        if (req && (req->flags & APMF_API::kCastFlag_CarrierRow) != 0) {
+            const bool  armed = apmf::castclassify::CarrierArmed();
+            const char* bad   = !armed ? apmf::castclassify::CarrierNotArmedReason() : apmf::carrier::RefuseFlags(req->flags);
+            if (bad) {
+                if (dry) return DryRefuse(dry, armed ? APMF_API::kServeRefusal_BadRequest : APMF_API::kServeRefusal_NotInstalled, bad);
+                spdlog::warn("[api] RequestCast REFUSED (actor 0x{}): kCastFlag_CarrierRow -- {}.", apmf::log::Hex(actor), bad);
+                return APMF_API::kInvalidHandle;
+            }
+        }
         if (dry) {   // ABI v35: every call-time check passed; ApplyRequest's Drain-time refusals are named
             dry->pending = DrainPending(APMF_API::kIntent_Cast, req ? req->flags : 0u);
             return APMF_API::kInvalidHandle;
@@ -1013,6 +1065,8 @@ namespace apmf {
         // True once castproxy::Acquire handed this claim a pooled proxy: the claim
         // then owns one ref on it (Claim::castProxyRef in core/ControlMap.h).
         bool                 castProxyRef = false;
+        // ABI v50: true once a CARRIER-kind pool copy was acquired for this claim (Claim::castCarrier).
+        bool                 castCarrier  = false;
         // feat/per-hand-cast-claims: handles of conflicting kIntent_Cast claims a
         // WINNING dual-vs-single-hand collision (below) must evict once the new
         // claim is actually inserted -- populated in the early conflict check,
@@ -1328,6 +1382,28 @@ namespace apmf {
                 }
             }
 
+            // ---- ABI v50 CARRIER ROW: decide whether the bit does anything for this spell (H-C1 plan 1.2 step 1).
+            // Decided BEFORE the flip blocks: the kind is part of the pool key, so a flip copy minted below must be
+            // minted as a carrier already (it cannot be marked after the fact). When the bit does nothing the claim
+            // stands on its native row, one WARN per (actor, spell): no drop, so DrainPending is unchanged.
+            bool wantCarrier = false;
+            if (op.kind == PendingOp::Kind::kCast && (castFlags & APMF_API::kCastFlag_CarrierRow) != 0 && !denyHandOnly &&
+                spell != 0 && castTargetHandle) {
+                auto*       csp     = RE::TESForm::LookupByID<RE::SpellItem>(spell);
+                const char* nothing = !csp                                             ? "the form is not a SpellItem"
+                                      : castProxy != 0                                 ? "the client brought its own proxy (Harbinger did not mint it, it cannot be marked)"
+                                      : apmf::castclassify::IsPlacementSpell(csp)      ? "it is a placement spell (Summon / Reanimate keep their native rows and placement)"
+                                      : apmf::castclassify::SpellHealShaped(csp)       ? "an effect is heal shaped (the heal road owns it)"
+                                                                                       : nullptr;
+                if (!nothing) {
+                    wantCarrier = true;
+                } else if (CarrierLogDue(op.actor, spell, 1)) {
+                    spdlog::warn("[ch.8b carrier] 0x{} cast claim (h={}, spell 0x{}) sets kCastFlag_CarrierRow, but {}: the "
+                                 "bit does nothing, the claim stands on its native row.",
+                                 apmf::log::Hex(op.actor), op.handle, apmf::log::Hex(spell), nothing);
+                }
+            }
+
             // ---- kSelf DELIVERY FLIP: mint + transient-teach the proxy ----------
             // A kSelf spell claimed at an ally is driven through a delivery-flipped
             // kTargetActor COPY the AI selects instead -- the field-proven ally road.
@@ -1359,8 +1435,10 @@ namespace apmf {
                             IsDualCastFlags(castFlags)                         ? apmf::castproxy::Hand::kDual
                             : (castFlags & APMF_API::kCastFlag_LeftHand) != 0  ? apmf::castproxy::Hand::kLeft
                                                                                : apmf::castproxy::Hand::kRight;
-                        castProxy    = apmf::castproxy::Acquire(op.actor, sp, hand, apmf::castproxy::Flip::kToTargetActor);
+                        castProxy    = apmf::castproxy::Acquire(op.actor, sp, hand, apmf::castproxy::Flip::kToTargetActor,
+                                                                    wantCarrier);
                         castProxyRef = (castProxy != 0);   // a nonzero return IS one ref this claim owns
+                        castCarrier  = castProxyRef && wantCarrier;
                         if (castProxy == 0) {
                             // No proxy: the only form this claim could drive is the
                             // ORIGINAL kSelf spell, an UNPROVEN road at an ally (APMF-B62:
@@ -1445,8 +1523,9 @@ namespace apmf {
                             IsDualCastFlags(castFlags)                         ? apmf::castproxy::Hand::kDual
                             : (castFlags & APMF_API::kCastFlag_LeftHand) != 0  ? apmf::castproxy::Hand::kLeft
                                                                                : apmf::castproxy::Hand::kRight;
-                        castProxy    = apmf::castproxy::Acquire(op.actor, sp, hand, apmf::castproxy::Flip::kToSelf);
+                        castProxy    = apmf::castproxy::Acquire(op.actor, sp, hand, apmf::castproxy::Flip::kToSelf, wantCarrier);
                         castProxyRef = (castProxy != 0);   // a nonzero return IS one ref this claim owns
+                        castCarrier  = castProxyRef && wantCarrier;
                         if (castProxy == 0) {
                             castTargetHandle = RE::ActorHandle{};
                             spdlog::warn("[ch.8b] 0x{} claimed spell 0x{} (delivery {}) at ITSELF but no self-flip "
@@ -1464,6 +1543,45 @@ namespace apmf {
                         }
                     }
                 }
+            }
+
+            // ---- ABI v50 CARRIER ROW: no flip was called for -> a same-delivery carrier copy (plan 1.2 step 2) ----
+            // A flip block above may already have minted a carrier-kind copy (castCarrier), or failed (the target
+            // handle is then invalid and its own WARN said so). Pool full: the claim occupies its hand and drives
+            // nothing. Never a fallback to the original on its native row (principle 7).
+            if (wantCarrier && castProxy == 0 && castTargetHandle) {
+                auto*      sp   = RE::TESForm::LookupByID<RE::SpellItem>(spell);
+                const auto hand = IsDualCastFlags(castFlags)                        ? apmf::castproxy::Hand::kDual
+                                  : (castFlags & APMF_API::kCastFlag_LeftHand) != 0 ? apmf::castproxy::Hand::kLeft
+                                                                                    : apmf::castproxy::Hand::kRight;
+                castProxy    = sp ? apmf::castproxy::Acquire(op.actor, sp, hand, apmf::castproxy::Flip::kNone, true) : 0;
+                castProxyRef = (castProxy != 0);
+                castCarrier  = castProxyRef;
+                if (!castProxyRef) {
+                    castTargetHandle = RE::ActorHandle{};
+                    spdlog::warn("[ch.8b carrier] 0x{} cast claim (h={}, spell 0x{}): NO carrier copy could be had (pool "
+                                 "full or the form factory refused, see the [castproxy] line). The claim's target is left "
+                                 "UNRESOLVED: it occupies its hand and drives nothing (never the original on its native row).",
+                                 apmf::log::Hex(op.actor), op.handle, apmf::log::Hex(spell));
+                }
+            }
+            if (castCarrier && CarrierLogDue(op.actor, spell, 2)) {
+                // The capacity sentence is computed for the COPY, the form the engine will ask about (plan 2.1 item 4).
+                auto*      sp   = RE::TESForm::LookupByID<RE::SpellItem>(spell);
+                auto*      copy = RE::TESForm::LookupByID<RE::SpellItem>(castProxy);
+                const auto row  = apmf::carrier::CarrierRowFor(apmf::castclassify::SpellHasHostileEffect(sp));
+                apmf::castclassify::CapacityWhy why{};
+                const bool refuses = apmf::castclassify::CapacityRefuses(actor, copy, &why, /*scriptRow*/ true);
+                const bool kept    = copy && sp && copy->GetDelivery() == sp->GetDelivery();
+                const auto line    = fmt::format(
+                    "[ch.8b carrier] 0x{} claim h={} spell 0x{} '{}' drives carrier copy 0x{} (delivery {}): seat 0 serves it "
+                    "the Script row {}.{}",
+                    apmf::log::Hex(op.actor), op.handle, apmf::log::Hex(spell), sp && sp->GetName() ? sp->GetName() : "",
+                    apmf::log::Hex(castProxy),
+                    kept ? std::string("kept") : fmt::format("flipped to {}", copy ? static_cast<int>(copy->GetDelivery()) : -1),
+                    row, apmf::castclassify::CapacitySentence(why, /*carrier*/ true));
+                if (refuses) spdlog::warn("{}", line);
+                else spdlog::info("{}", line);
             }
         } else if (op.intent == APMF_API::kIntent_CastGuard) {
             // ch.25 (ABI v21): bounded like a cast claim (param.fval = seconds, 0 = the cast default,
@@ -1529,6 +1647,7 @@ namespace apmf {
         newClaim.castTargetHandle = castTargetHandle;
         newClaim.castSrcForm      = castSrcForm;
         newClaim.castProxyRef     = castProxyRef;
+        newClaim.castCarrier      = castCarrier;
 
         // Before adding this claim, find the incumbent OWNER (if any) -- seeded from
         // the first EXISTING claim, never a 0.0 floor, so a negative-basis incumbent
@@ -1548,6 +1667,7 @@ namespace apmf {
 
         cc->claims.push_back(newClaim);
         m_index[op.handle] = { op.actor, channel };
+        if (castCarrier) PostCarrierTeach(op.actor, castProxy);   // trap T1: taught only after this Drain's Publish
 
         if (freshChannel) {
             channel->Engage(op.actor, actor, effParam);   // 0 -> 1: apply the source-block once
@@ -2478,6 +2598,7 @@ namespace apmf {
             out.targetHandle = best->castTargetHandle;
             out.flags        = best->castFlags;
             out.expiresMs    = best->expiresMs;
+            out.carrier      = best->castCarrier;   // ABI v50: the seats read this, never the raw flag
             return true;
         }
         return false;   // controlled, but not on the cast channel
@@ -2574,6 +2695,7 @@ namespace apmf {
             out.targetHandle = best->castTargetHandle;
             out.flags        = best->castFlags;
             out.expiresMs    = best->expiresMs;
+            out.carrier      = best->castCarrier;   // ABI v50: the seats read this, never the raw flag
             return true;
         }
         return false;   // controlled, but not on the cast channel
@@ -2621,6 +2743,7 @@ namespace apmf {
             out.targetHandle = best->castTargetHandle;
             out.flags        = best->castFlags;
             out.expiresMs    = best->expiresMs;
+            out.carrier      = best->castCarrier;   // ABI v50: the seats read this, never the raw flag
             out.handle       = best->handle;
             return true;
         }
