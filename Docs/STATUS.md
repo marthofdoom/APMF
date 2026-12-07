@@ -4,6 +4,9 @@ Updated 2026-11-24 (ch.8b fire once branch `feat/cast-fire-once` first; 2026-11-
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## HEAD OF WORK 2026-12-07 -- ANCHOR NAMELESS (Stage 1), branch `fix/anchor-nameless`, NOT merged
+- ClickUp 1dfcuabbu95, plan `_agentlogs/apmf/anchor-hidden-plan.md`. Tier B. `APMF_GenerateESL.py` authors no FULL on NPC_ 0x808 (`Data/APMF.esl` regenerated, only that record changes), `CombatSubstrate.cpp` Install WARNs and clears a leftover name and prints it in the INSTALLED line. Stage 2 (activation block, crosshair probe, collision APMF-B96, NND) is a separate tier A card. Field check on the Deck: INSTALLED line says `name at load: empty`, then the section 6 walk of the plan.
+
 ## HEAD OF WORK 2026-11-30 -- H-C1 THE CARRIER ROW (ABI v50), branch `feat/hc1-carrier-row` (from 3dec61b), NOT merged, NOT field run
 
 Plan: `_agentlogs/mfo/hc1-plan.md` (Fable), coded by Opus. MFO mirror branch `feat/hc1-abi50-mirror` (the header only).

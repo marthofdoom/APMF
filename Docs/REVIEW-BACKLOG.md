@@ -838,6 +838,8 @@ canonical; Skyrim puts CELL before PACK. The HEDR record count of 100 predates t
 Raised against a512763, 2026-10-13. Reviewer (verbatim): "Collision is on, 72u behind the holder. That is an invisible
 obstacle in the player's path. P3 should log it."
 
+2026-12-07 (anchor nameless, ClickUp 1dfcuabbu95): the same collision also feeds the crosshair pick's `targetActor`, which the engine writes for an actor hit BEFORE its display name test, so the nameless anchor does not close that road. It belongs to the Stage 2 collision research.
+
 ### APMF-B97 (SEV-5, F15) -- a hit-sink MarkReal can land on a just-reused slot
 Raised against a512763, 2026-10-13. Reviewer (verbatim): "A `MarkReal` from the hit sink can land on a slot that was just
 reused. The result is benign: that holder's substrate drops."

@@ -231,8 +231,10 @@ def make_pack():
 #   (his crime faction included), COCT/CNTO (inventory), the five PKID (AI packages),
 #   DOFT (outfit), CRIF (crime faction). He carries no SPLO, INAM or PNAM, so there
 #   is nothing more to strip.
-#   FULL: Nazeem's is a localized string id (Skyrim.esm is localized; this plugin is
-#   not), so it is replaced by a plain name.
+#   FULL: NOT authored (Nazeem's localized name is dropped, nothing replaces it). The
+#   engine's crosshair pick refuses a reference with an empty display name (AE id 26130,
+#   SE id 25593), and so does Better Third Person Selection's scan, so a nameless anchor
+#   cannot be selected, prompted or activated. NEVER give it a FULL.
 #   ACBS: Unique (0x20) CLEARED -- the engine must never confuse it with Nazeem;
 #   Essential (0x02) and IsGhost (1 << 29) SET (the anchor can never die or be hit:
 #   authored on the base, so no frame exists where it is hittable); level 1. Every other
@@ -251,7 +253,6 @@ ANCHOR_NAZEEM_KEEP = [
     ('RNAM', '48370100'),   # NordRace
     ('AIDT', None),   # built below from Nazeem's 0002320300010000000000000000000000000000
     ('CNAM', '6b320100'),   # his class
-    ('FULL', None),   # plain string (see above)
     ('DATA', ''),
     ('DNAM', '1b0f1614180f110f0f121312140f140f0f130000000000000000000000000000000000004b003c003c0000000000000000001e00'),
     ('NAM5', 'ff00'),
@@ -295,8 +296,6 @@ def build_anchor_npc():
             body += subrec('ACBS', anchor_acbs())
         elif sig == 'AIDT':
             body += subrec('AIDT', anchor_aidt())
-        elif sig == 'FULL':
-            body += subrec('FULL', zstr("Harbinger Anchor"))
         else:
             body += subrec(sig, bytes.fromhex(hx))
     return record('NPC_', FID_ANCHOR_NPC, 0, body)

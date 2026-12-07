@@ -1,3 +1,6 @@
+## Unreleased -- The combat substrate anchor can no longer be selected
+- **The anchor has no name.** The invisible actor the combat substrate fights was named "Harbinger Anchor", so third person selection mods (Better Third Person Selection and the info mods that follow the crosshair) could show it and offer to talk to it. `APMF.esl` no longer gives it a name, and the engine's own crosshair pick refuses a target with an empty name. Deploy the new `APMF.esl` with the DLL. The DLL checks at start and logs a warning when it finds a name from an old plugin, then clears it for that session. The INSTALLED line now reports the name state.
+
 ## Unreleased -- The carrier row: a claimed spell cast on the Script caster (ABI 50)
 
 - **A mod can now send a spell through the Script caster.** With the new `kCastFlag_CarrierRow` on a cast claim, Harbinger makes a copy of the spell and the game files that copy under its Script row, so the follower casts it with the Script caster's own animated start. This is for spells whose own caster type never fires for a claim, such as wards and some buffs. Only the row changes: the game still picks the effect, builds the item and plays the cast.
