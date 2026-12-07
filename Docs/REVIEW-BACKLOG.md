@@ -18,6 +18,9 @@ This file tracks REVIEW findings only.
 ---
 
 ## OPEN
+### APMF-B309 (SEV-5) -- the anchor name check runs once, at kDataLoaded, on the base form only
+Raised against 5fe8d07 (fix/anchor-nameless-v2, Opus review 2026-12-07, verbatim): "the name check runs only once, at kDataLoaded, and only on the base form. Two kinds of name can arrive later and skip it without a log line: a display name set on ACHR 0x80A with SetDisplayName (stored in the .ess, and the engine prefers it over the base name); a saved base-name change for 0x808 (TESNPC change flag kFullName, 1<<5) that the save restores on load." Reasoning: nothing in Harbinger or MFO does either today, and MAP ch.27 says never to call SetDisplayName on 0x80A. Fix when touched: re-check the ref's display name and the base name after each load (kPostLoadGame) with the same WARN.
+
 ### APMF-B75 (SEV-4) -- ch.26 RankOf excludes items that will not actually be lifted
 Raised against `7cda290` (`feat/apmf-equip-preference`, weighting phase 1), tier-3 Opus review 2026-10-12, finding F5. Verbatim: "`RankOf` excludes declared or cast-driven items that will not actually be lifted (outranked, or D3 held hand with 0x0F off or ranked out), so they keep real scores and can beat the lift. Fix: apply D3 + Outranks inside RankOf." Reasoning: the rival set leaves out every item that MATCHES a preference or a cast claim, whether or not that item is lifted this pass; an unlifted match keeps its engine score in the list and can outscore a lift sized without it. Closure: run the same D3 (`HeldFor`) and `Outranks` tests inside `RankOf` (cache per call).
 
