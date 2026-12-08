@@ -69,6 +69,13 @@ namespace apmf::combatapproach {
         kNot,
     };
     Carry CarryOf(RE::CombatController* a_ctl, const float* a_pos, float a_radius);
+    // H-M1 P-B (core/MoveOrder.cpp M3). `a_area`'s active byte (+0x2C), or -1 when it is not a standard combat area (then
+    // nothing past the vtable is read). The actor's own combat thread.
+    int ActiveByte(const void* a_area);
+    // Put back the active byte the engine's failed Return To Combat Area path cleared, ONLY when `a_area` is the standard
+    // area ch.24 carries for `a_fid` now (S1's record, bit-equal geometry, not a finished claim's). Shared g_areaMx. The
+    // actor's own combat thread (the only thread that writes his area). True = written.
+    bool RepairActive(void* a_area, RE::FormID a_fid);
     // The actor's own combat thread: make the engine's next area update due now (one period write, see the .cpp). False =
     // nothing written (not the standard area, switched off, or already that short).
     bool HurryArea(RE::CombatController* a_ctl);

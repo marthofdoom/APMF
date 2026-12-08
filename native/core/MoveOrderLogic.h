@@ -30,7 +30,11 @@ namespace apmf::movelogic {
         static constexpr std::uint64_t kRepointLineMs  = 1000;    // PUBLISHED / re-point SUMMARY lines, per actor
         static constexpr std::uint32_t kShortStopEnds  = 2;       // ended returns in a row without progress
         static constexpr float         kProgress       = 8.0f;    // a return that brought him this much nearer was progress
-        static constexpr std::uint64_t kShortHoldMs    = 1000;    // past the leash and no progress: stand this long, then try again
+        // H-M1 P-B: a BLOCKED leg (the engine's return path failed, or it ended outside the leash).
+        static constexpr std::uint64_t kBlockBackoffMs     = 1000;    // after a counted block he stands this long, then travels again
+        static constexpr std::uint64_t kBlockWindowMs      = 10000;   // the counted blocks that end the order fall inside this
+        static constexpr std::uint32_t kBlocksToUnreachable = 3;      //   many of them (MoveBlocks keeps exactly this many)
+        static constexpr float         kBlockProgress      = 32.0f;   // nearer by this much from the first to the last: not unreachable
         static constexpr std::uint64_t kFleeLatchMs    = 1500;    // Flee stays refused this long after isFleeing was last really seen:
                                                                   //   a switched-off area is looked at again only every 1.0 s
     };
@@ -61,10 +65,17 @@ namespace apmf::movelogic {
         // short stop (hm1-seat-brief section 6): returns that ended before arriveR
         std::uint32_t shortEnds  = 0;      // ended in a row without progress
         float         refDist    = 0.0f;   // the distance progress is measured from
-        std::uint64_t holdUntilMs = 0;     // no progress outside the leash: he stands until then
         float         stopError  = 0.0f;   // the distance a short stop was accepted at (0 = none)
         std::uint32_t shortStops = 0;      // accepted
-        std::uint32_t shortHolds = 0;      // outside the leash: 1 s waits
+        std::uint32_t shortHolds = 0;      // outside the leash: short-path blocks (counted or excused)
+        // blocks (H-M1 P-B): a failed return path (core/MoveOrder.cpp's M3) or a short path outside the leash (Step)
+        std::uint64_t retryAtMs     = 0;   // after a counted block: he stands until then (phase Blocked)
+        std::uint32_t blockedCount  = 0;   // counted blocks since the order
+        std::uint32_t excusedBlocks = 0;   // blocks while his body was busy (attack, stagger, knock, scripted move): never counted
+        std::uint32_t lastBlockWhy  = APMF_API::kMoveBlock_None;
+        std::uint32_t blockN        = 0;   // counted blocks in the ring below (at most kBlocksToUnreachable), oldest first
+        std::array<std::uint64_t, MoveTuning::kBlocksToUnreachable> blockMs{};
+        std::array<float, MoveTuning::kBlocksToUnreachable>         blockDist{};
     };
 
     constexpr bool Strict(std::uint32_t a_mode) {
@@ -82,10 +93,60 @@ namespace apmf::movelogic {
 
     inline void BeginTravel(Runtime& a_r, std::uint32_t a_phase, float a_dist, std::uint64_t a_now) {
         SetPhase(a_r, a_phase, a_now);
-        a_r.shortEnds   = 0;
-        a_r.refDist     = a_dist;
-        a_r.holdUntilMs = 0;
-        a_r.stopError   = 0.0f;
+        a_r.shortEnds = 0;
+        a_r.refDist   = a_dist;
+        a_r.stopError = 0.0f;
+    }
+
+    // His body is busy (the excuse of a block, hm1-seat-brief section 6): a MELEE attack state (draw to bash, 1 to 6: the
+    // swing's root motion owns the body), a knock state (down, ragdoll), a stagger, or a scripted move. A bow or a spell in
+    // any of its states is NOT busy: an archer holds a drawn bow the whole fight and walks with it. Raw engine values
+    // (ActorState ATTACK_STATE_ENUM, KNOCK_STATE_ENUM) so the host test runs this exactly. Busy = any bit.
+    enum BodyBit : std::uint32_t { kBodyAttack = 1u << 0, kBodyKnock = 1u << 1, kBodyStagger = 1u << 2, kBodyScripted = 1u << 3 };
+    constexpr std::uint32_t BodyBits(std::uint32_t a_attackState, std::uint32_t a_knockState, bool a_staggered, bool a_animDriven) {
+        return ((a_attackState >= 1 && a_attackState <= 6) ? kBodyAttack : 0u) | (a_knockState != 0 ? kBodyKnock : 0u) |
+               (a_staggered ? kBodyStagger : 0u) | (a_animDriven ? kBodyScripted : 0u);
+    }
+
+    // The block's why from the failed path's status at its last update's entry (CombatPath +0x18, core/MoveProbe.cpp P2):
+    // 2 (following) or 3 (paused) = a path that ran and was lost; anything else (1 never followed, 6 the async build) = none
+    // could be built.
+    constexpr std::uint32_t FailWhy(std::int32_t a_prevStatus) {
+        return a_prevStatus == 2 || a_prevStatus == 3 ? static_cast<std::uint32_t>(APMF_API::kMoveBlock_PathFollow)
+                                                      : static_cast<std::uint32_t>(APMF_API::kMoveBlock_PathBuild);
+    }
+
+    // One block of the travel leg, `a_dist` from the target at `a_now`. Excused (his body was busy): counted apart, retried
+    // at the next pick, never toward Unreachable. Counted: he stands kBlockBackoffMs (phase Blocked), then travels again.
+    // kBlocksToUnreachable counted blocks inside kBlockWindowMs that did not bring him kBlockProgress nearer (first to
+    // last; a NaN distance is no progress) make the order Unreachable: true. Unreachable is final for the order.
+    inline bool Block(Runtime& a_r, float a_dist, std::uint64_t a_now, std::uint32_t a_why, bool a_excused) {
+        constexpr std::uint32_t N = MoveTuning::kBlocksToUnreachable;
+        a_r.lastBlockWhy = a_why;
+        if (a_r.phase == APMF_API::kMovePhase_Unreachable) return true;
+        if (a_excused) {
+            ++a_r.excusedBlocks;
+            return false;
+        }
+        ++a_r.blockedCount;
+        if (a_r.blockN == N) {
+            for (std::uint32_t i = 1; i < N; ++i) {
+                a_r.blockMs[i - 1]   = a_r.blockMs[i];
+                a_r.blockDist[i - 1] = a_r.blockDist[i];
+            }
+            --a_r.blockN;
+        }
+        a_r.blockMs[a_r.blockN]   = a_now;
+        a_r.blockDist[a_r.blockN] = a_dist;
+        ++a_r.blockN;
+        a_r.retryAtMs = a_now + MoveTuning::kBlockBackoffMs;
+        if (a_r.blockN == N && a_now - a_r.blockMs[0] <= MoveTuning::kBlockWindowMs &&
+            !(a_r.blockDist[0] - a_dist >= MoveTuning::kBlockProgress)) {
+            SetPhase(a_r, APMF_API::kMovePhase_Unreachable, a_now);
+            return true;
+        }
+        SetPhase(a_r, APMF_API::kMovePhase_Blocked, a_now);
+        return false;
     }
 
     // The order's target is NOT on his area (the area is off or somebody else's), or the engine was passed something.
@@ -130,16 +191,25 @@ namespace apmf::movelogic {
     // The phase to report `a_silentMs` after the last pick.
     constexpr std::uint32_t PhaseNow(std::uint32_t a_phase, std::uint32_t a_passed, std::uint64_t a_silentMs) {
         using namespace APMF_API;
-        if (a_phase == kMovePhase_None || a_phase == kMovePhase_Pending || a_silentMs <= MoveTuning::kStaleMs) return a_phase;
+        if (a_phase == kMovePhase_None || a_phase == kMovePhase_Pending || a_phase == kMovePhase_Unreachable ||
+            a_silentMs <= MoveTuning::kStaleMs)
+            return a_phase;   // Unreachable stays: the claim is ending on it (channels/CombatApproach.cpp Poll)
         return (a_passed & kMovePass_EssentialDown) != 0 ? static_cast<std::uint32_t>(kMovePhase_Yielded)
                                                          : static_cast<std::uint32_t>(kMovePhase_NotCarried);
     }
 
-    // One pick: the actor is `a_dist` from the current target, which his combat area carries. `a_returnEnded` = the
-    // return child the previous pick started has ended (the selector is entered again, with that answer behind it).
-    inline Pick Step(const Order& a_o, Runtime& a_r, float a_dist, std::uint64_t a_now, bool a_returnEnded = false) {
+    // One pick: the actor is `a_dist` from the current target, which his combat area carries. `a_returnEnded` = a
+    // Return To Combat Area path he followed has ended since the last pick (status 0 or 4, M3 saw it). `a_busy` = his body
+    // is busy (attack, stagger, knock, scripted move): a short path then is an excused block.
+    inline Pick Step(const Order& a_o, Runtime& a_r, float a_dist, std::uint64_t a_now, bool a_returnEnded = false,
+                     bool a_busy = false) {
         using namespace APMF_API;
         if (!Strict(a_o.mode)) return Pick::kOrig;
+        if (a_r.phase == kMovePhase_Unreachable) return Pick::kStand;   // the claim ends on it
+        if (a_now < a_r.retryAtMs) {   // the back-off of a counted block: he stands, he does not chase
+            SetPhase(a_r, kMovePhase_Blocked, a_now);
+            return Pick::kStand;
+        }
         switch (a_r.phase) {
         case kMovePhase_Standing:
             if (a_dist <= a_o.leashR) return Pick::kStand;
@@ -149,16 +219,11 @@ namespace apmf::movelogic {
         case kMovePhase_Travelling:
         case kMovePhase_Returning:
             break;
-        default:   // Pending, or back from Yielded / NotCarried: by distance, no history
+        default:   // Pending, Blocked after its back-off, or back from Yielded / NotCarried: by distance, no history
             BeginTravel(a_r, kMovePhase_Travelling, a_dist, a_now);
             break;
         }
         if (!(a_dist <= a_o.arriveR)) {   // a NaN distance travels
-            if (a_now < a_r.holdUntilMs) return Pick::kStand;
-            if (a_r.holdUntilMs != 0) {   // the wait is over: a fresh try
-                a_r.holdUntilMs = 0;
-                a_r.refDist     = a_dist;
-            }
             if (!a_returnEnded) return Pick::kTravel;
             if (a_r.refDist - a_dist >= MoveTuning::kProgress) {
                 a_r.shortEnds = 0;
@@ -167,15 +232,17 @@ namespace apmf::movelogic {
             }
             if (++a_r.shortEnds < MoveTuning::kShortStopEnds) return Pick::kTravel;
             a_r.shortEnds = 0;
-            if (!(a_dist <= a_o.leashR)) {
-                a_r.holdUntilMs = a_now + MoveTuning::kShortHoldMs;
+            if (!(a_dist <= a_o.leashR)) {   // the engine's path ends outside the leash: a block
                 ++a_r.shortHolds;
-                return Pick::kStand;   // the phase stays: he is not there
+                a_r.refDist = a_dist;   // the next try is measured from here
+                if (Block(a_r, a_dist, a_now, kMoveBlock_ShortPath, a_busy)) return Pick::kStand;
+                return a_busy ? Pick::kTravel : Pick::kStand;
             }
             a_r.stopError = a_dist;
             ++a_r.shortStops;
         }
         if (Counts(a_o.mode) && a_r.arrivedCount == 0) a_r.arrivedCount = 1;
+        a_r.blockN = 0;   // he is there: earlier blocks say nothing about the next leg
         SetPhase(a_r, kMovePhase_Standing, a_now);
         return Pick::kStand;
     }

@@ -107,11 +107,15 @@ int main() {
         CHECK(Step(stand, r, 64.0f, 7, true) == Pick::kStand && r.shortEnds == 0);            // standing: entered again, counts nothing
         CHECK(Step(stand, r, 70.0f, 8) == Pick::kTravel && r.phase == kMovePhase_Returning && r.stopError == 0.0f && r.refDist == 70.0f);
         CHECK(Step(stand, r, 69.0f, 9, true) == Pick::kTravel);
-        CHECK(Step(stand, r, 69.0f, 10, true) == Pick::kStand && r.phase == kMovePhase_Returning && r.shortHolds == 1 && r.stopError == 0.0f);
-        CHECK(Step(stand, r, 69.0f, 1009) == Pick::kStand && r.phase == kMovePhase_Returning);   // the wait
-        CHECK(Step(stand, r, 69.0f, 1010) == Pick::kTravel && r.holdUntilMs == 0 && r.shortEnds == 0);
-        CHECK(Step(stand, r, 69.0f, 1011, true) == Pick::kTravel && Step(stand, r, 69.0f, 1012, true) == Pick::kStand && r.shortHolds == 2);
-        CHECK(Step(stand, r, 20.0f, 1013) == Pick::kStand && r.phase == kMovePhase_Standing);    // arrived inside the wait
+        // P-B: outside the leash a short stop is a ShortPath BLOCK (counted): Blocked, 1 s back-off
+        CHECK(Step(stand, r, 69.0f, 10, true) == Pick::kStand && r.phase == kMovePhase_Blocked && r.shortHolds == 1 && r.stopError == 0.0f &&
+              r.blockedCount == 1 && r.lastBlockWhy == kMoveBlock_ShortPath && r.retryAtMs == 1010);
+        CHECK(Step(stand, r, 69.0f, 1009) == Pick::kStand && r.phase == kMovePhase_Blocked);   // the back-off
+        CHECK(Step(stand, r, 69.0f, 1010) == Pick::kTravel && r.phase == kMovePhase_Travelling && r.shortEnds == 0 && r.refDist == 69.0f);
+        CHECK(Step(stand, r, 69.0f, 1011, true) == Pick::kTravel && Step(stand, r, 69.0f, 1012, true) == Pick::kStand && r.shortHolds == 2 &&
+              r.blockedCount == 2);
+        CHECK(Step(stand, r, 20.0f, 1013) == Pick::kStand && r.phase == kMovePhase_Blocked);     // inside the back-off he stands, Blocked
+        CHECK(Step(stand, r, 20.0f, 2012) == Pick::kStand && r.phase == kMovePhase_Standing && r.blockN == 0);   // then arrived: the ring empties
         Runtime e;   // exactly the leash is inside, progress of exactly 8 counts
         Step(stand, e, 72.0f, 1);
         CHECK(Step(stand, e, 64.0f, 2, true) == Pick::kTravel && e.shortEnds == 0);
@@ -119,13 +123,55 @@ int main() {
         Runtime q;   // a NaN distance never stands by a short stop
         Step(stand, q, nan, 1);
         Step(stand, q, nan, 2, true);
-        CHECK(Step(stand, q, nan, 3, true) == Pick::kStand && q.phase == kMovePhase_Travelling && q.shortStops == 0);
-        Runtime y;   // the wait does not survive a NotCarried interlude
+        CHECK(Step(stand, q, nan, 3, true) == Pick::kStand && q.phase == kMovePhase_Blocked && q.shortStops == 0 && q.blockedCount == 1);
+        Runtime y;   // the back-off survives a NotCarried interlude (he was blocked), then a fresh try by distance
         Step(stand, y, 90.0f, 1);
         Step(stand, y, 90.0f, 2, true);
-        CHECK(Step(stand, y, 90.0f, 3, true) == Pick::kStand);
+        CHECK(Step(stand, y, 90.0f, 3, true) == Pick::kStand && y.phase == kMovePhase_Blocked);
         y.phase = kMovePhase_NotCarried;
-        CHECK(Step(stand, y, 90.0f, 4) == Pick::kTravel && y.holdUntilMs == 0);
+        CHECK(Step(stand, y, 90.0f, 4) == Pick::kStand && y.phase == kMovePhase_Blocked);
+        CHECK(Step(stand, y, 90.0f, 1003) == Pick::kTravel && y.phase == kMovePhase_Travelling);
+        Runtime z;   // a short path while his body is busy: an EXCUSED block, retried at once, never counted
+        Step(stand, z, 90.0f, 1);
+        Step(stand, z, 90.0f, 2, true);
+        CHECK(Step(stand, z, 90.0f, 3, true, true) == Pick::kTravel && z.phase == kMovePhase_Travelling && z.excusedBlocks == 1 &&
+              z.blockedCount == 0 && z.retryAtMs == 0 && z.lastBlockWhy == kMoveBlock_ShortPath);
+    }
+    {   // Blocks (H-M1 P-B): back-off, three counted in 10 s without progress = Unreachable, excused never count.
+        Runtime a;   // back-off holds Stand for exactly kBlockBackoffMs
+        Step(stand, a, 200.0f, 0);
+        CHECK(!Block(a, 200.0f, 100, kMoveBlock_PathBuild, false) && a.phase == kMovePhase_Blocked && a.retryAtMs == 1100);
+        CHECK(Step(stand, a, 200.0f, 1099) == Pick::kStand && a.phase == kMovePhase_Blocked);
+        CHECK(Step(stand, a, 200.0f, 1100) == Pick::kTravel && a.phase == kMovePhase_Travelling);
+        Runtime u;   // three counted, no progress, inside 10 s: Unreachable, and it stays (Stand)
+        Step(stand, u, 300.0f, 0);
+        CHECK(!Block(u, 300.0f, 1000, kMoveBlock_PathBuild, false) && !Block(u, 290.0f, 2100, kMoveBlock_PathFollow, false));
+        CHECK(Block(u, 280.0f, 3200, kMoveBlock_PathBuild, false) && u.phase == kMovePhase_Unreachable && u.blockedCount == 3);
+        CHECK(Step(stand, u, 280.0f, 9000) == Pick::kStand && u.phase == kMovePhase_Unreachable);
+        CHECK(PhaseNow(kMovePhase_Unreachable, 0, 60000) == kMovePhase_Unreachable);   // never aged into NotCarried
+        Runtime g;   // 40 units of progress from the first to the third: not unreachable
+        CHECK(!Block(g, 300.0f, 1000, 1, false) && !Block(g, 280.0f, 2100, 1, false) && !Block(g, 260.0f, 3200, 1, false) &&
+              g.phase == kMovePhase_Blocked);
+        Runtime w;   // three over 11 s: not unreachable; a fourth inside the window of the last three is
+        CHECK(!Block(w, 300.0f, 0, 1, false) && !Block(w, 300.0f, 5000, 1, false) && !Block(w, 300.0f, 11000, 1, false));
+        CHECK(Block(w, 300.0f, 12000, 1, false) && w.blockedCount == 4);
+        Runtime x;   // excused blocks never count, never back off
+        for (int i = 0; i < 10; ++i) CHECK(!Block(x, 300.0f, 1000 + 100 * i, 1, true));
+        CHECK(x.excusedBlocks == 10 && x.blockedCount == 0 && x.retryAtMs == 0 && x.phase == kMovePhase_Pending);
+        Runtime q;   // a NaN distance is no progress
+        CHECK(!Block(q, 300.0f, 0, 1, false) && !Block(q, nan, 1000, 1, false) && Block(q, nan, 2000, 1, false));
+        Runtime e;   // exactly kBlockProgress (32) nearer is progress; exactly 10 s is inside the window
+        CHECK(!Block(e, 300.0f, 0, 1, false) && !Block(e, 300.0f, 1000, 1, false) && !Block(e, 268.0f, 10000, 1, false));
+        Runtime f;
+        CHECK(!Block(f, 300.0f, 0, 1, false) && !Block(f, 300.0f, 1000, 1, false) && Block(f, 268.5f, 10000, 1, false));
+        // the excuse and the why
+        CHECK(BodyBits(0, 0, false, false) == 0 && BodyBits(10, 0, false, false) == 0 && BodyBits(16, 0, false, false) == 0);   // bow drawn, spell firing
+        CHECK(BodyBits(2, 0, false, false) == kBodyAttack && BodyBits(6, 0, false, false) == kBodyAttack && BodyBits(7, 0, false, false) == 0);
+        CHECK(BodyBits(0, 3, true, true) == (kBodyKnock | kBodyStagger | kBodyScripted));
+        CHECK(FailWhy(1) == kMoveBlock_PathBuild && FailWhy(6) == kMoveBlock_PathBuild && FailWhy(2) == kMoveBlock_PathFollow &&
+              FailWhy(3) == kMoveBlock_PathFollow);
+        Runtime h;   // a new order (Reset = a fresh Runtime) starts with nothing
+        CHECK(h.blockedCount == 0 && h.blockN == 0 && h.retryAtMs == 0);
     }
     {   // Not carried: a running flee is refused only by a claim that outranks the area's source.
         CHECK(Uncarried(false, false, true, true) == Pick::kDenyOnly);
