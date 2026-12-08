@@ -40,7 +40,8 @@ namespace apmf::moveorder {
     // Any thread.
     std::uint32_t PhaseOf(RE::FormID a_fid);
     std::uint32_t GetState(RE::FormID a_fid, APMF_API::APMF_MoveOrderInfo* a_out);
-    // APMF_API_v48::SetMoveOrder.
+    // APMF_API_v48::SetMoveOrder. GAME THREAD (else WrongThread). H-M1 P-C: Stand, GoTo, Kite replace the claim's order in
+    // place (ch.24 StoreOrder, published by Poll); Free, Disengage and Path answer ModeNotServed. Every refusal is logged.
     std::uint32_t SetOrder(APMF_API::Handle a_claim, const APMF_API::APMF_MoveOrder* a_order);
 
 }

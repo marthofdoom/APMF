@@ -76,6 +76,10 @@ namespace apmf::movelogic {
         std::uint32_t blockN        = 0;   // counted blocks in the ring below (at most kBlocksToUnreachable), oldest first
         std::array<std::uint64_t, MoveTuning::kBlocksToUnreachable> blockMs{};
         std::array<float, MoveTuning::kBlocksToUnreachable>         blockDist{};
+        // H-M1 P-C: how this order took over from the one it replaced in place (SetMoveOrder): a Renewal, consumed by the
+        // first carried pick.
+        std::uint32_t renew      = 0;
+        std::uint32_t interrupts = 0;   // one-pick interrupts of a path to the old point (a re-point in flight)
     };
 
     constexpr bool Strict(std::uint32_t a_mode) {
@@ -209,6 +213,26 @@ namespace apmf::movelogic {
         return a_seen != a_done && TravelOwned(a_lastPick);
     }
 
+    // H-M1 P-C (hm1-seat-brief 7.2 "A new order on a live claim"): SetMoveOrder replaced the order IN PLACE (`a_inPlace`:
+    // the runtime that ran was exactly its predecessor's, same actor, same slot). How the new order starts:
+    //   kKeepStanding: the point did not move (only radii, flags or mode changed) and he was Standing. The first carried
+    //     pick keeps him Standing when he is inside the new leash: no Travel answer, the wait leaf is never interrupted.
+    //   kInterrupt: the point moved while our Travel pick ran (Travelling or Returning). The return leaf read its goal
+    //     at enter, so the running path still ends at the OLD centre and a 4 -> 4 pick interrupts nothing. The first
+    //     carried pick answers Stand ONCE (the selector stores 0 and interrupts the path), the next one travels to the
+    //     new centre. At most one pick (0.25 s) per re-point in flight.
+    //   kFresh: everything else (by distance, as any new order).
+    enum Renewal : std::uint32_t { kRenewFresh = 0, kRenewKeepStanding = 1, kRenewInterrupt = 2 };
+    constexpr std::uint32_t Renew(bool a_inPlace, std::uint32_t a_prevPhase, std::uint32_t a_prevPick, bool a_samePoint) {
+        using namespace APMF_API;
+        if (!a_inPlace) return kRenewFresh;
+        if (a_samePoint) return a_prevPhase == kMovePhase_Standing ? kRenewKeepStanding : kRenewFresh;
+        return a_prevPick == static_cast<std::uint32_t>(Pick::kTravel) &&
+                       (a_prevPhase == kMovePhase_Travelling || a_prevPhase == kMovePhase_Returning)
+                   ? kRenewInterrupt
+                   : kRenewFresh;
+    }
+
     // One pick: the actor is `a_dist` from the current target, which his combat area carries. `a_returnEnded` = a
     // Return To Combat Area path he followed has ended since the last pick (status 0 or 4, M3 saw it). `a_busy` = his body
     // is busy (attack, stagger, knock, scripted move): a short path then is an excused block.
@@ -220,6 +244,20 @@ namespace apmf::movelogic {
         if (a_now < a_r.retryAtMs) {   // the back-off of a counted block: he stands, he does not chase
             SetPhase(a_r, kMovePhase_Blocked, a_now);
             return Pick::kStand;
+        }
+        if (a_r.renew != kRenewFresh) {   // H-M1 P-C: the first carried pick of an order that replaced another in place
+            const std::uint32_t rn = a_r.renew;
+            a_r.renew              = kRenewFresh;
+            if (rn == kRenewKeepStanding && a_dist <= a_o.leashR) {
+                if (Counts(a_o.mode) && a_r.arrivedCount == 0) a_r.arrivedCount = 1;   // he holds the point already
+                SetPhase(a_r, kMovePhase_Standing, a_now);
+                return Pick::kStand;
+            }
+            if (rn == kRenewInterrupt && !(a_dist <= a_o.arriveR)) {
+                BeginTravel(a_r, kMovePhase_Travelling, a_dist, a_now);
+                ++a_r.interrupts;
+                return Pick::kStand;   // the interrupt: the next pick (still Travelling) answers Travel
+            }
         }
         switch (a_r.phase) {
         case kMovePhase_Standing:
@@ -315,6 +353,7 @@ namespace apmf::movelogic {
         std::uint32_t gen = 0;             // the client-visible order sequence
         std::uint32_t ranks = 0;           // 1 = the claim outranks the source its area substitutes (S1's last verdict)
         std::uint32_t serial = 0;          // changes on every (re)publication that must reset the runtime block
+        std::uint32_t prevSerial = 0;      // H-M1 P-C: the serial this order replaced IN PLACE (SetMoveOrder), else 0
         std::array<std::array<float, 3>, MoveTuning::kMaxWaypoints> points{};
 
         bool operator==(const Snapshot&) const = default;
@@ -335,6 +374,7 @@ namespace apmf::movelogic {
             m_gen.store(a_s.gen, std::memory_order_release);
             m_ranks.store(a_s.ranks, std::memory_order_release);
             m_serial.store(a_s.serial, std::memory_order_release);
+            m_prevSerial.store(a_s.prevSerial, std::memory_order_release);
             for (std::size_t i = 0; i < a_s.points.size(); ++i)
                 for (std::size_t k = 0; k < 3; ++k) m_points[i][k].store(a_s.points[i][k], std::memory_order_release);
             m_seq.fetch_add(1, std::memory_order_acq_rel);   // even: published
@@ -357,6 +397,7 @@ namespace apmf::movelogic {
                 s.gen           = m_gen.load(std::memory_order_acquire);
                 s.ranks         = m_ranks.load(std::memory_order_acquire);
                 s.serial        = m_serial.load(std::memory_order_acquire);
+                s.prevSerial    = m_prevSerial.load(std::memory_order_acquire);
                 for (std::size_t i = 0; i < s.points.size(); ++i)
                     for (std::size_t k = 0; k < 3; ++k) s.points[i][k] = m_points[i][k].load(std::memory_order_acquire);
                 if (m_seq.load(std::memory_order_acquire) != q0) continue;
@@ -369,7 +410,7 @@ namespace apmf::movelogic {
 
     private:
         std::atomic<std::uint32_t> m_seq{ 0 }, m_fid{ 0 }, m_owner{ 0 }, m_mode{ 0 }, m_flags{ 0 }, m_wpCount{ 0 }, m_gen{ 0 },
-            m_ranks{ 0 }, m_serial{ 0 };
+            m_ranks{ 0 }, m_serial{ 0 }, m_prevSerial{ 0 };
         std::atomic<float> m_leashR{ 0.0f }, m_arriveR{ 0.0f };
         std::array<std::array<std::atomic<float>, 3>, MoveTuning::kMaxWaypoints> m_points{};
     };
