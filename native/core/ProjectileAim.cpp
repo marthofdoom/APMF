@@ -58,7 +58,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // THE SEAT. One write_call<5> at Fire's Launch call. Before writing, Install re-reads, per runtime: the eight
 // bytes of argument setup ending at the E8 (`lea rdx,[rbp+X]; lea rcx,[rbp+Y]`), the E8 and its target
 // (Launch), and the solve's RIP-relative read of the gravity scale (the global the correction uses). Any
-// difference REFUSES the seat.
+// difference REFUSES the seat. The AimSolve row is a ripref row: it verifies the USE SITE, the gravity read at
+// solve + gravityOff (AE / 1.7.104 +0x2A6, SE +0x2E5), not the solve's start, so the address self-check is asked
+// about that site (the function start is in no row).
 //
 // THE CORRECTION (Thunk, before Launch). For a non-player shooter whose WINNING kIntent_ProjectileAim claim's
 // budget says this shot must land (misses + shots still in flight among the last 10 >= budget; budget 0 =
@@ -622,7 +624,9 @@ namespace apmf::projectileaim {
             bool ok = apmf::allowance::SeatVerified(fire, kRowFire);
             ok      = apmf::allowance::SeatVerified(launch, kRowLaunch) && ok;
             ok      = apmf::allowance::SeatVerified(site, kRowSite) && ok;
-            ok      = apmf::allowance::SeatVerified(solve, kRowSolve) && ok;
+            // The AimSolve row verifies base + rva + bytesOffset, i.e. the gravity `mulss` at solve + gravityOff
+            // (the address the byte re-check below reads), never the solve's start: ask about that address.
+            ok      = apmf::allowance::SeatVerified(solve + rt->gravityOff, kRowSolve) && ok;
             ok      = apmf::allowance::SeatVerified(grav, kRowGravity) && ok;
             ok      = apmf::allowance::SeatVerified(vt, kRowVtable) && ok;
             if (!ok) why = "the address self-check refused a row (listed above)";
