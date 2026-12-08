@@ -12,10 +12,13 @@
 #include "core/CarrierProbe.h"         // [Probe] bCarrierProbe: P1 item / Script 0x0F lines, P3 both-hands item
 #include "core/CarrierLogic.h"         // ABI v50: the carrier admission's decision
 #include "core/CastProxy.h"            // ABI v50: IsCarrierForm (the carrier deny, any thread)
+#include "core/MainThread.h"           // card 1dfcuabcr7c: the STILL-no-item diagnosis runs on the game thread
 
+#include <atomic>
 #include <cstring>
 #include <intrin.h>
 #include <map>
+#include <mutex>
 #include <set>
 #include <tuple>
 #include <unordered_map>
@@ -148,6 +151,10 @@ namespace apmf::equipgate {
         using CheckShouldEquip_t = bool (*)(RE::CombatInventoryItem*, RE::CombatController*);
 
         std::unordered_map<std::uintptr_t, std::uintptr_t> g_orig;
+
+        // card 1dfcuabcr7c (H1): [CastSeats] EnableItemlessRebuild. Written once at Install (kDataLoaded, before any
+        // combat), read relaxed on the combat thread by AskRebuildForItemlessClaim (bottom of this file).
+        std::atomic<bool> g_itemlessOn{ false };
 
         // ---- ch.8b / t2a PER-CALL LOG (2026-09-05): 0x0F previously had NO
         // per-call log at all -- the field session that produced the RE notebook's
@@ -1213,6 +1220,14 @@ namespace apmf::equipgate {
         g_denyCompleteEnabled.store(GetPrivateProfileIntA("EquipGate", "EnableEquipDenyComplete", 1,
                                                            "Data/SKSE/Plugins/APMF.ini") != 0,
                                     std::memory_order_relaxed);
+        // card 1dfcuabcr7c (H1): the itemless rebuild ask at the WEAPON 0x0F seat (core/HandBlock.cpp calls it).
+        g_itemlessOn.store(GetPrivateProfileIntA("CastSeats", "EnableItemlessRebuild", 1, "Data/SKSE/Plugins/APMF.ini") != 0,
+                           std::memory_order_release);
+        spdlog::info("[ch.8b rebuild] itemless rebuild ask {} ([CastSeats] EnableItemlessRebuild): while a driving cast "
+                     "claim's driven form has no combat item, the weapon 0x0F seat (evaluate sites) sets the actor's "
+                     "CombatInventory::dirty so the engine runs its own rebuild (add-item, the skill gate), at most once "
+                     "per {} ms per (actor, form, claim).",
+                     g_itemlessOn.load(std::memory_order_relaxed) ? "ON" : "OFF", pure::kItemlessRebuildRetryMs);
 
         // Per-hand deny (INVARIANTS #18): resolve the vanilla Left/Right Hand
         // BGSEquipSlot forms ONCE, through CommonLib's own version-robust
@@ -1393,4 +1408,171 @@ namespace apmf::equipgate {
                g_rightHandSlot.load(std::memory_order_acquire) != nullptr;
     }
 
+    // ============================================================================
+    // ch.8b ITEMLESS REBUILD ASK (card 1dfcuabcr7c, slice H1).
+    // Docs/research/2026-12/boundbow-plan.md. Declared and explained in EquipGate.h.
+    //
+    // H1, WHY. The skill gate (core/CastClassify.cpp SkillVisitThunk) answers only inside the engine's add-item, which
+    // only CombatInventory::Rebuild runs (AE 0x811030, from Update 0x80F380 when `dirty` +0x1C4 is set). The engine sets
+    // `dirty` itself on a combat style change and in AddSpell; Harbinger's only other write is the magic / staff 0x0F
+    // thunk above, which never runs for an actor with no magic or staff item. Field Deck 12-07 (carrier-1207d): a melee
+    // follower's style claim made the engine rebuild 274 ms BEFORE the cast claim existed, and nothing asked again.
+    // THREAD: the combat thread that runs CombatInventory::Update (called from the weapon 0x0F thunk at an evaluate
+    // site only, core/HandBlock.cpp, the same rule as its ScanCarried walk). The claim is ONE RCU read per hand and one
+    // per driven form; the inventory is the engine-supplied controller's own, cross-checked by `parentController`; the
+    // only write is `dirty = true`, the same idempotent bool the magic thunk writes. The record map is under a leaf
+    // mutex (no engine call, no log, no form lookup under it). The 2000 ms floor is a compile-time constant
+    // (pure::kItemlessRebuildRetryMs); the per-record last-ask time lives in the record, under that mutex.
+    // ============================================================================
+    namespace {
+        std::mutex                                           g_rebuildMx;   // LEAF lock
+        std::unordered_map<std::uint64_t, pure::RebuildRec>  g_rebuild;     // (actor << 32 | driven form); g_rebuildMx
+        constexpr std::size_t                                kRebuildRecMax = 512;   // full: cleared (a live claim re-creates)
+        std::atomic<bool>                                    g_rebuildXcheckLogged{ false };
+
+        constexpr std::uint64_t PairKey(std::uint32_t a_hi, std::uint32_t a_lo) {
+            return (static_cast<std::uint64_t>(a_hi) << 32) | a_lo;
+        }
+
+        // The inventory walk of core/HandBlock.cpp ScanCarried (the seven arrays, layout static_asserted there and at the
+        // top of this file). Counts the items the magic / staff 0x0F thunk would see, for the line.
+        struct Walk {
+            bool          found = false;
+            std::uint32_t magic = 0;
+        };
+        Walk WalkFor(RE::CombatInventory* a_inv, RE::FormID a_form) {
+            Walk w{};
+            for (const auto& arr : a_inv->inventoryItems) {
+                for (const auto& p : arr) {
+                    const auto* it = p.get();
+                    const auto* f  = it ? it->item : nullptr;
+                    if (!f) continue;
+                    if (f->GetFormID() == a_form) w.found = true;
+                    if (f->Is(RE::FormType::Spell)) ++w.magic;
+                    else if (const auto* wp = f->As<RE::TESObjectWEAP>(); wp && wp->IsStaff()) ++w.magic;
+                }
+            }
+            return w;
+        }
+
+        // STILL no item: what is left. Game thread (form lookups, DescribeAdmission's engine call, HasSpell).
+        void PostStillNone(RE::FormID a_actor, RE::FormID a_driven, RE::FormID a_spell, bool a_proxy, bool a_carrier,
+                           std::uint32_t a_asks, std::uint64_t a_sinceMs, bool a_consumed, std::uint32_t a_magic) {
+            apmf::mainthread::Post([=] {
+                try {
+                    auto*       actor = RE::TESForm::LookupByID<RE::Actor>(a_actor);
+                    auto*       form  = RE::TESForm::LookupByID(a_driven);
+                    auto*       mi    = form ? form->As<RE::MagicItem>() : nullptr;
+                    auto*       sp    = form ? form->As<RE::SpellItem>() : nullptr;
+                    std::string left;
+                    if (actor && sp && !actor->HasSpell(sp))
+                        left += " It is NOT in his spell list (the engine's rebuild walks his spells, so it never sees it).";
+                    if (actor && mi) left += apmf::castclassify::DescribeAdmission(actor, mi);
+                    if (left.empty())
+                        left = actor && mi ? " No engine item test refuses it by form data (spell type, equip slot, minimum "
+                                             "skill, magicka): the rebuild did not run add-item for it, or the skill gate's "
+                                             "own line says why it refused."
+                                           : " The actor or the form does not resolve now.";
+                    spdlog::warn("[ch.8b rebuild] 0x{} '{}' STILL no item for driven 0x{} '{}' (claim spell 0x{}{}) after a "
+                                 "rebuild under this claim ({} ms after the first ask, {} ask(s), {}; {} magic / staff "
+                                 "item(s)).{}",
+                                 apmf::log::Hex(a_actor), actor && actor->GetName() ? actor->GetName() : "?",
+                                 apmf::log::Hex(a_driven), form && form->GetName() ? form->GetName() : "?",
+                                 apmf::log::Hex(a_spell),
+                                 a_carrier ? ", carrier copy" : a_proxy ? ", delivery-flip proxy" : "", a_sinceMs, a_asks,
+                                 a_consumed ? "the engine consumed the ask" : "a whole retry floor elapsed", a_magic, left);
+                } catch (...) {
+                }
+            });
+        }
+    }
+
+    bool ItemlessRebuildOn() { return g_itemlessOn.load(std::memory_order_relaxed); }
+
+    void AskRebuildForItemlessClaim(void* a_ccRaw) {
+        if (!a_ccRaw || !g_itemlessOn.load(std::memory_order_relaxed)) return;
+        try {
+            auto&       cm = apmf::ControlMap::Get();
+            if (cm.ControlledCount() == 0) return;
+            auto*       cc       = static_cast<RE::CombatController*>(a_ccRaw);
+            auto        actorPtr = cc->attackerHandle.get();
+            auto*       actor    = actorPtr.get();
+            if (!actor) return;
+            const RE::FormID fid = actor->GetFormID();
+
+            // The driven forms of the DRIVING claims on his hands (a deny-only floor has no target: it drives nothing,
+            // the predicate of the magic thunk's write). Driven = proxy, else spell: the form the 0x0F seat, the skill
+            // gate and add-item all see (a carrier copy is its proxy).
+            RE::FormID driven[2]{};
+            std::size_t nd = 0;
+            for (const auto hand : { apmf::CastHand::kRight, apmf::CastHand::kLeft }) {
+                apmf::CastSeatClaim c{};
+                if (!cm.TryGetCastSeatClaimForHand(fid, hand, c) || !c.targetHandle) continue;
+                const RE::FormID d = c.proxy ? c.proxy : c.spell;
+                if (d == 0 || (nd == 1 && driven[0] == d)) continue;   // a dual-cast claim occupies both hands
+                driven[nd++] = d;
+            }
+            if (nd == 0) return;
+
+            auto* inv = cc->inventory;
+            if (!inv) return;
+            if (inv->parentController != cc) {
+                if (!g_rebuildXcheckLogged.exchange(true))
+                    spdlog::error("[ch.8b rebuild] 0x{} CombatInventory::parentController is not this controller (layout "
+                                  "cross-check failed): NO itemless rebuild ask, for him and anyone else this happens to "
+                                  "(logged once).",
+                                  apmf::log::Hex(fid));
+                return;
+            }
+
+            for (std::size_t i = 0; i < nd; ++i) {
+                const RE::FormID d = driven[i];
+                apmf::CastSeatClaim claim{};
+                if (!cm.TryGetCastSeatClaimForForm(fid, d, claim)) continue;   // lapsed between the two reads
+                const Walk          w        = WalkFor(inv, d);
+                const bool          dirtyNow = inv->dirty;
+                const std::uint64_t now      = apmf::clock::MonotonicMs();
+                pure::RebuildStep   step{};
+                std::uint32_t       asks     = 0;
+                bool                consumed = false;
+                {
+                    std::scoped_lock lk(g_rebuildMx);
+                    const auto key = PairKey(fid, d);
+                    if (g_rebuild.size() >= kRebuildRecMax && !g_rebuild.contains(key)) g_rebuild.clear();
+                    auto& r  = g_rebuild[key];
+                    consumed = r.claim == claim.handle && r.asks != 0 && !dirtyNow;
+                    step     = pure::Step(r, claim.handle, w.found, consumed, now);
+                    asks     = r.asks;
+                }
+                if (step.ask) inv->dirty = true;   // the engine's own rebuild on its next Update
+                const char* how = claim.carrier ? ", carrier copy" : claim.proxy ? ", delivery-flip proxy" : "";
+                if (step.logFirstAsk)
+                    spdlog::info("[ch.8b rebuild] 0x{} '{}' claim (spell 0x{}{}) drives 0x{} and his combat inventory has no "
+                                 "item for it ({} magic / staff item(s)): asked the engine for a rebuild "
+                                 "(CombatInventory::dirty; again at most every {} ms while none).",
+                                 apmf::log::Hex(fid), actor->GetName() ? actor->GetName() : "?", apmf::log::Hex(claim.spell),
+                                 how, apmf::log::Hex(d), w.magic, pure::kItemlessRebuildRetryMs);
+                if (step.logItemExists)
+                    spdlog::info("[ch.8b rebuild] 0x{} '{}' driven 0x{}: the combat inventory has an item for it {} ms "
+                                 "after the first ask ({} ask(s)).",
+                                 apmf::log::Hex(fid), actor->GetName() ? actor->GetName() : "?", apmf::log::Hex(d),
+                                 step.sinceFirstMs, asks);
+                if (step.logStillNone)
+                    PostStillNone(fid, d, claim.spell, claim.proxy != 0, claim.carrier, asks, step.sinceFirstMs, consumed,
+                                  w.magic);
+            }
+        } catch (...) {
+        }
+    }
+
+    bool ItemlessRebuildRecord(std::uint32_t a_actor, std::uint32_t a_driven, bool& a_itemSeen, std::uint32_t& a_asks) {
+        a_itemSeen = false;
+        a_asks     = 0;
+        std::scoped_lock lk(g_rebuildMx);
+        const auto it = g_rebuild.find(PairKey(a_actor, a_driven));
+        if (it == g_rebuild.end()) return false;
+        a_itemSeen = it->second.itemSeen;
+        a_asks     = it->second.asks;
+        return true;
+    }
 }

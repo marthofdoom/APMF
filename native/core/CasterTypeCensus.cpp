@@ -9,6 +9,7 @@
 #include "core/CastClassify.h"   // IsPlacementSpell (label only)
 #include "core/CastSeats.h"      // SeatCountsLine (heartbeat only)
 #include "core/CarrierProbe.h"    // NoteCensusOpen ([Probe] bCarrierProbe capacity line)
+#include "core/EquipGate.h"       // card 1dfcuabcr7c: ItemlessRebuildRecord (the NOT BUILT CLOSE line)
 
 #include <algorithm>
 #include <array>
@@ -748,17 +749,26 @@ namespace apmf::castertypecensus {
                 g_hbBuiltOther[i] += w.builtOther[i];
             }
             if (!built) ++g_hbZero;
+            // card 1dfcuabcr7c (H1): a NOT BUILT window says whether the driven form ever had a combat item and how many
+            // rebuilds the weapon 0x0F seat asked for (core/EquipGate.cpp; "item ?" = that seat never walked his inventory).
+            std::string itemNote;
+            if (!built) {
+                bool          itemSeen = false;
+                std::uint32_t asks     = 0;
+                const bool    rec      = apmf::equipgate::ItemlessRebuildRecord(w.actor, w.driven, itemSeen, asks);
+                itemNote = fmt::format(" | item {}, rebuild asks {}", rec ? (itemSeen ? "yes" : "no") : "?", asks);
+            }
             closeLines.push_back(fmt::format(
                 "[ctcensus] 0x{} CLOSE #{}.{} driven=0x{} spell=0x{} hand={} target=0x{}({}) {}ms ({}) | VERDICT: {} | "
                 "built [{}] fired [{}] | other built [{}] other fired [{}] | first build +{} first YES +{} first fire +{} "
-                "first charge +{} first anim fire +{} instant {} | controller {} | conc {} | predicted {}",
+                "first charge +{} first anim fire +{} instant {} | controller {} | conc {} | predicted {}{}",
                 apmf::log::Hex(w.actor), w.series, w.seriesIdx, apmf::log::Hex(w.driven), apmf::log::Hex(w.spell), w.hand,
                 apmf::log::Hex(w.target), w.self ? "self" : "other", now - w.openMs, c.why, Verdict(w),
                 TypeCounts(w.builtDriven), TypeCounts(w.firedDriven), TypeCounts(w.builtOther), TypeCounts(w.firedOther),
                 Rel(w.openMs, w.firstBuiltMs), Rel(w.openMs, w.firstYesMs), Rel(w.openMs, w.firstFireMs),
                 Rel(w.openMs, w.firstChargeMs), Rel(w.openMs, w.firstAnimFireMs),
                 w.firstInstantMs ? "yes" : "no", (w.ctrlAtOpen || w.ctrlSeenMs) ? "yes" : "NONE",
-                (w.flags & APMF_API::kCastFlag_Concentration) ? "yes" : "no", w.predicted));
+                (w.flags & APMF_API::kCastFlag_Concentration) ? "yes" : "no", w.predicted, itemNote));
             auto& sr = g_series[c.actor];
             sr.lastCloseMs = now;
             if (fired) { ++sr.fired; sr.lastFireMs = w.firstFireMs; }

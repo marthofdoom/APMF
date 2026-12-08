@@ -5,6 +5,7 @@
 #include "core/Clock.h"
 #include "core/ControlMap.h"
 #include "core/EquipSink.h"   // Categorize(): THE one category map (MAP.md EquipSink 8b)
+#include "core/EquipGate.h"   // card 1dfcuabcr7c: AskRebuildForItemlessClaim (H1)
 #include "core/HandBlock.h"
 #include "core/FacetAttribution.h"   // D2 (2026-10-12): the refusal is ranked on the Equip facet
 
@@ -724,6 +725,14 @@ namespace apmf::handblock {
 
             const bool engine = orig(a_this, a_cc);   // ENGINE ANSWERS FIRST, always called
             t_last = LastPass{ a_this, engine, false };
+            // card 1dfcuabcr7c (H1): every fighter reaches this seat (the unarmed item is a Melee item), so it is where a
+            // driving cast claim whose driven form has no combat item asks the engine for its own rebuild. BEFORE the
+            // `!engine` return: a pass where the engine refuses every weapon must still ask. Evaluate sites only (the
+            // inventory walk's rule, ScanCarried above: the pre-loop is also reached from untraced callers).
+            // core/EquipGate.cpp explains the ask, its floor and its thread.
+            if (a_cc && apmf::ControlMap::Get().ControlledCount() != 0 &&
+                std::string_view(SiteName(retRva)) == "evaluate")
+                apmf::equipgate::AskRebuildForItemlessClaim(a_cc);
             if (!engine) return false;                 // nothing to narrow
             if (!a_cc) return engine;
             if (apmf::ControlMap::Get().ControlledCount() == 0) return engine;   // nothing claimed anywhere
@@ -803,6 +812,15 @@ namespace apmf::handblock {
                                      : std::string());
             }
             return false;   // THE one narrowing answer: the engine's YES turned to NO
+        }
+
+        // card 1dfcuabcr7c (H1): the itemless rebuild ask rides this seat; say once at Install when it cannot run.
+        void WarnItemlessAbsent(const char* a_why) {
+            if (!apmf::equipgate::ItemlessRebuildOn()) return;   // switched off: core/EquipGate.cpp's Install line says so
+            spdlog::warn("[ch.8b rebuild] the weapon-class 0x0F seat is not installed for it ({}): the itemless rebuild ask "
+                         "is ABSENT. A claimed spell on an actor with no magic or staff item gets a combat item only "
+                         "when the engine rebuilds on its own (combat style change, AddSpell).",
+                         a_why);
         }
 
         bool ReadIniEnabled() {
@@ -928,9 +946,10 @@ namespace apmf::handblock {
                          "refuse weapon / shield / torch equips (neither the 0x0F seat nor the equip-sink step).{}",
                          (ch17 || ch15) ? " The 0x0F seat still installs for ch.17's selection-time refusal and/or "
                                           "ch.15's weapon admission." : "");
-            if (!ch17 && !ch15) return;
+            if (!ch17 && !ch15) { WarnItemlessAbsent("the seat's three switches are off"); return; }
         }
         if (REL::Module::IsVR()) {
+            WarnItemlessAbsent("VR runtime");
             spdlog::warn("[handblock] VR runtime -- the weapon-class 0x0F seat is verified on 1.6.1170, 1.5.97 and "
                          "1.7.104 only; NOT installed (the equip-sink step still applies wherever that seat runs).");
             return;
@@ -939,6 +958,7 @@ namespace apmf::handblock {
             spdlog::error("[handblock] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 -- the weapon-class "
                           "CheckShouldEquip (0x0F) seat is NOT installed (REFUSED).",
                           REL::Module::get().version().string("."));
+            WarnItemlessAbsent("runtime not verified");
             return;
         }
         const bool onAE = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170);
@@ -989,6 +1009,8 @@ namespace apmf::handblock {
             ++n;
         }
         g_seatArmed.store(n > 0, std::memory_order_release);
+        if (!g_slots[0].orig)   // kClasses[0] is Melee: the unarmed item every fighter has
+            WarnItemlessAbsent("the Melee item vtable was refused (the unarmed item every fighter has is a Melee item)");
         if (n == static_cast<int>(kNumClasses)) {
             spdlog::info("[handblock] INSTALLED: CheckShouldEquip (0x0F) on the Melee, Ranged, Shield, Torch and "
                          "OneHandedBlock item vtables (each slot held this build's engine function). Hand-claim block "
