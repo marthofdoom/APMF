@@ -1409,7 +1409,7 @@ namespace apmf::equipgate {
     }
 
     // ============================================================================
-    // ch.8b ITEMLESS REBUILD ASK (card 1dfcuabcr7c, slice H1).
+    // ch.8b ITEMLESS REBUILD ASK (card 1dfcuabcr7c, slice H1) and THE CLAIM'S PRODUCT (slice H2).
     // Docs/research/2026-12/boundbow-plan.md. Declared and explained in EquipGate.h.
     //
     // H1, WHY. The skill gate (core/CastClassify.cpp SkillVisitThunk) answers only inside the engine's add-item, which
@@ -1484,6 +1484,36 @@ namespace apmf::equipgate {
                 } catch (...) {
                 }
             });
+        }
+
+        // ---- H2: the spell -> product cache ----
+        struct Products {
+            static constexpr std::size_t kMax = 16;
+            bool          bound[kMax]{};
+            std::uint32_t assoc[kMax]{};
+            const char*   name[kMax]{};   // the associated form's name, read at lookup (form data, session-stable)
+            std::size_t   n = 0;
+        };
+        std::mutex                                  g_productMx;   // LEAF lock: no lookup, no engine call, no log
+        std::unordered_map<std::uint32_t, Products> g_products;    // spell -> its effects' bound weapons; g_productMx
+        constexpr std::size_t                       kProductMax = 256;
+        std::set<std::uint64_t>                     g_productLogged;   // (actor << 32 | item) the line named; g_productMx
+
+        Products ReadProducts(std::uint32_t a_spell) {
+            Products p{};
+            auto* f  = RE::TESForm::LookupByID(a_spell);   // outside every APMF lock (F1b read lock)
+            auto* mi = f ? f->As<RE::MagicItem>() : nullptr;
+            if (!mi) return p;
+            for (const auto* e : mi->effects) {
+                if (p.n >= Products::kMax) break;
+                const auto* m = e ? e->baseEffect : nullptr;
+                if (!m) continue;
+                p.bound[p.n] = m->HasArchetype(RE::EffectSetting::Archetype::kBoundWeapon);
+                p.assoc[p.n] = m->data.associatedForm ? m->data.associatedForm->GetFormID() : 0;
+                p.name[p.n]  = m->data.associatedForm ? m->data.associatedForm->GetName() : nullptr;
+                ++p.n;
+            }
+            return p;
         }
     }
 
@@ -1574,5 +1604,41 @@ namespace apmf::equipgate {
         a_itemSeen = it->second.itemSeen;
         a_asks     = it->second.asks;
         return true;
+    }
+
+    bool IsClaimProduct(std::uint32_t a_spell, std::uint32_t a_item) {
+        if (a_spell == 0 || a_item == 0 || a_spell == a_item) return false;
+        try {
+            bool cached = false;
+            Products p{};
+            {
+                std::scoped_lock lk(g_productMx);
+                if (const auto it = g_products.find(a_spell); it != g_products.end()) { p = it->second; cached = true; }
+            }
+            if (!cached) {
+                p = ReadProducts(a_spell);
+                std::scoped_lock lk(g_productMx);
+                if (g_products.size() >= kProductMax) g_products.clear();   // bounded; spells are static data
+                g_products.emplace(a_spell, p);
+            }
+            return pure::ProductOf(p.bound, p.assoc, p.n, a_item);
+        } catch (...) {
+            return false;
+        }
+    }
+
+    const char* ClaimProductName(std::uint32_t a_spell, std::uint32_t a_item) {
+        std::scoped_lock lk(g_productMx);
+        const auto it = g_products.find(a_spell);
+        if (it == g_products.end()) return nullptr;
+        for (std::size_t i = 0; i < it->second.n; ++i)
+            if (it->second.bound[i] && it->second.assoc[i] == a_item) return it->second.name[i];
+        return nullptr;
+    }
+
+    bool ClaimProductFirstSighting(std::uint32_t a_actor, std::uint32_t a_item) {
+        std::scoped_lock lk(g_productMx);
+        if (g_productLogged.size() >= 4096) g_productLogged.clear();   // bounded; a re-log beats growth
+        return g_productLogged.insert(PairKey(a_actor, a_item)).second;
     }
 }

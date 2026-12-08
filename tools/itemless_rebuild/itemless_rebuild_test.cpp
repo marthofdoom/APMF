@@ -1,5 +1,5 @@
 // Host test of the pure parts of native/core/EquipGate.h (card 1dfcuabcr7c): the itemless rebuild ask's retry floor
-// (slice H1, pure::Step).
+// (slice H1, pure::Step) and the claim's product match (slice H2, pure::ProductOf).
 //   g++ -std=c++20 -O2 -Wall -Wextra -I native tools/itemless_rebuild/itemless_rebuild_test.cpp -o /path/t && /path/t
 #include "core/EquipGate.h"
 
@@ -64,6 +64,19 @@ int main() {
         Step(r, 9, false, true, 140);
         const auto s = Step(r, 10, false, false, 300);
         CHECK(s.ask && s.logFirstAsk && r.asks == 1 && !r.stillWarned);
+    }
+    {   // the product match: the exact weapon of a Bound Weapon effect only
+        const bool          bw[]    = { false, true, true };
+        const std::uint32_t assoc[] = { 0x111, 0x222, 0x333 };
+        CHECK(ProductOf(bw, assoc, 3, 0x222));
+        CHECK(ProductOf(bw, assoc, 3, 0x333));
+        CHECK(!ProductOf(bw, assoc, 3, 0x111));   // associated form of a non-bound effect (e.g. a cloak's spell)
+        CHECK(!ProductOf(bw, assoc, 3, 0x444));   // another spell's bound weapon
+        CHECK(!ProductOf(bw, assoc, 3, 0));
+        CHECK(!ProductOf(bw, assoc, 0, 0x222));
+        const bool          bw0[]    = { true };
+        const std::uint32_t assoc0[] = { 0 };     // a bound effect with no associated form
+        CHECK(!ProductOf(bw0, assoc0, 1, 0));
     }
     std::printf(g_fail ? "itemless_rebuild: %d FAILED of %d\n" : "itemless_rebuild: PASS (%d failed of %d)\n", g_fail, g_n);
     return g_fail != 0;

@@ -5,7 +5,7 @@
 #include "core/Clock.h"
 #include "core/ControlMap.h"
 #include "core/EquipSink.h"   // Categorize(): THE one category map (MAP.md EquipSink 8b)
-#include "core/EquipGate.h"   // card 1dfcuabcr7c: AskRebuildForItemlessClaim (H1)
+#include "core/EquipGate.h"   // card 1dfcuabcr7c: AskRebuildForItemlessClaim (H1), IsClaimProduct (H2)
 #include "core/HandBlock.h"
 #include "core/FacetAttribution.h"   // D2 (2026-10-12): the refusal is ranked on the Equip facet
 
@@ -880,6 +880,20 @@ namespace apmf::handblock {
             // only: a lapsed claim is already gone (ControlMap.cpp TryGetCastClaimForHand).
             if (!cm.TryGetCastClaimForHand(a_actor, s.hand, spell, proxy, &flags)) continue;
             if (a_item != 0 && (a_item == spell || a_item == proxy)) continue;   // the claim's own action
+            // card 1dfcuabcr7c (H2): the claim's PRODUCT is the claim's own action too -- the exact weapon a Bound
+            // Weapon effect of the claimed spell conjures (BoundItemEffect equips it through the sink while the claim
+            // still holds the hand). The spell answers for its proxy (a proxy shares the source's Effect*). Another
+            // spell's bound weapon, or any other item, is still held. ONE reader: equipgate::IsClaimProduct.
+            if (a_item != 0 && apmf::equipgate::IsClaimProduct(spell, a_item)) {
+                if (apmf::equipgate::ClaimProductFirstSighting(a_actor, a_item)) {
+                    const char* nm = apmf::equipgate::ClaimProductName(spell, a_item);
+                    spdlog::info("[handblock] 0x{} item 0x{} '{}' is the product of the claim's own spell 0x{}: not held "
+                                 "(the hand-claim block lets it into hand {}; logged once per actor and item).",
+                                 apmf::log::Hex(a_actor), apmf::log::Hex(a_item), nm ? nm : "?", apmf::log::Hex(spell),
+                                 s.bit == APMF_API::kEquipCat_Right ? "R" : "L");
+                }
+                continue;
+            }
             const bool denyOnly = (flags & APMF_API::kCastFlag_DenyHandOnly) != 0;
             // ABI v20: a floor carrying kCastFlag_FloorSpellsOnly reserves the hand against
             // spells only (the bit means nothing without kCastFlag_DenyHandOnly: a driving

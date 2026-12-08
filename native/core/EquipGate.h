@@ -41,7 +41,21 @@ namespace apmf::equipgate {
     // False when this seat never walked an inventory for that pair.
     bool ItemlessRebuildRecord(std::uint32_t a_actor, std::uint32_t a_driven, bool& a_itemSeen, std::uint32_t& a_asks);
 
-    // PURE LOGIC of the slice above, no engine include (host test tools/itemless_rebuild/itemless_rebuild_test.cpp).
+    // ---- ch.8b THE CLAIM'S PRODUCT (card 1dfcuabcr7c, slice H2) ----
+    // True when an effect of the spell `a_spell` (a claim's param.form) is a Bound Weapon effect whose associated form
+    // is exactly `a_item`: the weapon the claimed spell conjures. The ONE reader of "the claim's product"; a later
+    // product kind (a summoned item, a torch spell) is one more case in `pure::ProductOf`'s caller. A claim's proxy
+    // (delivery flip or carrier copy) shares its source spell's Effect* (core/CastProxy.cpp), so the spell answers for
+    // it. ANY THREAD: a spell -> product cache under a leaf lock; one TESForm::LookupByID per spell per session,
+    // outside every APMF lock (the F1b read lock, MAP "FORM LOOKUP LOCK").
+    bool IsClaimProduct(std::uint32_t a_spell, std::uint32_t a_item);
+
+    // The product's name for the line (the associated form's name read at lookup; null when not a cached product) and
+    // the once-per-(actor, item) gate of that line. Any thread, leaf lock.
+    const char* ClaimProductName(std::uint32_t a_spell, std::uint32_t a_item);
+    bool        ClaimProductFirstSighting(std::uint32_t a_actor, std::uint32_t a_item);
+
+    // PURE LOGIC of the two slices above, no engine include (host test tools/itemless_rebuild/itemless_rebuild_test.cpp).
     namespace pure {
         // A floor between two asks for the same (actor, driven form, claim), never an expiry: each rebuild resets the
         // equip timer, so without it a form that can never get an item would rebuild on every controller update.
@@ -100,6 +114,16 @@ namespace apmf::equipgate {
                 s.ask       = true;
             }
             return s;
+        }
+
+        // The product match on plain data: `a_boundWeapon[i]` says effect i is a Bound Weapon effect and
+        // `a_assoc[i]` is its associated form. Matches the exact weapon only, never "any bound weapon".
+        constexpr bool ProductOf(const bool* a_boundWeapon, const std::uint32_t* a_assoc, std::size_t a_n,
+                                 std::uint32_t a_item) {
+            if (a_item == 0) return false;
+            for (std::size_t i = 0; i < a_n; ++i)
+                if (a_boundWeapon[i] && a_assoc[i] == a_item) return true;
+            return false;
         }
     }
 }
