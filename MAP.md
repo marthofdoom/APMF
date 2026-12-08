@@ -997,6 +997,12 @@ seat's source. Every admitted (actor, spell) pair is recorded (`g_skillAdmitted`
   the record is full; returning 1 without setting `+0x20` back to 1 (the caller reads only that byte); writing the slot
   before `g_skillOrig` holds the original; reading `+0x10` as a CombatController (it is the Actor here, unlike
   CombatMagicItemData's `+0x18`).
+  **The seat answers only inside a rebuild (card 1dfcuabcr7c, 2026-12-08, `fix/boundbow-skill-gate`, NOT field run).** The
+  engine runs this visitor only from add-item, which only `CombatInventory::Rebuild` runs, and only when `dirty` is set.
+  For an actor with no magic / staff item the trigger is `equipgate::AskRebuildForItemlessClaim` (EquipGate entry below).
+  The two early returns (no live claim drives the form / outranked) and the full record now say why in one line
+  `[ch.8b skill gate] ... KEEPS that refusal -- <reason>` (`NoteSkillRefusalKept`), only when the refused spell IS a live
+  hand claim's driven form, 10 s per (actor, spell, reason). **To add a reason: a `SkillKept` value and its text there.**
 **ZERO TIE -> THE MAIN EFFECT (2026-10-28, `fix/apmf-zero-tie-main-effect`).** KEEP-BEST keeps a row only on a strictly
 higher term, so when every term of a spell is 0 the first effect's row becomes the item's caster type. Field 10-28b: Requiem's
 Candlelight {Script toggle 1 s, Light, Light} became a Script item, and the Script item's GetCategory (AE 0x827B50) files it
@@ -1764,6 +1770,28 @@ the admission, it reports the ENGINE's answer.
   withdraw what Harbinger let in whatever the priorities say); exempting by form alone in block (2) (review S4: the
   exemption is the claim on THIS hand that outranks the seat's source); dropping the `dirty` write there (review S3:
   it is what makes the engine drop the leftover item).
+**ITEMLESS REBUILD ASK + THE CLAIM'S PRODUCT (card 1dfcuabcr7c, 2026-12-08, `fix/boundbow-skill-gate`, NOT field run;
+plan `Docs/research/2026-12/boundbow-plan.md`).** Bottom of `EquipGate.cpp`, declared in `EquipGate.h`.
+(H1) `AskRebuildForItemlessClaim(cc)`, called by the WEAPON 0x0F thunk (`core/HandBlock.cpp`, evaluate sites, before its
+`!engine` return): for each hand's DRIVING cast claim (a target, so never a deny-only floor), driven form = proxy else spell
+(a carrier copy is its proxy); walk `cc->inventory->inventoryItems` (`parentController == cc` cross-check, refused and logged
+once otherwise); no item for the form -> `inventory->dirty = true`, at most once per `pure::kItemlessRebuildRetryMs` (2000,
+a floor, not an expiry) per (actor, driven form, claim handle). Combat thread; the records (`g_rebuild`) under a LEAF mutex;
+`[CastSeats] EnableItemlessRebuild` (default 1, read once at Install, atomic). Lines `[ch.8b rebuild]`: first ask, "item
+exists <ms> ms after the first ask" (once), STILL no item (warn, once per claim, posted to the game thread:
+`DescribeAdmission` + spell list). The census CLOSE line reads `ItemlessRebuildRecord`. The magic thunk's own `dirty`
+write above is untouched (a need-based version is a backlog question, not this change).
+(H2) `IsClaimProduct(spell, item)`: THE reader of "the claim's product": an effect of the claim's SPELL with archetype
+`kBoundWeapon` whose `data.associatedForm` is exactly `item`. The spell answers for its proxy (a pool copy shares the
+source's `Effect*`, `CastProxy.cpp` Acquire), so no pool form is read off the game thread. Spell -> products cache under a
+leaf mutex; one `TESForm::LookupByID` per spell per session, outside every APMF lock (F1b read lock). Any thread.
+Pure parts (`pure::Step`, `pure::ProductOf`): host test `tools/itemless_rebuild`.
+**To add a product kind (a summoned item, a torch spell): one more archetype test in `ReadProducts`; HeldFor needs nothing.**
+**To change the ask's cadence: `pure::kItemlessRebuildRetryMs` and the test.**
+- **What breaks:** the ask after the `!engine` return (a pass where the engine refuses every weapon never asks); no floor
+  (a form that can never get an item rebuilds every update); the walk at the pre-loop (ScanCarried's rule); matching "any
+  bound weapon" in `IsClaimProduct` (another spell's bound weapon into a held hand must stay refused); reading a proxy's
+  effects off the game thread (the pool re-points them on main).
 **HARBINGER 1b CAST SLICE (2026-10-12):** every claim-driven refusal / substitution here is ranked on the Cast facet against the seat's displaced function (`core/FacetAttribution` "CAST SLICE"); never give a claim answer before that test, and never count it on the silent follow-on seats.
 Hooks `CombatInventoryItem::CheckShouldEquip` (vtable slot **0x0F**) on the 30
 concrete spell/staff `CombatInventoryItemMagicT<item,caster>` instantiations —
@@ -2812,8 +2840,15 @@ cause 2 (a dagger equipped into the deny-only right hand 32 ms before the left h
   it wraps). Moving it after AiCastSeats' Ranged probe / Shield TASK2 would refuse Ranged/Shield
   whenever those probes are on. (2) The hand map is `equipsink::Categorize` -- never a second map (MAP
   EquipSink 8b). (3) The claim's own spell/proxy is never refused (`HeldFor`'s `a_item`); a client that
-  ever drives a staff through a cast claim relies on that. (4) Thread: combat thread at 0x0F, any thread
-  at the sink; RCU reads and member reads only, no form lookup. (5) Torch's literal differs from the
+  ever drives a staff through a cast claim relies on that. Since 2026-12-08 (card 1dfcuabcr7c H2) neither is the claim's
+  PRODUCT, `equipgate::IsClaimProduct(spell, a_item)` (the exact weapon a Bound Weapon effect of the claimed spell conjures;
+  line `[handblock] ... is the product of the claim's own spell ...`, once per actor and item), on all four callers
+  (0x0F, the sink, the D3 lift, the substrate restore). **To add a product kind: `ReadProducts` in EquipGate.cpp.**
+  The same thunk calls `equipgate::AskRebuildForItemlessClaim` (H1) at evaluate sites, after `orig()` and BEFORE the
+  `!engine` return; Install warns `[ch.8b rebuild] ... ABSENT` when the seat (or its Melee vtable) cannot carry it.
+  (4) Thread: combat thread at 0x0F, any thread
+  at the sink; RCU reads and member reads only, no form lookup here (the product reader's one lookup per spell per
+  session lives in EquipGate.cpp, outside every APMF lock). (5) Torch's literal differs from the
   base; a new build needs both columns. (6) The script / console / player-menu exemptions stay above
   the sink step (a quest script or the player can still arm a held hand). (7) `SpellLike` is the ONE
   definition of "spell-like" for the spells-only floor at both halves; a staff MUST stay spell-like
