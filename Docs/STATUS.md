@@ -4,6 +4,18 @@ Updated 2026-11-24 (ch.8b fire once branch `feat/cast-fire-once` first; 2026-11-
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## HEAD OF WORK 2026-12-07 -- ch.29 AIMSOLVE SEAT FIX, branch `fix/aimsolve-seat`, NOT merged, NOT field run
+- ClickUp 1dfcuabg82n, plan `Docs/research/2026-12/aimsolve-seat-plan.md` (Fable), coded by Opus, tier A. No ABI change.
+- S1 (1.6.1170 + 1.5.97): `core/ProjectileAim.cpp` Install asked `SeatVerified` about the aim solve's START; the AimSolve ripref row verifies
+  the gravity `mulss` at `solve + gravityOff` (AE 0x7F7EE6 / SE 0x75DA95), so ch.29 refused on every runtime since H5 (Deck 1207a-d:
+  `seat ProjectileAim.AimSolve REFUSED: ... (RVA 0x7F7C40)`). It now asks `solve + rt->gravityOff`.
+- S2 (1.7.104): raw-RVA rows `ProjectileAim.WeaponFire.1_7_104` (0x28C450), `.Site.Launch.1_7_104` (0x28D2C0), `.AimSolve.1_7_104`
+  (0x80CC26), all three re-proved by the generator; header + doc regenerated (1.6.1170 / 1.5.97 tables byte-identical). The 1.7.104
+  gravity global has no row and is proven by the reader row + opcode / tail / displacement == 0x3254BC0 (the SubstrateBark precedent).
+- Field check (Deck, boot + load): no `[selfcheck] seat ProjectileAim.* REFUSED`; `[ch.29] projectile-aim seat installed on 1.6.1170 ...
+  (now <non-zero>)`. A gravity of 0.000 there is a finding. MFO side (separate round): `TestsDrive.cpp:571` text, the
+  `aim.h5_miss_budget` retest marker (plan 5.1).
+
 ## HEAD OF WORK 2026-12-07 -- ANCHOR NAMELESS (Stage 1), branch `fix/anchor-nameless-v2`, NOT merged
 - ClickUp 1dfcuabbu95, plan `_agentlogs/apmf/anchor-hidden-plan.md`. Tier B. `APMF_GenerateESL.py` authors no FULL on NPC_ 0x808 (`Data/APMF.esl` regenerated, only that record changes), `CombatSubstrate.cpp` Install WARNs and clears a leftover name and prints it in the INSTALLED line. Stage 2 (activation block, crosshair probe, collision APMF-B96, NND) is a separate tier A card. Field check on the Deck: INSTALLED line says `name at load: empty`, then the section 6 walk of the plan.
 
