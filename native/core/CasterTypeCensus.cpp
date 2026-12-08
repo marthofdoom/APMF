@@ -277,7 +277,9 @@ namespace apmf::castertypecensus {
             std::string   entries;   // compact per-window results
         };
 
-        std::mutex                                           g_mx;      // leaf lock: never held across an engine call or a log write
+        std::mutex                                           g_mx;      // never held across an engine call or a log write; NOT a
+                                                                        // leaf: the close step takes equipgate's g_rebuildMx
+                                                                        // under it (ItemlessRebuildRecord; g_rebuildMx takes nothing)
         std::unordered_map<RE::FormID, std::vector<Window>>  g_windows;
         std::unordered_map<RE::FormID, SeriesState>          g_series;  // game thread only
 
@@ -649,7 +651,7 @@ namespace apmf::castertypecensus {
                                                  : PredictRows(spell, static_cast<bool>(seen[i].claim.targetHandle));
         }
 
-        // ---- 2. reconcile the windows (under the leaf lock; lines collected, logged after) ----
+        // ---- 2. reconcile the windows (under g_mx; lines collected, logged after) ----
         std::vector<std::string> lines;         // budgeted
         std::vector<std::string> closeLines;    // budgeted too, but collected separately (ordered after)
         struct Closed { RE::FormID actor; Window w; std::string why; };

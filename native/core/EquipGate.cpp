@@ -1490,13 +1490,16 @@ namespace apmf::equipgate {
         struct Products {
             static constexpr std::size_t kMax = 16;
             bool          bound[kMax]{};
-            std::uint32_t assoc[kMax]{};
-            const char*   name[kMax]{};   // the associated form's name, read at lookup (form data, session-stable)
+            std::uint32_t assoc[kMax]{};   // FormIDs only: no form pointer or name is cached (review F1, an FF form
+                                           // can be freed or its id reused across a load); ClaimProductName resolves
             std::size_t   n = 0;
         };
         std::mutex                                  g_productMx;   // LEAF lock: no lookup, no engine call, no log
-        std::unordered_map<std::uint32_t, Products> g_products;    // spell -> its effects' bound weapons; g_productMx
+        std::unordered_map<std::uint32_t, Products> g_products;    // spell -> its effects' bound weapons; g_productMx;
+                                                                   // emptied at kPreLoadGame / revert (ResetProducts)
         constexpr std::size_t                       kProductMax = 256;
+        std::uint64_t                               g_productGen = 0;   // bumped by ResetProducts; g_productMx: a read
+                                                                        // begun before a reset is not cached after it
         std::set<std::uint64_t>                     g_productLogged;   // (actor << 32 | item) the line named; g_productMx
 
         Products ReadProducts(std::uint32_t a_spell) {
@@ -1510,7 +1513,6 @@ namespace apmf::equipgate {
                 if (!m) continue;
                 p.bound[p.n] = m->HasArchetype(RE::EffectSetting::Archetype::kBoundWeapon);
                 p.assoc[p.n] = m->data.associatedForm ? m->data.associatedForm->GetFormID() : 0;
-                p.name[p.n]  = m->data.associatedForm ? m->data.associatedForm->GetName() : nullptr;
                 ++p.n;
             }
             return p;
@@ -1611,15 +1613,19 @@ namespace apmf::equipgate {
         try {
             bool cached = false;
             Products p{};
+            std::uint64_t gen = 0;
             {
                 std::scoped_lock lk(g_productMx);
                 if (const auto it = g_products.find(a_spell); it != g_products.end()) { p = it->second; cached = true; }
+                gen = g_productGen;
             }
             if (!cached) {
                 p = ReadProducts(a_spell);
                 std::scoped_lock lk(g_productMx);
-                if (g_products.size() >= kProductMax) g_products.clear();   // bounded; spells are static data
-                g_products.emplace(a_spell, p);
+                if (gen == g_productGen) {   // no load / revert between the read and here
+                    if (g_products.size() >= kProductMax) g_products.clear();   // bounded; per-load data
+                    g_products.emplace(a_spell, p);
+                }
             }
             return pure::ProductOf(p.bound, p.assoc, p.n, a_item);
         } catch (...) {
@@ -1628,12 +1634,34 @@ namespace apmf::equipgate {
     }
 
     const char* ClaimProductName(std::uint32_t a_spell, std::uint32_t a_item) {
-        std::scoped_lock lk(g_productMx);
-        const auto it = g_products.find(a_spell);
-        if (it == g_products.end()) return nullptr;
-        for (std::size_t i = 0; i < it->second.n; ++i)
-            if (it->second.bound[i] && it->second.assoc[i] == a_item) return it->second.name[i];
-        return nullptr;
+        bool product = false;
+        {
+            std::scoped_lock lk(g_productMx);
+            const auto it = g_products.find(a_spell);
+            if (it == g_products.end()) return nullptr;
+            for (std::size_t i = 0; i < it->second.n && !product; ++i)
+                product = it->second.bound[i] && it->second.assoc[i] == a_item;
+        }
+        if (!product) return nullptr;
+        try {
+            // Resolved on use, outside g_productMx (the F1b read lock, as ReadProducts): the cache holds no pointer.
+            const auto* f = RE::TESForm::LookupByID(a_item);
+            return f ? f->GetName() : nullptr;
+        } catch (...) {
+            return nullptr;
+        }
+    }
+
+    void ResetProducts(const char* a_why) {
+        std::size_t n = 0;
+        {
+            std::scoped_lock lk(g_productMx);
+            n = g_products.size();
+            g_products.clear();
+            ++g_productGen;
+            g_productLogged.clear();
+        }
+        if (n) spdlog::info("[ch.8b product] {} cached spell(s) dropped ({}).", n, a_why);
     }
 
     bool ClaimProductFirstSighting(std::uint32_t a_actor, std::uint32_t a_item) {

@@ -46,14 +46,20 @@ namespace apmf::equipgate {
     // is exactly `a_item`: the weapon the claimed spell conjures. The ONE reader of "the claim's product"; a later
     // product kind (a summoned item, a torch spell) is one more case in `pure::ProductOf`'s caller. A claim's proxy
     // (delivery flip or carrier copy) shares its source spell's Effect* (core/CastProxy.cpp), so the spell answers for
-    // it. ANY THREAD: a spell -> product cache under a leaf lock; one TESForm::LookupByID per spell per session,
+    // it. ANY THREAD: a spell -> product cache under a leaf lock; one TESForm::LookupByID per spell per load,
     // outside every APMF lock (the F1b read lock, MAP "FORM LOOKUP LOCK").
     bool IsClaimProduct(std::uint32_t a_spell, std::uint32_t a_item);
 
-    // The product's name for the line (the associated form's name read at lookup; null when not a cached product) and
-    // the once-per-(actor, item) gate of that line. Any thread, leaf lock.
+    // The product's name for the line (null when `a_item` is not a cached product of `a_spell`; else the item resolved by
+    // FormID on use, outside the leaf lock: the cache holds FormIDs only) and the once-per-(actor, item) gate of that
+    // line. Any thread, leaf lock.
     const char* ClaimProductName(std::uint32_t a_spell, std::uint32_t a_item);
     bool        ClaimProductFirstSighting(std::uint32_t a_actor, std::uint32_t a_item);
+
+    // Review F1 of 39df549: empties the spell -> product cache and the product line's once-gate, so no answer keyed by a
+    // runtime-created (FF) spell id crosses a load. plugin.cpp calls it at kPreLoadGame and in the revert callback
+    // (both on the main thread); takes g_productMx (leaf), no engine call.
+    void ResetProducts(const char* a_why);
 
     // PURE LOGIC of the two slices above, no engine include (host test tools/itemless_rebuild/itemless_rebuild_test.cpp).
     namespace pure {

@@ -1783,11 +1783,16 @@ exists <ms> ms after the first ask" (once), STILL no item (warn, once per claim,
 write above is untouched (a need-based version is a backlog question, not this change).
 (H2) `IsClaimProduct(spell, item)`: THE reader of "the claim's product": an effect of the claim's SPELL with archetype
 `kBoundWeapon` whose `data.associatedForm` is exactly `item`. The spell answers for its proxy (a pool copy shares the
-source's `Effect*`, `CastProxy.cpp` Acquire), so no pool form is read off the game thread. Spell -> products cache under a
-leaf mutex; one `TESForm::LookupByID` per spell per session, outside every APMF lock (F1b read lock). Any thread.
+source's `Effect*`, `CastProxy.cpp` Acquire), so no pool form is read off the game thread. Spell -> products cache (FormIDs
+only, no form pointer or name; `ClaimProductName` resolves the item on use) under a leaf mutex; one `TESForm::LookupByID` per
+spell per load, outside every APMF lock (F1b read lock). Any thread. `ResetProducts` empties it at kPreLoadGame and in the
+revert callback (`plugin.cpp`, main thread; a generation count drops a read begun before the reset), so no answer keyed by
+an FF spell id crosses a load. Through `handblock::HeldFor` it serves FOUR callers: the 0x0F seat, the sink, the
+EquipPreference D3 lift and the SubstrateEquip restore.
 Pure parts (`pure::Step`, `pure::ProductOf`): host test `tools/itemless_rebuild`.
 **To add a product kind (a summoned item, a torch spell): one more archetype test in `ReadProducts`; HeldFor needs nothing.**
 **To change the ask's cadence: `pure::kItemlessRebuildRetryMs` and the test.**
+Open backlog (read before editing): APMF-B316 (other-hand floor vs the product exemption), B317, B318, B319.
 - **What breaks:** the ask after the `!engine` return (a pass where the engine refuses every weapon never asks); no floor
   (a form that can never get an item rebuilds every update); the walk at the pre-loop (ScanCarried's rule); matching "any
   bound weapon" in `IsClaimProduct` (another spell's bound weapon into a held hand must stay refused); reading a proxy's
@@ -2868,7 +2873,7 @@ cause 2 (a dagger equipped into the deny-only right hand 32 ms before the left h
   `!engine` return; Install warns `[ch.8b rebuild] ... ABSENT` when the seat (or its Melee vtable) cannot carry it.
   (4) Thread: combat thread at 0x0F, any thread
   at the sink; RCU reads and member reads only, no form lookup here (the product reader's one lookup per spell per
-  session lives in EquipGate.cpp, outside every APMF lock). (5) Torch's literal differs from the
+  load lives in EquipGate.cpp, outside every APMF lock). (5) Torch's literal differs from the
   base; a new build needs both columns. (6) The script / console / player-menu exemptions stay above
   the sink step (a quest script or the player can still arm a held hand). (7) `SpellLike` is the ONE
   definition of "spell-like" for the spells-only floor at both halves; a staff MUST stay spell-like
