@@ -864,7 +864,7 @@ namespace {
             a_why, Hex(a_id), tgt != 0 ? fmt::format("0x{}", Hex(tgt)) : std::string{ "a point" }, r, d, applied, outside,
             winner ? h : 0u);
         // Principle 7: an engine-side failure is a warning; an ordinary end is info.
-        if (a_state == APMF_API::kApproachState_EngineDropped) spdlog::warn("{}", line);
+        if (a_state == APMF_API::kApproachState_EngineDropped || a_state == APMF_API::kApproachState_Unreachable) spdlog::warn("{}", line);
         else spdlog::info("{}", line);
         if (winner && h != APMF_API::kInvalidHandle) apmf::ControlMap::Get().EnqueueRelease(h);
     }
@@ -1378,6 +1378,12 @@ namespace apmf::combatapproach {
                                                "seat):";
                         endState = APMF_API::kApproachState_EngineDropped;
                     }
+                    // ABI v48 (H-M1 P-B): the order's combat thread found the point unreachable (three counted blocks).
+                    if (!endWhy && movePhase == APMF_API::kMovePhase_Unreachable) {
+                        endWhy   = "the strict order's point is UNREACHABLE (three counted blocks of its path inside 10 s, no "
+                                   "progress; the [move] BLOCKED lines say why):";
+                        endState = APMF_API::kApproachState_Unreachable;
+                    }
                 }
                 gaitLine = GaitSample(e, id, actor, live && applied != 0 && inCombat, inside, dist, now);
                 if (!endWhy) {
@@ -1406,6 +1412,7 @@ namespace apmf::combatapproach {
                         End(id, APMF_API::kApproachState_Refused, "64 strict movement orders are live (no slot):");
                         continue;
                     }
+                    apmf::moveorder::NoteAnimDriven(id, animDriven);
                     apmf::moveorder::PollLines(id, wnow);
                 } else {
                     apmf::moveorder::Clear(id, inCombat ? "the claim is leashed" : "not in combat", wnow);
@@ -1599,6 +1606,21 @@ namespace apmf::combatapproach {
                                        At<float>(cur, kAreaPeriod)))
             return false;
         At<float>(cur, kAreaPeriod) = kBoundPeriod;
+        return true;
+    }
+
+    int ActiveByte(const void* a_area) {
+        if (!a_area || *static_cast<const std::uintptr_t*>(a_area) != g_vtStd) return -1;
+        return At<std::uint8_t>(const_cast<void*>(a_area), kAreaActive);
+    }
+
+    bool RepairActive(void* a_area, RE::FormID a_fid) {
+        if (!a_area || *static_cast<const std::uintptr_t*>(a_area) != g_vtStd || a_fid == 0) return false;
+        std::shared_lock lk(g_areaMx);
+        const auto it = g_touched.find(a_area);
+        if (it == g_touched.end() || it->second.actor != a_fid || it->second.reactivate || !SameGeo(ReadGeo(a_area), it->second.ours))
+            return false;
+        At<std::uint8_t>(a_area, kAreaActive) = 1;
         return true;
     }
 

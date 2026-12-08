@@ -16,7 +16,7 @@ Offline result of this generation: 1.6.1170.0 322/322 verified, 0 refused, 1.5.9
 (`data/mit-idtable-v1-1-7-104-0.bin`, revision 5, 17792 records, SkyrimSE.exe TimeDateStamp 0x6A8C7046; built into every plugin, it is
 what SelfCheck queries at runtime; authoritative) with the evidence CSVs beside it, keyed by
 the 1.6.1170 id, re-verified against the plaintext 1.7.104 executable by the same row-kind checks (see the script
-docstring). Offline result: 1.7.104.0 319/404 verified, 85 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
+docstring). Offline result: 1.7.104.0 322/407 verified, 85 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
 so `IsVerifiedAddress` is false and the seat is refused by name. The table of `Not verified on 1.7.104` is below.
 
 These rows prove the ADDRESSES. That each hooked slot holds the same function body on 1.7.104, and that every
@@ -410,6 +410,9 @@ CommonLib layout APMF reads is the same there, is proven separately in the "1.7.
 | Substrate.PackageSelector.1_7_104 | raw rva | - | - | - | - | - | 0x670880 | raw RVA: 1.6.1170 0x65DE90 signature (25 bytes) unique at the idmap RVA |  | channels/SubstratePackage.cpp kSelector17 (1.7.104 only: AE id 37172 has no MIT-table row); the code byte-checks +0xF3 = E8 -> kOverride17 |  |
 | Substrate.Npc.GetEnterCombatOverridePackage.1_7_104 | raw rva | - | - | - | - | - | 0x3BEA80 | raw RVA: 1.6.1170 0x3B79C0 signature (53 bytes) unique at the idmap RVA |  | channels/SubstratePackage.cpp kOverride17 (1.7.104 only: AE id 24673 has no MIT-table row) |  |
 | ActionGate.Hold.ParallelDataPush.1_7_104 | raw rva | - | - | - | - | - | 0x874BC0 | raw RVA: 1.6.1170 0x85F990 signature (37 bytes) unique at the idmap RVA |  | native/core/ActionGate.cpp (Install, 1.7.104 only: AE id 47532 has no MIT-table row); the code re-reads the Parallel act's E8 at +0x11 -> this address |  |
+| ProjectileAim.WeaponFire.1_7_104 | raw rva | - | - | - | - | - | 0x28C450 | raw RVA: 1.6.1170 0x286C90 signature (28 bytes) unique at the idmap RVA |  | core/ProjectileAim.cpp k17 fireRva (1.7.104 raw 0x28C450; AE id 18102 has no MIT-table row) |  |
+| ProjectileAim.Site.Launch.1_7_104 | raw rva | - | - | - | - | - | 0x28D2C0 | raw RVA: 1.6.1170 0x287AF0 signature (16 bytes) unique at the idmap RVA |  | core/ProjectileAim.cpp k17 fireRva + siteOff (1.7.104 raw 0x28D2C0 = 0x28C450+0xE70; AE id 18102 has no MIT-table row) |  |
+| ProjectileAim.AimSolve.1_7_104 | raw rva | - | - | - | - | - | 0x80CC26 | raw RVA: 1.6.1170 0x7F7EE6 signature (19 bytes) unique at the idmap RVA |  | core/ProjectileAim.cpp k17 solveRva + gravityOff: the gravity-scale reader; the code decodes its displacement (1.7.104 raw 0x80CC26 = 0x80C980+0x2A6; AE id 44396 / global 405286 have no MIT-table row) |  |
 
 ## Not verified on 1.7.104
 
@@ -773,6 +776,31 @@ at 0x77EF60, claimed 1.7.104 0x82E1E0). The generator proves each claim itself: 
 AE RVA (33 bytes for Torch) matches the claimed 1.7.104 RVA and nowhere else. Without the file those two raw rows
 drop from the 1.7.104 table and `core/HandBlock.cpp` refuses Torch and OneHandedBlock on 1.7.104 (by name).
 Moving those ids into the fork's 1.7.104 table is backlog APMF-B63.
+
+### ch.29 projectile aim (2026-12-07, `fix/aimsolve-seat`)
+
+`ProjectileAim.AimSolve` is a ripref row: like every row with a byte offset it verifies `base + rva + bytesOffset`, the
+gravity `mulss xmm10,[rip+d]; jmp +4` at the solve +0x2A6 (1.6.1170 0x7F7EE6) / +0x2E5 (1.5.97 0x75DA95), not the solve's
+start. `core/ProjectileAim.cpp` Install asks `SeatVerified` about that site (it asked the start until this fix, so the
+seat refused on every runtime). 1.6.1170 and 1.7.104 hold a second identical `mulss` 0x14 earlier (+0x292); the rows
+and the code use the one followed by `EB 04`.
+
+1.7.104 has no MIT-table row for Fire (AE id 18102), the solve (44396) or the gravity scale (405286), so ch.29 rests
+there on three raw rows (`raw_rvas`, claimed in `idmap-1.7.104-apmf.csv`, re-proved by the generator: the 1.6.1170
+signature cut at the raw RVA hits the claimed RVA alone) plus the id rows `ProjectileAim.ProjectileLaunch` (0x7F9300)
+and the aim controller vtable (0x1943F48):
+
+| raw row (`....1_7_104`) | 1.6.1170 | 1.7.104 | signature |
+|---|---|---|---|
+| ProjectileAim.WeaponFire | 0x286C90 (18102) | 0x28C450 | 28 B unique |
+| ProjectileAim.Site.Launch | 0x287AF0 = 18102+0xE60 | 0x28D2C0 = 0x28C450+0xE70 | 16 B unique; the code re-checks E8 -> 0x7F9300 and the 8 lead bytes |
+| ProjectileAim.AimSolve | 0x7F7EE6 = 44396+0x2A6 | 0x80CC26 = 0x80C980+0x2A6 | 19 B unique; the code re-checks opcode, tail and the displacement |
+
+The gravity global (1.7.104 0x3254BC0) is data with no id, so no row can name it (the raw road proves code only).
+On 1.7.104 only, Install skips the `ProjectileAim.GravityScale` row and proves the global at run time as
+`channels/SubstrateBark.cpp` proves the 1.7.104 AI clock: the verified reader row, then the opcode, the tail and the
+decoded displacement, which must land on 0x3254BC0. The AE-keyed `ProjectileAim.*` rows stay in "Not verified on
+1.7.104" above (their ids are not in the idmap); the code never asks about them there.
 
 ### Combat substrate on 1.7.104 (2026-10-20, `feat/apmf-substrate-1-7-104`)
 
