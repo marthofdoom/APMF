@@ -13,6 +13,7 @@
 #include <cstring>
 #include <set>
 #include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 
 // Win32 INI read for the one kill-switch below. Declared by hand, exactly like
@@ -1032,6 +1033,55 @@ namespace apmf::castclassify {
         std::set<std::pair<RE::FormID, RE::FormID>> g_skillAdmitted;   // guarded by g_skillMx
         std::atomic<bool>                           g_skillFullLogged{ false };
 
+        // card 1dfcuabcr7c (H1): the seat's silent refusals, said for a CLAIM'S OWN form only. When the engine refused a
+        // spell and this seat kept the refusal, and that spell IS the driven form (proxy, else spell) of a live cast
+        // claim on one of the actor's hands, one line names why: no live claim drives this form by the seat's own
+        // read (a claim that lapsed between the two reads), outranked by a source inside the seat, or the
+        // admitted-pair record is full. A caster's many other refused spells (and a flip proxy's original) add nothing. Rate limited per (actor, spell, reason), 10 s. Combat thread:
+        // two RCU reads and a leaf lock (no engine call, no log under it).
+        enum class SkillKept : std::uint8_t { kNoClaimForForm = 1, kOutranked = 2, kRecordFull = 3 };
+        std::mutex                                     g_skillKeptMx;   // LEAF lock
+        std::unordered_map<std::uint64_t, std::uint64_t> g_skillKeptMs;  // (actor << 32 | spell) ^ reason -> last line
+        constexpr std::uint64_t                        kSkillKeptLineMs = 10000;
+
+        void NoteSkillRefusalKept(RE::Actor* a_actor, RE::MagicItem* a_spell, SkillKept a_why) {
+            try {
+                const RE::FormID fid       = a_actor->GetFormID();
+                const RE::FormID spellForm = a_spell->GetFormID();
+                auto&            cm        = apmf::ControlMap::Get();
+                RE::FormID       cSpell = 0, cProxy = 0;
+                bool             named  = false;
+                for (const auto hand : { apmf::CastHand::kRight, apmf::CastHand::kLeft }) {
+                    RE::FormID sp = 0, px = 0;
+                    if (!cm.TryGetCastClaimForHand(fid, hand, sp, px)) continue;
+                    if ((px ? px : sp) == spellForm) { named = true; cSpell = sp; cProxy = px; break; }
+                }
+                if (!named) return;
+                const auto now = apmf::clock::MonotonicMs();
+                {
+                    std::scoped_lock lk(g_skillKeptMx);
+                    if (g_skillKeptMs.size() > 1024) g_skillKeptMs.clear();   // bounded; a re-log beats growth
+                    auto& last = g_skillKeptMs[((static_cast<std::uint64_t>(fid) << 32) | spellForm) ^
+                                               (static_cast<std::uint64_t>(a_why) << 62)];
+                    if (last != 0 && now - last < kSkillKeptLineMs) return;
+                    last = now;
+                }
+                const RE::FormID driven = cProxy ? cProxy : cSpell;
+                spdlog::info("[ch.8b skill gate] 0x{} '{}' spell 0x{} '{}': the engine REFUSED it a combat item and the "
+                             "seat KEEPS that refusal -- {}. (claim spell 0x{}, driven 0x{}; at most every {} s per "
+                             "actor, spell and reason.)",
+                             apmf::log::Hex(fid), a_actor->GetName() ? a_actor->GetName() : "?",
+                             apmf::log::Hex(spellForm), a_spell->GetName() ? a_spell->GetName() : "?",
+                             a_why == SkillKept::kOutranked
+                                 ? "the claim does not outrank the source answering inside the seat (Harbinger 1b)"
+                             : a_why == SkillKept::kRecordFull
+                                 ? "the admitted-pair record is full (see the error line)"
+                                 : "the seat's own read found no live claim driving this form (it lapsed between the reads)",
+                             apmf::log::Hex(cSpell), apmf::log::Hex(driven), kSkillKeptLineMs / 1000);
+            } catch (...) {
+            }
+        }
+
         std::uint32_t SkillVisitThunk(void* a_this, void* a_effect) {
             const auto origAddr = g_skillOrig.load(std::memory_order_acquire);
             const auto orig     = reinterpret_cast<SkillVisit_t>(origAddr);
@@ -1046,8 +1096,14 @@ namespace apmf::castclassify {
             const RE::FormID fid       = actor->GetFormID();
             const RE::FormID spellForm = spell->GetFormID();
             apmf::CastSeatClaim seat{};
-            if (!apmf::ControlMap::Get().TryGetCastSeatClaimForForm(fid, spellForm, seat)) return r;
-            if (!ClaimOutranksClassify(fid, spellForm, origAddr, false)) return r;
+            if (!apmf::ControlMap::Get().TryGetCastSeatClaimForForm(fid, spellForm, seat)) {
+                NoteSkillRefusalKept(actor, spell, SkillKept::kNoClaimForForm);
+                return r;
+            }
+            if (!ClaimOutranksClassify(fid, spellForm, origAddr, false)) {
+                NoteSkillRefusalKept(actor, spell, SkillKept::kOutranked);
+                return r;
+            }
             bool first = false, room = true;
             {
                 std::scoped_lock lk(g_skillMx);
@@ -1062,6 +1118,7 @@ namespace apmf::castclassify {
                                   "every later new pair is NOT admitted this session (the engine's refusal stands), so "
                                   "the 0x0F deny for unclaimed admitted items stays complete.",
                                   kSkillAdmittedMax, apmf::log::Hex(fid), apmf::log::Hex(spellForm));
+                NoteSkillRefusalKept(actor, spell, SkillKept::kRecordFull);
                 return r;
             }
             *ok = 1;

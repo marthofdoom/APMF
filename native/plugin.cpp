@@ -145,6 +145,7 @@ namespace {
         apmf::awareness::ResetAll("revert/new game");
         apmf::castguard::ResetAll("revert/new game");   // ch.25: the line-of-fire measurements of the outgoing world
         apmf::equippref::ResetAll("revert/new game");   // ch.26: the outgoing world's declarations and per-actor state
+        apmf::equipgate::ResetProducts("revert/new game");   // ch.8b H2: no spell -> product answer crosses the swap (FF ids)
         apmf::attackselect::ResetAll("revert/new game");   // ch.18: attack mixes, windows and counters (claims drop too)
         apmf::projectileaim::ResetAll("revert/new game");  // ch.29: shot windows, pending shots and counters
         apmf::potionallowance::ResetAll("revert/new game");   // ch.30: declarations and counters (claims drop too)
@@ -480,6 +481,7 @@ namespace {
             apmf::sightline::ResetAll("kPreLoadGame");
             apmf::awareness::ResetAll("kPreLoadGame");
             apmf::castguard::ResetAll("kPreLoadGame");   // ch.25: no line-of-fire measurement crosses the load
+            apmf::equipgate::ResetProducts("kPreLoadGame");   // ch.8b H2: no spell -> product answer crosses the load (FF ids)
             apmf::packagesources::ResetAll();
             apmf::spectatorgate::ResetAll();
             // Flush the confirmed-main task queue. NOTHING Pump()s between here and

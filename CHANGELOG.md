@@ -1,3 +1,10 @@
+## Unreleased -- A claimed spell works for a follower with no other spell
+
+- **A melee follower can now cast the one spell he was given.** The game gives a follower a combat item for a spell only when it rebuilds his combat inventory, and Harbinger asked for that rebuild only from a spell or staff he already had. A follower whose only spell was the claimed one (field 12-07: a Bound Bow lent to a melee follower) never got the item, so the claim never cast. Now his weapon equip check asks the game for that rebuild while the claimed spell has no item, at most every 2 seconds. Switch `[CastSeats] EnableItemlessRebuild` (default on).
+- **The bound weapon a claimed spell conjures is let into the claimed hand.** The claim's hold on the hand used to refuse the very bow its own Bound Bow cast. Only that exact weapon passes. Any other weapon still waits for the claim to end.
+- **Clearer lines when a claimed spell gets no item.** `[ch.8b rebuild]` says when Harbinger asked, when the item appeared and, if it never does, what is left (spell type, equip slot, minimum skill, the spell list). The skill test says why it kept a refusal for a claim's own spell, and the census close line adds the item and the asks.
+- **Not field run yet.** No ABI change.
+
 ## Unreleased -- The combat substrate anchor can no longer be selected
 - **The anchor has no name.** The invisible actor the combat substrate fights was named "Harbinger Anchor", so third person selection mods (Better Third Person Selection and the info mods that follow the crosshair) could show it and offer to talk to it. `APMF.esl` no longer gives it a name, and the engine's own crosshair pick refuses a target with an empty name. Deploy the new `APMF.esl` with the DLL. The DLL checks at start and logs a warning when it finds a name from an old plugin, then clears it for that session. The INSTALLED line now reports the name state.
 
