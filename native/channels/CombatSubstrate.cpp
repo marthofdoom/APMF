@@ -50,8 +50,9 @@
 // THE ANCHOR (design 3.3; marth: "If it can't be the player, 1 is fine. Use a clone of nazeem.")
 //   ONE persistent actor in APMF.esl: NPC_ 0x808 (Nazeem 00013BBF authored field by field: no
 //   factions, packages, outfit, inventory or script; not Unique; essential + ghost on the base;
-//   aggression 0, assistance 0), ACHR 0x80A in the interior holding cell 0x809, home XMarker
-//   REFR 0x80B (APMF_GenerateESL.py). It must be an ACTOR: StartCombat reads target+0x204 (AE)
+//   aggression 0, assistance 0; NO NAME: the engine's crosshair pick refuses an empty display
+//   name, AE id 26130 / SE id 25593, so the anchor cannot be selected or prompted), ACHR 0x80A in the interior holding
+//   cell 0x809, home XMarker REFR 0x80B (APMF_GenerateESL.py). It must be an ACTOR: StartCombat reads target+0x204 (AE)
 //   and target+0xF8 before it builds anything (PROVEN, AE 0x6B6AED / 0x6B6B4F), past the end of
 //   a 0x98-byte TESObjectREFR. The follower itself is refused at AE 0x6B69B3 / SE 0x625231; no
 //   target builds no controller (AE 0x6B6CBE). At runtime Harbinger turns its AI off
@@ -3118,6 +3119,17 @@ namespace apmf::combatsubstrate {
                          why);
             return;
         }
+        // The anchor is NAMELESS (APMF_GenerateESL.py authors no FULL on 0x808): the engine's crosshair pick refuses a
+        // reference with an empty display name. A stale APMF.esl or a renaming plugin is enforced here, loudly.
+        std::string nameAtLoad = "empty";
+        if (!npc->fullName.empty()) {
+            nameAtLoad = fmt::format("'{}' CLEARED", npc->fullName.c_str());
+            spdlog::warn("[substrate] the anchor's base form has a name ('{}'): APMF.esl is stale or another plugin "
+                         "renamed 0x808. A named anchor can be picked by the crosshair. Name cleared for this session; "
+                         "update APMF.esl.",
+                         npc->fullName.c_str());
+            npc->fullName = RE::BSFixedString{};
+        }
         g_anchorId.store(ref->GetFormID(), std::memory_order_release);
         g_removeTarget    = on17 ? REL::Relocation<RemoveTarget_t>{ REL::Offset(k17RemoveTarget) }
                                  : REL::Relocation<RemoveTarget_t>{ RELOCATION_ID(43483, 44705) };
@@ -3199,13 +3211,13 @@ namespace apmf::combatsubstrate {
         }
         g_notInstalledReason.store("", std::memory_order_release);
         g_installed.store(true, std::memory_order_release);
-        spdlog::info("[substrate] combat substrate INSTALLED: anchor 0x{} (APMF.esl 0x80A, a {} clone), home 0x{}; dry run {} "
+        spdlog::info("[substrate] combat substrate INSTALLED: anchor 0x{} (APMF.esl 0x80A, the nameless Nazeem clone; name at load: {}), home 0x{}; dry run {} "
                      "(period {:.0f} s), TTL {:.1f} s, P6 move trace {}, fire signal {}, music {}, music deny {}, bark deny {}, "
                      "aggressor clear {}, movement hold {}, tree-start floor {} ms (the TTL runs from the tree's start). "
                      "Allow-list: "
                      "3 cast leaves, the spell-equip path {} (EquipSpell + AcquireResource<2> \"Action\", while a "
                      "driving cast claim stands), {} structural nodes pass, the rest denied.",
-                     Hex(ref->GetFormID()), npc->GetName(), Hex(g_homeId), g_dryRun ? "ON" : "off",
+                     Hex(ref->GetFormID()), nameAtLoad, Hex(g_homeId), g_dryRun ? "ON" : "off",
                      static_cast<double>(g_dryPeriodSec), static_cast<double>(g_ttlSec), g_moveTrace ? "ON" : "off",
                      g_fireSignal ? "census 0x0B" : "NONE", g_musicOk ? "verified" : "n/a",
                      g_musicDeny ? std::string("ON") : fmt::format("OFF ({})", g_musicDenyOff),
