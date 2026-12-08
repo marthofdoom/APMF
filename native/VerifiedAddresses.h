@@ -670,7 +670,7 @@ namespace apmf::VerifiedAddresses
 		{ 265758, 0x1692240, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
 	};
 
-	// 1.7.104.0: 319 rows
+	// 1.7.104.0: 322 rows
 	// 85 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
 	//   Character.ActorValueOwner.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
 	//   ActionGate.Hold.ParallelDataPush (1.6.1170 id 47532): id 47532 is not in the idmap
@@ -1077,6 +1077,9 @@ namespace apmf::VerifiedAddresses
 		{ 0, 0x171550, 0x0, 0, {  }, "CombatStyle.ExtraDataList.GetCombatStyle" },
 		{ 0, 0x561A40, 0x0, 0, {  }, "CombatStyle.CombatController.UpdateCombatStyle" },
 		{ 0, 0x668F20, 0x0, 0, {  }, "CombatOps.TaskQueue.QueueStopCombat" },
+		{ 0, 0x28C450, 0x0, 0, {  }, "ProjectileAim.WeaponFire.1_7_104" },
+		{ 0, 0x28D2C0, 0x0, 0, {  }, "ProjectileAim.Site.Launch.1_7_104" },
+		{ 0, 0x80CC26, 0x0, 0, {  }, "ProjectileAim.AimSolve.1_7_104" },
 	};
 
 	inline constexpr REL::SelfCheck::Table kTables[] = {

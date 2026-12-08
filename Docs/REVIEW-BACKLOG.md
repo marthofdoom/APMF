@@ -1550,3 +1550,8 @@ Review log: `_agentlogs/harbinger/hc1-review.md`. Findings text verbatim.
 
 - **D1, SEV-5 (verbatim):** the INVARIANTS #19 carrier note says "a longer or equal set gets its own size". That is wrong when the current capacity is above the new count: an array of capacity 6 holding 2, re-pointed to a source of 4, stays at capacity 6. The CarrierLogic.h comment states it correctly. Reasoning: wording only.
 - **T1, SEV-5 (verbatim):** the host test checks single plans only. Nothing asserts that capacity never shrinks across a sequence of re-points, which is the property the fix rests on. Reasoning: correct by inspection; optional test. Full log: _agentlogs/harbinger/hc1-r1-review.md.
+
+Note 2026-12-08: APMF-B271 is RESOLVED by fix/aimsolve-seat ceb04bb (S2 adds the 1.7.104 raw rows; Opus review F2).
+
+### APMF-B310 (SEV-5) -- ProjectileAim.cpp:43-44 comment says the vtable slot-2 thunk leads to the solve
+Raised against ceb04bb (Opus review 2026-12-08, verbatim): "predates this branch and says the vtable slot-2 thunk leads to the solve. That is false: slot 2 jumps to 0x7F8E30 (1.6.1170), 0x75F870 (1.5.97) and 0x80DB80 (1.7.104). ... No behaviour depends on it."

@@ -58,7 +58,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // THE SEAT. One write_call<5> at Fire's Launch call. Before writing, Install re-reads, per runtime: the eight
 // bytes of argument setup ending at the E8 (`lea rdx,[rbp+X]; lea rcx,[rbp+Y]`), the E8 and its target
 // (Launch), and the solve's RIP-relative read of the gravity scale (the global the correction uses). Any
-// difference REFUSES the seat.
+// difference REFUSES the seat. The AimSolve row is a ripref row: it verifies the USE SITE, the gravity read at
+// solve + gravityOff (AE / 1.7.104 +0x2A6, SE +0x2E5), not the solve's start, so the address self-check is asked
+// about that site (the function start is in no row).
 //
 // THE CORRECTION (Thunk, before Launch). For a non-player shooter whose WINNING kIntent_ProjectileAim claim's
 // budget says this shot must land (misses + shots still in flight among the last 10 >= budget; budget 0 =
@@ -87,6 +89,12 @@ namespace apmf::projectileaim {
         constexpr const char* kRowSolve   = "ProjectileAim.AimSolve";
         constexpr const char* kRowGravity = "ProjectileAim.GravityScale";
         constexpr const char* kRowVtable  = "ProjectileAim.CombatProjectileAimController";
+        // 1.7.104: Fire (AE id 18102), the solve (44396) and the gravity scale (405286) are not in the fork's MIT
+        // table, so these three are raw-RVA rows (spec.json raw_rvas, idmap-1.7.104-apmf.csv). Launch and the
+        // vtable keep their id rows. The gravity global has no 1.7.104 row (data, no id): see Install.
+        constexpr const char* kRowFire17  = "ProjectileAim.WeaponFire.1_7_104";
+        constexpr const char* kRowSite17  = "ProjectileAim.Site.Launch.1_7_104";
+        constexpr const char* kRowSolve17 = "ProjectileAim.AimSolve.1_7_104";
 
         // ---- verified offsets (every one read off all three executables; see the header) ----------
         constexpr std::uintptr_t kLdOrigin        = 0x08;   // Projectile::LaunchData (no runtime data: one layout)
@@ -619,11 +627,20 @@ namespace apmf::projectileaim {
             grav   = rt->gravityId ? REL::ID(rt->gravityId).address() : base + rt->gravityRva;
             vt     = rt->vtableId ? REL::ID(rt->vtableId).address() : base + rt->vtableRva;
             site   = fire + rt->siteOff;
-            bool ok = apmf::allowance::SeatVerified(fire, kRowFire);
+            const bool on17 = rt == &k17;
+            bool ok = apmf::allowance::SeatVerified(fire, on17 ? kRowFire17 : kRowFire);
             ok      = apmf::allowance::SeatVerified(launch, kRowLaunch) && ok;
-            ok      = apmf::allowance::SeatVerified(site, kRowSite) && ok;
-            ok      = apmf::allowance::SeatVerified(solve, kRowSolve) && ok;
-            ok      = apmf::allowance::SeatVerified(grav, kRowGravity) && ok;
+            ok      = apmf::allowance::SeatVerified(site, on17 ? kRowSite17 : kRowSite) && ok;
+            // The AimSolve row verifies base + rva + bytesOffset, i.e. the gravity `mulss` at solve + gravityOff
+            // (the address the byte re-check below reads), never the solve's start: ask about that address.
+            // (1.7.104: the raw row's RVA IS that site, 0x80C980 + 0x2A6 = 0x80CC26; the solve start has no row.)
+            ok      = apmf::allowance::SeatVerified(solve + rt->gravityOff, on17 ? kRowSolve17 : kRowSolve) && ok;
+            // The gravity global: on 1.6.1170 / 1.5.97 its own id row (the generator proved the reader's
+            // displacement lands on it). On 1.7.104 it has no id, so no row is possible (the raw road proves code
+            // only): it is proven at run time the way channels/SubstrateBark.cpp proves the 1.7.104 AI clock, by
+            // the verified reader row above plus the opcode, tail and decoded displacement == grav check below.
+            // That check runs on every runtime; only this row is skipped, and only on 1.7.104.
+            if (!on17) ok = apmf::allowance::SeatVerified(grav, kRowGravity) && ok;
             ok      = apmf::allowance::SeatVerified(vt, kRowVtable) && ok;
             if (!ok) why = "the address self-check refused a row (listed above)";
         }
