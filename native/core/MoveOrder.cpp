@@ -54,7 +54,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // short stop outside the leash is a ShortPath block (Step).
 //
 // P-C, ORDERS CHANGED IN PLACE (SetMoveOrder: Stand, GoTo, Kite). The order is stored on the ch.24 entry (game thread,
-// combatapproach::StoreOrder) under a new order sequence; Poll publishes it (Publish: prevSerial = the order it replaces);
+// combatapproach::StoreOrder) under a new order sequence; Poll publishes it (Publish: the slot's chain is kept);
 // the actor's combat thread starts it at its next pick (Begin + movelogic::Renew): only radii / flags / mode changed and he
 // stood -> he keeps standing inside the new leash; the point moved while our Travel ran -> ONE Stand pick interrupts the path
 // to the old centre (the return leaf reads its goal at enter), then travel. A pick whose standard area is current, active
@@ -65,7 +65,8 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // THREADING. The seats run on the actor's own combat thread. They read the slot table (seqlock, game-thread writer) and
 // write the slot's runtime block (atomics; one actor, one job). No lock, no allocation, no form lookup; the engine
 // calls are the attacker handle lookup and the two value questions put to Flight and Exit Water (the engine's own next
-// calls). No log except one-time lines. The one lock: CarryNow's (P-C, only while the area does not carry the target).
+// calls). No log except one-time lines. Locks: none in the pick except CarryNow's (P-C: shared g_entryMx then unique
+// g_areaMx, only while the area does not carry the target) and, in M3, RepairActive's shared g_areaMx (P-B, status 5 only).
 // Everything else is game thread.
 // ============================================================================
 
@@ -170,6 +171,7 @@ namespace apmf::moveorder {
             // H-M1 P-C: the order this runtime runs replaced its predecessor in place (movelogic::Renew, set by Begin), the
             // one-pick interrupts, and the target the last pick decided against (Begin compares the next order's with it).
             std::atomic<std::uint32_t> renew{ 0 }, renewKind{ 0 }, interrupts{ 0 };
+            std::atomic<std::uint32_t> seenChain{ 0 };   // the chain (Snapshot::chain) of the order this block runs
             std::array<std::atomic<float>, 3> tgt{};
         };
         struct Book {   // GAME THREAD only
@@ -324,7 +326,7 @@ namespace apmf::moveorder {
             for (auto* c : { &a_r.passed, &a_r.arrived, &a_r.displaced, &a_r.stand, &a_r.travel, &a_r.orig, &a_r.flee, &a_r.hide,
                              &a_r.down, &a_r.walkBacks, &a_r.lastPick, &a_r.denyOnly, &a_r.shortEnds, &a_r.shortStops, &a_r.shortHolds,
                              &a_r.blocked, &a_r.excused, &a_r.lastWhy, &a_r.blockN, &a_r.returnDone, &a_r.returnSeen, &a_r.lastBody,
-                             &a_r.renew, &a_r.renewKind, &a_r.interrupts })
+                             &a_r.renew, &a_r.renewKind, &a_r.interrupts, &a_r.seenChain })
                 c->store(0, std::memory_order_relaxed);
             for (auto& m : a_r.blockMs) m.store(0, std::memory_order_relaxed);
             for (auto& d : a_r.blockDist) d.store(0.0f, std::memory_order_relaxed);
@@ -344,14 +346,15 @@ namespace apmf::moveorder {
         }
 
         // The actor's own combat thread (the pick, M3, the Essential Down seat): the runtime block belongs to `a_s`'s order from
-        // here on. A new serial starts it over (Reset). H-M1 P-C: when `a_s` replaced, in place, exactly the order this block
-        // ran (SetMoveOrder: same slot, same actor, prevSerial = the serial it ran), movelogic::Renew decides from the old
-        // phase, the old last pick and whether the point moved how the new one starts (kept Standing, or ONE Stand pick that
-        // interrupts a path to the old point). The decision is read before Reset clears it.
+        // here on. A new serial starts it over (Reset). H-M1 P-C: when `a_s` replaced in place an order of the same chain as
+        // the one this block ran (SetMoveOrder, one or more times since this thread last looked: same slot, same actor, the
+        // slot never cleared in between), movelogic::Renew decides from the old phase, the old last pick and whether the point
+        // moved how the new one starts (kept Standing, or ONE Stand pick that interrupts a path to the old point). The decision
+        // is read before Reset clears it.
         void Begin(Run& a_r, const Snapshot& a_s, std::uint64_t a_now) {
             const std::uint32_t seen = a_r.seenSerial.load(std::memory_order_relaxed);
             if (seen == a_s.serial) return;
-            const bool          inPlace  = a_s.prevSerial != 0 && seen == a_s.prevSerial;
+            const bool          inPlace  = a_s.chain != 0 && a_r.seenChain.load(std::memory_order_relaxed) == a_s.chain;
             const std::uint32_t prevPhase = a_r.phase.load(std::memory_order_relaxed);
             const std::uint32_t prevPick  = a_r.lastPick.load(std::memory_order_relaxed);
             const float         old[3]    = { a_r.tgt[0].load(std::memory_order_relaxed), a_r.tgt[1].load(std::memory_order_relaxed),
@@ -359,6 +362,7 @@ namespace apmf::moveorder {
             const bool          samePoint = std::memcmp(old, a_s.points[0].data(), sizeof(old)) == 0;
             const std::uint32_t rn        = Renew(inPlace, prevPhase, prevPick, samePoint);
             Reset(a_r, a_s.serial, a_now);
+            a_r.seenChain.store(a_s.chain, std::memory_order_relaxed);
             for (std::size_t k = 0; k < 3; ++k) a_r.tgt[k].store(a_s.points[0][k], std::memory_order_relaxed);
             a_r.renew.store(rn, std::memory_order_relaxed);
             a_r.renewKind.store(inPlace ? rn + 1 : 0, std::memory_order_relaxed);   // 0 = not in place; else Renewal + 1 (the line)
@@ -947,9 +951,10 @@ namespace apmf::moveorder {
             Book&      b         = g_book[static_cast<std::size_t>(i)];
             const bool sameOrder = b.snap.gen == a_s.gen;
             // H-M1 P-C: a new gen on a live slot is SetMoveOrder's in-place replacement (ch.24 Apply clears the slot before a
-            // re-filed declaration publishes): prevSerial tells the combat thread exactly which runtime it replaces.
-            a_s.prevSerial = sameOrder ? b.snap.prevSerial : b.snap.serial;
-            a_s.serial     = sameOrder ? b.snap.serial : g_serial + 1;
+            // re-filed declaration publishes): it keeps the chain, so the combat thread knows its runtime block ran the
+            // predecessor (however many replacements it missed between two picks).
+            a_s.chain  = b.snap.chain;
+            a_s.serial = sameOrder ? b.snap.serial : g_serial + 1;
             if (a_s == b.snap) return true;
             if (sameOrder) {   // the carried point moved (a ch.23 leash clamp): the same order
                 b.snap = a_s;
@@ -970,6 +975,7 @@ namespace apmf::moveorder {
                 if (g_book[k].snap.fid == 0) i = static_cast<int>(k);
             if (i < 0) return false;
             a_s.serial = ++g_serial;
+            a_s.chain  = a_s.serial;   // a fresh publication starts a chain: nothing before it is renewed
             g_book[static_cast<std::size_t>(i)]      = Book{};
             g_book[static_cast<std::size_t>(i)].snap = a_s;
             g_anim[static_cast<std::size_t>(i)].store(false, std::memory_order_relaxed);

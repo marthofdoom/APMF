@@ -2282,10 +2282,29 @@ moved; counting a failed path as an ended one (a false short stop) or an excused
 kTravel` guard (an engine-picked return path that ended or failed during an uncarried stretch then short-stops or blocks the order); a lock other than the shared
 `g_areaMx` in M3, or taking it on any status but 5. Open review findings (P-B, Docs/REVIEW-BACKLOG.md): APMF-B311 (block window vs
 the unread path timeout), B312 (spec.json traceability), B313 (shared t_foreign), B314 (CombatApproach.cpp size), B315 (strict.blocked roads).
-- **To add:** a mode = `Strict` / `Counts` in `MoveOrderLogic.h`. A child that passes = `kAskChildren`. A denied child = one `ValueThunk`
+`feat/hm1-pc` (H-M1 P-C, 2026-12-08): **`SetMoveOrder` serves Stand, GoTo, Kite** (`SetOrder`; Free, Disengage, Path answer
+`ModeNotServed`; every refusal is a `[move] SetMoveOrder REFUSED` warn, one per result per 2 s). Game thread: `Validate` -> `combatapproach::StoreOrder`
+(the order on the ch.24 `Entry`: `orderSet` / `orderMode` / `orderFlags` / `orderLeashR` / `orderArriveR` / `orderPoint`, a new `moveGen`; `Apply`
+clears it = the implicit Stand again) -> Poll publishes it (goal = the order's point through the ch.23 clamp, `want.radius` = leashR, R stays the
+ch.23 test's radius). `Publish` keeps the slot's `Snapshot::chain` across in-place replacements (a fresh publication starts one) and logs the
+replaced order's SUMMARY ("replaced by SetMoveOrder", gated like a re-point). Combat thread: `Begin` (every reader that used to `Reset`) runs
+`movelogic::Renew` before the reset: same chain + same point + was Standing -> `kRenewKeepStanding` (first carried pick stands inside the new
+leash, the wait leaf is never interrupted; GoTo / Kite count the arrival); same chain + point moved + our Travel ran -> `kRenewInterrupt` (ONE
+Stand pick interrupts the return leaf, which read the OLD centre at enter, then Travel; `Runtime::interrupts`). `DecideNow` step 4: `CarryOf`
+kNot -> `combatapproach::CarryNow` (S1's steps without the engine update: live strict entry under shared `g_entryMx`, S1's last 1b verdict
+`kSeatRanked` then a fresh `facetattr::Decide`, `CarryLocked` under unique `g_areaMx`, an existing record's vanilla kept) -> `CarryOf` again.
+`CarryLocked` is S1's write block, factored (S1 calls it). `IsCarriedArea` of the brief = P-B's `RepairActive` test (no second reader). Kite is
+GoTo with the engine's own aim kept (nothing extra; MoveSuppress refuses only MELEE entries, a bow shoots). Lines: `PUBLISHED ... replacing order
+#N in place`, `took over from order #N in place: ...`, `RE-POINT IN FLIGHT`, `seat OBSERVED: CarryNow ...`, `heartbeat P-C`; SUMMARY gains
+`re-point interrupts`. **What breaks (P-C):** a second writer of the slot (SetOrder must only store; Poll's `Publish` writes); resetting the runtime
+anywhere but `Begin` (the renewal is read before the reset); comparing the chain by serial (`prevSerial`: two SetMoveOrder calls between two picks
+would lose the interrupt); answering the interrupt Stand more than once per order; CarryNow writing an area whose record is not ours as written
+(drift is S1's to name) or without the 1b verdict; dropping the record's vanilla (S1's put-back would restore our old bound).
+- **To add:** a mode = `Strict` / `Counts` in `MoveOrderLogic.h` (served through SetMoveOrder = the list in `SetOrder`). How an in-place order
+  starts = `Renew`. A child that passes = `kAskChildren`. A denied child = one `ValueThunk`
   row (`kValueSeats` + `InstallValue`). A tunable = `MoveTuning` (P-B: `kBlockBackoffMs`, `kBlockWindowMs`, `kBlocksToUnreachable`,
   `kBlockProgress`). A block cause = a `MoveBlockWhy` (append-only) + `FailWhy` / a `Block` call; an excuse = a `BodyBits` bit. Lifecycle = `Publish` / `Clear` callers in `channels/CombatApproach.cpp`.
-- **Depended on by:** `channels/CombatApproach.cpp` (Poll, Apply, End, Release, ResetAll, `StrictRefusal`), `core/ControlMap.cpp` (the sync refusal),
+- **Depended on by:** `channels/CombatApproach.cpp` (Poll, Apply, End, Release, ResetAll, `StrictRefusal`; P-C: `StoreOrder`, `CarryNow`), `core/ControlMap.cpp` (the sync refusal),
   `core/ClientAPI.cpp` (two slots, `moveCaps`).
 - **What breaks:** installing AFTER `actiongate::Install` (its substrate list hooks the selector's 0x02, the byte guard then refuses);
   answering travel on an area that does not carry the target (he paths to another centre); answering outside the bracket or for another

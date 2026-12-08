@@ -214,7 +214,7 @@ namespace apmf::movelogic {
     }
 
     // H-M1 P-C (hm1-seat-brief 7.2 "A new order on a live claim"): SetMoveOrder replaced the order IN PLACE (`a_inPlace`:
-    // the runtime that ran was exactly its predecessor's, same actor, same slot). How the new order starts:
+    // the runtime that ran belongs to the same unbroken chain of orders, same actor, same slot). How the new order starts:
     //   kKeepStanding: the point did not move (only radii, flags or mode changed) and he was Standing. The first carried
     //     pick keeps him Standing when he is inside the new leash: no Travel answer, the wait leaf is never interrupted.
     //   kInterrupt: the point moved while our Travel pick ran (Travelling or Returning). The return leaf read its goal
@@ -353,7 +353,8 @@ namespace apmf::movelogic {
         std::uint32_t gen = 0;             // the client-visible order sequence
         std::uint32_t ranks = 0;           // 1 = the claim outranks the source its area substitutes (S1's last verdict)
         std::uint32_t serial = 0;          // changes on every (re)publication that must reset the runtime block
-        std::uint32_t prevSerial = 0;      // H-M1 P-C: the serial this order replaced IN PLACE (SetMoveOrder), else 0
+        std::uint32_t chain = 0;           // H-M1 P-C: the serial of the first order of this slot's unbroken run of in-place
+                                           //   replacements (SetMoveOrder); a fresh publication starts a chain (= its serial)
         std::array<std::array<float, 3>, MoveTuning::kMaxWaypoints> points{};
 
         bool operator==(const Snapshot&) const = default;
@@ -374,7 +375,7 @@ namespace apmf::movelogic {
             m_gen.store(a_s.gen, std::memory_order_release);
             m_ranks.store(a_s.ranks, std::memory_order_release);
             m_serial.store(a_s.serial, std::memory_order_release);
-            m_prevSerial.store(a_s.prevSerial, std::memory_order_release);
+            m_chain.store(a_s.chain, std::memory_order_release);
             for (std::size_t i = 0; i < a_s.points.size(); ++i)
                 for (std::size_t k = 0; k < 3; ++k) m_points[i][k].store(a_s.points[i][k], std::memory_order_release);
             m_seq.fetch_add(1, std::memory_order_acq_rel);   // even: published
@@ -397,7 +398,7 @@ namespace apmf::movelogic {
                 s.gen           = m_gen.load(std::memory_order_acquire);
                 s.ranks         = m_ranks.load(std::memory_order_acquire);
                 s.serial        = m_serial.load(std::memory_order_acquire);
-                s.prevSerial    = m_prevSerial.load(std::memory_order_acquire);
+                s.chain         = m_chain.load(std::memory_order_acquire);
                 for (std::size_t i = 0; i < s.points.size(); ++i)
                     for (std::size_t k = 0; k < 3; ++k) s.points[i][k] = m_points[i][k].load(std::memory_order_acquire);
                 if (m_seq.load(std::memory_order_acquire) != q0) continue;
@@ -410,7 +411,7 @@ namespace apmf::movelogic {
 
     private:
         std::atomic<std::uint32_t> m_seq{ 0 }, m_fid{ 0 }, m_owner{ 0 }, m_mode{ 0 }, m_flags{ 0 }, m_wpCount{ 0 }, m_gen{ 0 },
-            m_ranks{ 0 }, m_serial{ 0 }, m_prevSerial{ 0 };
+            m_ranks{ 0 }, m_serial{ 0 }, m_chain{ 0 };
         std::atomic<float> m_leashR{ 0.0f }, m_arriveR{ 0.0f };
         std::array<std::array<std::atomic<float>, 3>, MoveTuning::kMaxWaypoints> m_points{};
     };

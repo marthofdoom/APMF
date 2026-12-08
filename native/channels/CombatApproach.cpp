@@ -1668,9 +1668,8 @@ namespace apmf::combatapproach {
             if (it->second.ctl != static_cast<void*>(a_ctl) || !SameGeo(have, it->second.ours)) return false;
             vanilla = it->second.vanilla;
             period  = it->second.vanillaPeriod;
-            if (it->second.reactivate) g_reactivateCount.fetch_sub(1, std::memory_order_relaxed);   // superseded by a live bound
+            if (it->second.reactivate) g_reactivateCount.fetch_sub(1, std::memory_order_relaxed);   // CarryLocked replaces the record
         }
-        if (SameGeo(have, e.want)) return true;
         CarryLocked(cur, a_ctl, a_actor, fid, e.want, WorldNow(), vanilla, period);
         return true;
     }

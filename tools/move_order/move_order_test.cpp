@@ -416,7 +416,7 @@ int main() {
         auto make = [](std::uint32_t i) {
             Snapshot s;
             s.fid = 0x14;
-            s.owner = s.mode = s.flags = s.waypointCount = s.gen = s.ranks = s.serial = s.prevSerial = i;
+            s.owner = s.mode = s.flags = s.waypointCount = s.gen = s.ranks = s.serial = s.chain = i;
             s.leashR = s.arriveR = static_cast<float>(i);
             for (auto& p : s.points) p = { static_cast<float>(i), static_cast<float>(i), static_cast<float>(i) };
             return s;
