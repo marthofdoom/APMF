@@ -13,7 +13,7 @@ excused while his body is busy (melee attack state, knock, stagger, scripted mov
 counted inside 10 s with under 32 units of progress = Unreachable, ch.24 ends the claim `kApproachState_Unreachable` (warn). Status 0 / 4 is
 now the short stop's "path ended" signal; a short stop outside the leash is a ShortPath block. `GetMoveOrderState` fills `blockedCount`,
 `lastBlockWhy`, `displacedBlocks`. No new address (the leaf vtable row is P2's), no ABI change, MFO's header mirror unchanged.
-Host test `tools/move_order` 182 checks (O2 + ASan/UBSan; 7 planted mutants caught).
+Host test `tools/move_order` 192 checks (O2 + ASan/UBSan; 7 planted mutants caught; +10 for review F1: a stale end after an uncarried stretch).
 Field check (MFO dev gambit row `strict.blocked`, `[Probe] bMoveProbe=1`): `[move] 7 seats installed ... P-A + P-B`, `[move] M3 on the Return To
 Combat Area leaf update`, `[move] ... BLOCKED (#1 counted ...)` within 3 s of TRAVELLING, the claim ENDED `UNREACHABLE (strict order)` with a
 SUMMARY `blocks 3 counted`, and NO `[ch.24] the engine stopped updating the bound` (EngineDropped) under any strict order. A status-5 block also

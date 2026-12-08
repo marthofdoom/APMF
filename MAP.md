@@ -2234,8 +2234,10 @@ handing a `MoveSuppress` entry to another actor (its clock is plain data of one 
 installed in the same all-or-nothing `Install` (row = the leaf vtable P2 already verifies, no byte guard: it chains over whatever holds
 the slot; `moveprobe::Install` runs later and chains over M3, so P2's `RETURN PATH STATUS 5` line then reads `area still active`).
 After the leaf's own update: status 0 / 4 -> `Run::returnDone` (the short stop's `a_returnEnded`, replacing P-A's "selector act after a
-travel pick", which a failure re-entered too); status 5 on a strict actor whose area ch.24 carries (`combatapproach::ActiveByte` /
-`RepairActive`: S1's record, bit-equal, shared `g_areaMx`) -> the active byte back to 1 and `movelogic::Block`. `Block` (pure, host
+travel pick", which a failure re-entered too; read through `movelogic::ReturnEnded`, so only after our Travel pick, with `returnSeen`
+caught up on every carried pick); status 5 on a strict actor whose area ch.24 carries (`combatapproach::ActiveByte` /
+`RepairActive`: S1's record, bit-equal, shared `g_areaMx`) -> the active byte back to 1 and, only when the last pick was our Travel (`movelogic::TravelOwned`, else `heartbeat M3` "no block"),
+`movelogic::Block`. `Block` (pure, host
 tested): counted -> `retryAtMs` (Step answers Stand, phase Blocked, for `kBlockBackoffMs`), a ring of the last `kBlocksToUnreachable`
 (time, dist); three inside `kBlockWindowMs` with under `kBlockProgress` of progress -> phase Unreachable (sticky in `PhaseNow`), ch.24
 Poll ends the claim `kApproachState_Unreachable` (warn). Excused (`BodyBits`: MELEE attack states 1-6, knock, stagger, scripted move
@@ -2243,8 +2245,10 @@ mirrored by Poll through `NoteAnimDriven`; a drawn bow or a spell is NOT busy) -
 short stop OUTSIDE the leash is now a ShortPath block (P-A's 1 s wait is the back-off). Lines: `[move] ... BLOCKED (#n counted ...)`,
 `EXCUSED block`, `seat OBSERVED: M3 ...` (two), `heartbeat M3`. **What breaks (P-B):** repairing an area that is not S1's record for
 THIS actor (another claim's, a finished claim's = F3's job); writing it off the actor's own thread; reading the frame after the offset
-moved; counting a failed path as an ended one (a false short stop) or an excused one toward Unreachable; a lock other than the shared
-`g_areaMx` in M3, or taking it on any status but 5.
+moved; counting a failed path as an ended one (a false short stop) or an excused one toward Unreachable; dropping the `lastPick ==
+kTravel` guard (an engine-picked return path that ended or failed during an uncarried stretch then short-stops or blocks the order); a lock other than the shared
+`g_areaMx` in M3, or taking it on any status but 5. Open review findings (P-B, Docs/REVIEW-BACKLOG.md): APMF-B311 (block window vs
+the unread path timeout), B312 (spec.json traceability), B313 (shared t_foreign), B314 (CombatApproach.cpp size), B315 (strict.blocked roads).
 - **To add:** a mode = `Strict` / `Counts` in `MoveOrderLogic.h`. A child that passes = `kAskChildren`. A denied child = one `ValueThunk`
   row (`kValueSeats` + `InstallValue`). A tunable = `MoveTuning` (P-B: `kBlockBackoffMs`, `kBlockWindowMs`, `kBlocksToUnreachable`,
   `kBlockProgress`). A block cause = a `MoveBlockWhy` (append-only) + `FailWhy` / a `Block` call; an excuse = a `BodyBits` bit. Lifecycle = `Publish` / `Clear` callers in `channels/CombatApproach.cpp`.

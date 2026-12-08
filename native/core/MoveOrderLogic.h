@@ -198,6 +198,17 @@ namespace apmf::movelogic {
                                                          : static_cast<std::uint32_t>(kMovePhase_NotCarried);
     }
 
+    // H-M1 P-B (review F1 of c476a91): a return path M3 saw end or fail is THIS order's only when the last pick was our
+    // Travel. M3 counts every status 0 / 4 / 5 of a strict actor's return leaf, including paths the engine started on its
+    // own pick (an uncarried Yielded / NotCarried stretch answers Pick::kOrig / kDenyOnly), as P-A's `lastPick == kTravel`
+    // guard excluded.
+    constexpr bool TravelOwned(std::uint32_t a_lastPick) { return a_lastPick == static_cast<std::uint32_t>(Pick::kTravel); }
+    // The short stop's `a_returnEnded` for one carried pick: M3's end count `a_done` moved since the copy `a_seen` the
+    // previous carried pick left (the caller always catches the copy up), and the path was our Travel's.
+    constexpr bool ReturnEnded(std::uint32_t a_seen, std::uint32_t a_done, std::uint32_t a_lastPick) {
+        return a_seen != a_done && TravelOwned(a_lastPick);
+    }
+
     // One pick: the actor is `a_dist` from the current target, which his combat area carries. `a_returnEnded` = a
     // Return To Combat Area path he followed has ended since the last pick (status 0 or 4, M3 saw it). `a_busy` = his body
     // is busy (attack, stagger, knock, scripted move): a short path then is an excused block.

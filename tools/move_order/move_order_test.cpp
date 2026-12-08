@@ -137,6 +137,49 @@ int main() {
         CHECK(Step(stand, z, 90.0f, 3, true, true) == Pick::kTravel && z.phase == kMovePhase_Travelling && z.excusedBlocks == 1 &&
               z.blockedCount == 0 && z.retryAtMs == 0 && z.lastBlockWhy == kMoveBlock_ShortPath);
     }
+    {   // Review F1 of c476a91: an end M3 counted during an uncarried stretch is the engine's own path. The picks are driven
+        // as core/MoveOrder.cpp DecideNow does: returnSeen caught up on every carried pick, lastPick read before it is
+        // stored; the uncarried branch stores Pick::kOrig / kDenyOnly (and the Yielded / NotCarried phase) and never syncs.
+        std::uint32_t done = 0, seen = 0, last = static_cast<std::uint32_t>(Pick::kOrig);
+        auto carried = [&](Runtime& a_r, float a_d, std::uint64_t a_t) {
+            const std::uint32_t was = seen;
+            seen = done;
+            const Pick p = Step(stand, a_r, a_d, a_t, ReturnEnded(was, done, last));
+            last = static_cast<std::uint32_t>(p);
+            return p;
+        };
+        auto uncarried = [&](Runtime& a_r, Pick a_none, std::uint32_t a_phase) {
+            a_r.phase = a_phase;
+            last      = static_cast<std::uint32_t>(a_none);
+        };
+        Runtime u;   // inside the leash: stale end + one real end would have short-stopped him at 50
+        CHECK(carried(u, 80.0f, 1) == Pick::kTravel);
+        uncarried(u, Pick::kOrig, kMovePhase_NotCarried);
+        ++done;   // the engine's own return path ended while he was NotCarried
+        CHECK(carried(u, 50.0f, 2) == Pick::kTravel && u.shortEnds == 0 && seen == done);   // stale: no end, the copy caught up
+        ++done;   // our Travel's path ends once: one end, no short stop
+        CHECK(carried(u, 50.0f, 3) == Pick::kTravel && u.shortEnds == 1 && u.shortStops == 0 && u.phase == kMovePhase_Travelling);
+        ++done;   // the second real end stops him short, as before
+        CHECK(carried(u, 50.0f, 4) == Pick::kStand && u.shortStops == 1 && u.stopError == 50.0f);
+        Runtime w;   // outside the leash: stale end + one real end would have counted a ShortPath block
+        done = seen = 0;
+        last = static_cast<std::uint32_t>(Pick::kOrig);
+        CHECK(carried(w, 200.0f, 1) == Pick::kTravel);
+        uncarried(w, Pick::kDenyOnly, kMovePhase_Yielded);
+        done += 3;   // engine-picked return paths ended during the Yielded stretch
+        CHECK(carried(w, 200.0f, 2) == Pick::kTravel && w.shortEnds == 0 && w.phase == kMovePhase_Travelling);
+        ++done;
+        CHECK(carried(w, 200.0f, 3) == Pick::kTravel && w.shortEnds == 1 && w.blockedCount == 0 && w.shortHolds == 0);
+        ++done;   // the second real end is a counted ShortPath block, as before
+        CHECK(carried(w, 200.0f, 4) == Pick::kStand && w.blockedCount == 1 && w.shortHolds == 1 && w.lastBlockWhy == kMoveBlock_ShortPath);
+        // an end counts only after our Travel pick, and only once
+        CHECK(!ReturnEnded(0, 1, static_cast<std::uint32_t>(Pick::kOrig)) && !ReturnEnded(0, 1, static_cast<std::uint32_t>(Pick::kDenyOnly)) &&
+              !ReturnEnded(0, 1, static_cast<std::uint32_t>(Pick::kStand)) && ReturnEnded(0, 1, static_cast<std::uint32_t>(Pick::kTravel)) &&
+              !ReturnEnded(1, 1, static_cast<std::uint32_t>(Pick::kTravel)));
+        // M3's status-5 block counts only after our Travel pick
+        CHECK(TravelOwned(static_cast<std::uint32_t>(Pick::kTravel)) && !TravelOwned(static_cast<std::uint32_t>(Pick::kOrig)) &&
+              !TravelOwned(static_cast<std::uint32_t>(Pick::kDenyOnly)) && !TravelOwned(static_cast<std::uint32_t>(Pick::kStand)));
+    }
     {   // Blocks (H-M1 P-B): back-off, three counted in 10 s without progress = Unreachable, excused never count.
         Runtime a;   // back-off holds Stand for exactly kBlockBackoffMs
         Step(stand, a, 200.0f, 0);

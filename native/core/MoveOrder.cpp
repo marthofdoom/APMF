@@ -118,9 +118,10 @@ namespace apmf::moveorder {
         std::atomic<std::uint64_t> t_brackets{ 0 }, t_stand{ 0 }, t_travel{ 0 }, t_orig{ 0 }, t_flee{ 0 }, t_hide{ 0 },
             t_foreign{ 0 }, t_readBusy{ 0 }, t_denyOnly{ 0 };
         // M3 (H-M1 P-B), RULE C: return-leaf updates while an order is live (any actor), ended paths and failed paths of a
-        // strict actor, areas re-activated, excused blocks, failures that were not ours to repair, frame offset changes.
+        // strict actor, areas re-activated, excused blocks, failures that were not ours to repair, frame offset changes,
+        // areas put back whose failed path was not our Travel's (no block counted).
         std::atomic<std::uint64_t> t_m3Calls{ 0 }, t_m3Done{ 0 }, t_m3Fail{ 0 }, t_m3Repaired{ 0 }, t_m3Excused{ 0 },
-            t_m3NotOurs{ 0 }, t_m3Anomaly{ 0 };
+            t_m3NotOurs{ 0 }, t_m3Anomaly{ 0 }, t_m3Untravelled{ 0 };
         std::atomic<bool>          g_m3Seen{ false }, g_m3RepairSeen{ false };
         std::uintptr_t             g_vtReturnLeaf = 0;   // written once in Install
         std::uintptr_t             g_origReturn  = 0;   // written once in Install, BEFORE the seat (a combat thread may call it at once)
@@ -456,9 +457,13 @@ namespace apmf::moveorder {
             Runtime             rt  = LoadRt(r);
             const std::uint32_t was = rt.phase;
             // H-M1 P-B: a return path that ENDED (status 0 / 4) since the last pick, as M3 saw it. A failed one is a block,
-            // never an end (P-A asked the selector's act, which a failure re-enters too).
+            // never an end (P-A asked the selector's act, which a failure re-enters too). Only after our Travel pick
+            // (ReturnEnded): an end M3 counted during an uncarried stretch was the engine's own path, and the copy catches up
+            // here either way (review F1 of c476a91). THREADING: the actor's own combat thread reads lastPick / returnDone and
+            // exchanges returnSeen; M3 (returnDone) and the picks (lastPick) run on that same thread.
             const std::uint32_t done  = r.returnDone.load(std::memory_order_relaxed);
-            const bool          ended = r.returnSeen.exchange(done, std::memory_order_relaxed) != done;
+            const std::uint32_t seen  = r.returnSeen.exchange(done, std::memory_order_relaxed);
+            const bool          ended = ReturnEnded(seen, done, r.lastPick.load(std::memory_order_relaxed));
             const std::uint32_t body  = BodyNow(who.actor.get(), static_cast<std::size_t>(t_sel.slot));
             const std::uint32_t blockedBefore = rt.blockedCount + rt.excusedBlocks;
             const Pick          pick  = Step(Order{ s.mode, s.flags, s.leashR, s.arriveR }, rt, dist, now, ended, body != 0);
@@ -651,6 +656,13 @@ namespace apmf::moveorder {
                 return;
             }
             t_m3Repaired.fetch_add(1, std::memory_order_relaxed);
+            // The deny above stands for any failure on the area ch.24 carries; the BLOCK is the order's only when the failed
+            // path was our Travel's (TravelOwned, review F1 of c476a91). THREADING: lastPick is written by the picks on this
+            // same combat thread.
+            if (!TravelOwned(r.lastPick.load(std::memory_order_relaxed))) {
+                t_m3Untravelled.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
             const auto&  tgt  = s.points[0];
             const auto&  p    = who.actor->data.location;
             const float  dx = p.x - tgt[0], dy = p.y - tgt[1], dz = p.z - tgt[2];
@@ -1009,8 +1021,9 @@ namespace apmf::moveorder {
                      g_selSeen.load(), g_selRefused.load() ? " (a foreign 'Movement Selector' was refused)" : "", t_stand.load(), t_travel.load(),
                      t_orig.load(), t_flee.load(), t_hide.load(), t_denyOnly.load(), t_foreign.load(), t_readBusy.load());
         spdlog::info("[move] heartbeat M3: return-leaf updates under a live order {}; strict paths ended {}, failed {}; areas put back {} "
-                     "(excused {}); failures not ours to repair {}; moved frames {}.", t_m3Calls.load(), t_m3Done.load(), t_m3Fail.load(),
-                     t_m3Repaired.load(), t_m3Excused.load(), t_m3NotOurs.load(), t_m3Anomaly.load());
+                     "(excused {}, not after our Travel so no block {}); failures not ours to repair {}; moved frames {}.", t_m3Calls.load(),
+                     t_m3Done.load(), t_m3Fail.load(), t_m3Repaired.load(), t_m3Excused.load(), t_m3Untravelled.load(), t_m3NotOurs.load(),
+                     t_m3Anomaly.load());
         SuppressHeartbeat();
     }
 
