@@ -20,7 +20,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
     const char* a_appName, const char* a_keyName, long a_default, const char* a_fileName);
 
 // ============================================================================
-// THE STRICT MOVEMENT ORDER (H-M1 piece P-A; MFO Docs/research/2026-11/hm1-seat-brief.md).
+// THE STRICT MOVEMENT ORDER (H-M1 pieces P-A and P-B; MFO Docs/research/2026-11/hm1-seat-brief.md).
 //
 // The Movement Selector is ONE node shared by every fighter. Every 0.25 s, and at enter, it asks its ten child links in
 // order for a value (vfunc 0x0A) and takes the first non-zero one (pick AE 0x85AEE0 / SE 0x7C4080 / 1.7.104 0x870110).
@@ -43,6 +43,15 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // WHAT THE BUILDER MAKES (read on all three, builder AE 0x8AD390 / SE 0x8166E0 / 1.7.104 0x8C2900): link +0x28 of child 0
 // is the Idle<float> node itself (+0x28 = 10000.0f); link +0x28 of child 4 is a CombatBehaviorTreeLinkNode whose +0x28
 // is the tree name "ReturnToCombatArea": its act finds that tree and descends to its leaf.
+//
+// P-B, A STAND THAT SURVIVES A FAILED PATH. M3 chains on the Return To Combat Area leaf's update (0x04, the slot the
+// probe's P2 also takes). When the engine's return path for a strict actor fails (status 5) the leaf switches his
+// standard area off; ch.24 then never sees the area again and ended the claim as EngineDropped 3 s later. M3 puts the
+// byte back when the area is the one ch.24 carries for him and records a BLOCK (movelogic::Block): he stands 1 s, then
+// travels again; a block while his body is busy (melee attack, stagger, knock, scripted move) is excused and never
+// counted; three counted blocks inside 10 s with under 32 units of progress make the order Unreachable, and ch.24's
+// Poll ends the claim as kApproachState_Unreachable. A path that ENDS (status 0 / 4) is the short stop's signal; a
+// short stop outside the leash is a ShortPath block (Step).
 //
 // THREADING. The seats run on the actor's own combat thread. They read the slot table (seqlock, game-thread writer) and
 // write the slot's runtime block (atomics; one actor, one job). No lock, no allocation, no form lookup; the engine
@@ -108,6 +117,14 @@ namespace apmf::moveorder {
         // RULE C, printed even at zero.
         std::atomic<std::uint64_t> t_brackets{ 0 }, t_stand{ 0 }, t_travel{ 0 }, t_orig{ 0 }, t_flee{ 0 }, t_hide{ 0 },
             t_foreign{ 0 }, t_readBusy{ 0 }, t_denyOnly{ 0 };
+        // M3 (H-M1 P-B), RULE C: return-leaf updates while an order is live (any actor), ended paths and failed paths of a
+        // strict actor, areas re-activated, excused blocks, failures that were not ours to repair, frame offset changes,
+        // areas put back whose failed path was not our Travel's (no block counted).
+        std::atomic<std::uint64_t> t_m3Calls{ 0 }, t_m3Done{ 0 }, t_m3Fail{ 0 }, t_m3Repaired{ 0 }, t_m3Excused{ 0 },
+            t_m3NotOurs{ 0 }, t_m3Anomaly{ 0 }, t_m3Untravelled{ 0 };
+        std::atomic<bool>          g_m3Seen{ false }, g_m3RepairSeen{ false };
+        std::uintptr_t             g_vtReturnLeaf = 0;   // written once in Install
+        std::uintptr_t             g_origReturn  = 0;   // written once in Install, BEFORE the seat (a combat thread may call it at once)
 
         // ---- the slot table ----
         struct Run {   // combat thread (the actor's own) writes; any thread reads
@@ -126,18 +143,31 @@ namespace apmf::moveorder {
             std::atomic<std::uint32_t> denyOnly{ 0 };
             std::atomic<std::uint32_t> shortEnds{ 0 }, shortStops{ 0 }, shortHolds{ 0 };
             std::atomic<float>         refDist{ 0.0f }, stopError{ 0.0f };
-            std::atomic<std::uint64_t> holdUntilMs{ 0 };
             std::atomic<std::uint64_t> fleeSeenMs{ 0 };   // the last uncarried pick that really saw isFleeing (0 = none)
+            // H-M1 P-B: blocks (movelogic::Block; written by the pick AND by M3, both on the actor's own combat thread)
+            std::atomic<std::uint64_t> retryAtMs{ 0 };
+            std::atomic<std::uint32_t> blocked{ 0 }, excused{ 0 }, lastWhy{ 0 }, blockN{ 0 };
+            std::array<std::atomic<std::uint64_t>, MoveTuning::kBlocksToUnreachable> blockMs{};
+            std::array<std::atomic<float>, MoveTuning::kBlocksToUnreachable>         blockDist{};
+            std::atomic<std::uint32_t> returnDone{ 0 }, returnSeen{ 0 };   // M3: his return paths that ended (status 0 / 4); the pick's copy
+            std::atomic<std::int32_t>  lastPrev{ 0 };      // the last M3 block: the path's status at its update's entry
+            std::atomic<std::uint32_t> lastBody{ 0 };      // the last block: movelogic::BodyBits
+            std::atomic<float>         lastBlockDist{ -1.0f };
         };
         struct Book {   // GAME THREAD only
             Snapshot      snap{};
             std::uint64_t publishedMs = 0, clearedMs = 0, lineMs = 0, changeMs = 0;
             std::uint32_t phase = APMF_API::kMovePhase_None, arrived = 0, displaced = 0;
+            std::uint32_t blocked = 0, excused = 0;   // the BLOCKED lines said so far
+            std::uint64_t excusedMs = 0;
             bool          silentSaid = false;
         };
         std::array<Slot, kMaxSlots> g_slots{};
         std::array<Run, kMaxSlots>  g_run{};
         std::array<Book, kMaxSlots> g_book{};
+        // GAME THREAD writes (ch.24 Poll, NoteAnimDriven), the actor's combat thread reads: his graph said bAnimationDriven
+        // at the last sweep (the graph read is never made on a combat thread).
+        std::array<std::atomic<bool>, kMaxSlots> g_anim{};
         std::atomic<std::uint32_t>  g_hi{ 0 };   // one past the highest slot used since the last reset
         std::atomic<std::uint32_t>  g_gen{ 0 };
         std::uint32_t               g_serial = 0;   // GAME THREAD only
@@ -165,6 +195,23 @@ namespace apmf::moveorder {
             case APMF_API::kMovePhase_Unreachable: return "UNREACHABLE";
             default:                               return "?";
             }
+        }
+        const char* WhyName(std::uint32_t a_w) {
+            switch (a_w) {
+            case APMF_API::kMoveBlock_None:       return "none";
+            case APMF_API::kMoveBlock_PathBuild:  return "PathBuild";
+            case APMF_API::kMoveBlock_PathFollow: return "PathFollow";
+            case APMF_API::kMoveBlock_ShortPath:  return "ShortPath";
+            default:                              return "?";
+            }
+        }
+        std::string BodyText(std::uint32_t a_b) {
+            if (a_b == 0) return "free";
+            std::string t;
+            for (const auto& [bit, name] : { std::pair{ kBodyAttack, "melee attack" }, std::pair{ kBodyKnock, "knocked" },
+                                             std::pair{ kBodyStagger, "staggered" }, std::pair{ kBodyScripted, "scripted move" } })
+                if (a_b & bit) t += t.empty() ? name : std::string(" + ") + name;
+            return t;
         }
         const char* ModeName(std::uint32_t a_m) {
             constexpr const char* n[] = { "Free", "Stand", "GoTo", "Kite", "Disengage", "Path" };
@@ -254,8 +301,14 @@ namespace apmf::moveorder {
             a_r.phaseSinceMs.store(a_now, std::memory_order_relaxed);
             a_r.lastPickMs.store(a_now, std::memory_order_relaxed);
             for (auto* c : { &a_r.passed, &a_r.arrived, &a_r.displaced, &a_r.stand, &a_r.travel, &a_r.orig, &a_r.flee, &a_r.hide,
-                             &a_r.down, &a_r.walkBacks, &a_r.lastPick, &a_r.denyOnly, &a_r.shortEnds, &a_r.shortStops, &a_r.shortHolds })
+                             &a_r.down, &a_r.walkBacks, &a_r.lastPick, &a_r.denyOnly, &a_r.shortEnds, &a_r.shortStops, &a_r.shortHolds,
+                             &a_r.blocked, &a_r.excused, &a_r.lastWhy, &a_r.blockN, &a_r.returnDone, &a_r.returnSeen, &a_r.lastBody })
                 c->store(0, std::memory_order_relaxed);
+            for (auto& m : a_r.blockMs) m.store(0, std::memory_order_relaxed);
+            for (auto& d : a_r.blockDist) d.store(0.0f, std::memory_order_relaxed);
+            a_r.retryAtMs.store(0, std::memory_order_relaxed);
+            a_r.lastPrev.store(0, std::memory_order_relaxed);
+            a_r.lastBlockDist.store(-1.0f, std::memory_order_relaxed);
             for (auto& p : a_r.phaseMs) p.store(0, std::memory_order_relaxed);
             a_r.maxStand.store(0.0f, std::memory_order_relaxed);
             a_r.arriveDist.store(-1.0f, std::memory_order_relaxed);
@@ -264,7 +317,6 @@ namespace apmf::moveorder {
             a_r.hurried.store(false, std::memory_order_relaxed);
             a_r.refDist.store(0.0f, std::memory_order_relaxed);
             a_r.stopError.store(0.0f, std::memory_order_relaxed);
-            a_r.holdUntilMs.store(0, std::memory_order_relaxed);
             a_r.fleeSeenMs.store(0, std::memory_order_relaxed);
             a_r.seenSerial.store(a_serial, std::memory_order_release);
         }
@@ -284,6 +336,58 @@ namespace apmf::moveorder {
             if (was == a_phase) return;
             a_r.phase.store(a_phase, std::memory_order_relaxed);
             a_r.phaseSinceMs.store(a_now, std::memory_order_relaxed);
+        }
+
+        // The pure core's copy of the runtime block, and back (the actor's own combat thread: the pick and M3).
+        Runtime LoadRt(const Run& a_r) {
+            Runtime rt;
+            rt.phase          = a_r.phase.load(std::memory_order_relaxed);
+            rt.arrivedCount   = a_r.arrived.load(std::memory_order_relaxed);
+            rt.displacedCount = a_r.displaced.load(std::memory_order_relaxed);
+            rt.phaseSinceMs   = a_r.phaseSinceMs.load(std::memory_order_relaxed);
+            rt.shortEnds      = a_r.shortEnds.load(std::memory_order_relaxed);
+            rt.refDist        = a_r.refDist.load(std::memory_order_relaxed);
+            rt.stopError      = a_r.stopError.load(std::memory_order_relaxed);
+            rt.shortStops     = a_r.shortStops.load(std::memory_order_relaxed);
+            rt.shortHolds     = a_r.shortHolds.load(std::memory_order_relaxed);
+            rt.retryAtMs      = a_r.retryAtMs.load(std::memory_order_relaxed);
+            rt.blockedCount   = a_r.blocked.load(std::memory_order_relaxed);
+            rt.excusedBlocks  = a_r.excused.load(std::memory_order_relaxed);
+            rt.lastBlockWhy   = a_r.lastWhy.load(std::memory_order_relaxed);
+            rt.blockN         = std::min(a_r.blockN.load(std::memory_order_relaxed), MoveTuning::kBlocksToUnreachable);
+            for (std::size_t i = 0; i < rt.blockMs.size(); ++i) {
+                rt.blockMs[i]   = a_r.blockMs[i].load(std::memory_order_relaxed);
+                rt.blockDist[i] = a_r.blockDist[i].load(std::memory_order_relaxed);
+            }
+            return rt;
+        }
+        // Everything but the phase (Account moves it, with the time booked to the old one).
+        void StoreRt(Run& a_r, const Runtime& a_rt) {
+            a_r.arrived.store(a_rt.arrivedCount, std::memory_order_relaxed);
+            a_r.displaced.store(a_rt.displacedCount, std::memory_order_relaxed);
+            a_r.shortEnds.store(a_rt.shortEnds, std::memory_order_relaxed);
+            a_r.refDist.store(a_rt.refDist, std::memory_order_relaxed);
+            a_r.stopError.store(a_rt.stopError, std::memory_order_relaxed);
+            a_r.shortStops.store(a_rt.shortStops, std::memory_order_relaxed);
+            a_r.shortHolds.store(a_rt.shortHolds, std::memory_order_relaxed);
+            a_r.retryAtMs.store(a_rt.retryAtMs, std::memory_order_relaxed);
+            a_r.excused.store(a_rt.excusedBlocks, std::memory_order_relaxed);
+            a_r.lastWhy.store(a_rt.lastBlockWhy, std::memory_order_relaxed);
+            a_r.blockN.store(a_rt.blockN, std::memory_order_relaxed);
+            for (std::size_t i = 0; i < a_rt.blockMs.size(); ++i) {
+                a_r.blockMs[i].store(a_rt.blockMs[i], std::memory_order_relaxed);
+                a_r.blockDist[i].store(a_rt.blockDist[i], std::memory_order_relaxed);
+            }
+            a_r.blocked.store(a_rt.blockedCount, std::memory_order_release);   // last: the game thread's line trigger
+        }
+
+        // His body right now (the excuse of a block). The actor's own combat thread: ActorState reads plus the game thread's
+        // bAnimationDriven mirror.
+        std::uint32_t BodyNow(const RE::Actor* a_actor, std::size_t a_slot) {
+            const auto* st = a_actor ? a_actor->AsActorState() : nullptr;
+            return BodyBits(st ? static_cast<std::uint32_t>(st->GetAttackState()) : 0u,
+                            st ? static_cast<std::uint32_t>(st->GetKnockState()) : 0u, st && st->actorState2.staggered,
+                            g_anim[a_slot].load(std::memory_order_relaxed));
         }
 
         // Find the order of the actor this bracket belongs to (once per bracket).
@@ -350,30 +454,27 @@ namespace apmf::moveorder {
             const auto& p  = who.actor->data.location;
             const float dx = p.x - tgt[0], dy = p.y - tgt[1], dz = p.z - tgt[2];
             const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-            Runtime     rt;
-            rt.phase          = r.phase.load(std::memory_order_relaxed);
-            rt.arrivedCount   = r.arrived.load(std::memory_order_relaxed);
-            rt.displacedCount = r.displaced.load(std::memory_order_relaxed);
-            rt.phaseSinceMs   = r.phaseSinceMs.load(std::memory_order_relaxed);
-            rt.shortEnds      = r.shortEnds.load(std::memory_order_relaxed);
-            rt.refDist        = r.refDist.load(std::memory_order_relaxed);
-            rt.holdUntilMs    = r.holdUntilMs.load(std::memory_order_relaxed);
-            rt.stopError      = r.stopError.load(std::memory_order_relaxed);
-            rt.shortStops     = r.shortStops.load(std::memory_order_relaxed);
-            rt.shortHolds     = r.shortHolds.load(std::memory_order_relaxed);
-            const std::uint32_t was   = rt.phase;
-            const bool          ended = t_sel.act && r.lastPick.load(std::memory_order_relaxed) == static_cast<std::uint32_t>(Pick::kTravel);
-            const Pick          pick  = Step(Order{ s.mode, s.flags, s.leashR, s.arriveR }, rt, dist, now, ended);
+            Runtime             rt  = LoadRt(r);
+            const std::uint32_t was = rt.phase;
+            // H-M1 P-B: a return path that ENDED (status 0 / 4) since the last pick, as M3 saw it. A failed one is a block,
+            // never an end (P-A asked the selector's act, which a failure re-enters too). Only after our Travel pick
+            // (ReturnEnded): an end M3 counted during an uncarried stretch was the engine's own path, and the copy catches up
+            // here either way (review F1 of c476a91). THREADING: the actor's own combat thread reads lastPick / returnDone and
+            // exchanges returnSeen; M3 (returnDone) and the picks (lastPick) run on that same thread.
+            const std::uint32_t done  = r.returnDone.load(std::memory_order_relaxed);
+            const std::uint32_t seen  = r.returnSeen.exchange(done, std::memory_order_relaxed);
+            const bool          ended = ReturnEnded(seen, done, r.lastPick.load(std::memory_order_relaxed));
+            const std::uint32_t body  = BodyNow(who.actor.get(), static_cast<std::size_t>(t_sel.slot));
+            const std::uint32_t blockedBefore = rt.blockedCount + rt.excusedBlocks;
+            const Pick          pick  = Step(Order{ s.mode, s.flags, s.leashR, s.arriveR }, rt, dist, now, ended, body != 0);
             r.lastPick.store(static_cast<std::uint32_t>(pick), std::memory_order_relaxed);
-            r.shortEnds.store(rt.shortEnds, std::memory_order_relaxed);
-            r.refDist.store(rt.refDist, std::memory_order_relaxed);
-            r.holdUntilMs.store(rt.holdUntilMs, std::memory_order_relaxed);
-            r.stopError.store(rt.stopError, std::memory_order_relaxed);
-            r.shortStops.store(rt.shortStops, std::memory_order_relaxed);
-            r.shortHolds.store(rt.shortHolds, std::memory_order_relaxed);
+            if (rt.blockedCount + rt.excusedBlocks != blockedBefore) {   // a short path outside the leash
+                r.lastPrev.store(4, std::memory_order_relaxed);
+                r.lastBody.store(body, std::memory_order_relaxed);
+                r.lastBlockDist.store(dist, std::memory_order_relaxed);
+            }
+            StoreRt(r, rt);
             r.dist.store(dist, std::memory_order_relaxed);
-            r.arrived.store(rt.arrivedCount, std::memory_order_relaxed);
-            r.displaced.store(rt.displacedCount, std::memory_order_relaxed);
             if (was == APMF_API::kMovePhase_Standing) r.maxStand.store(std::max(r.maxStand.load(std::memory_order_relaxed), dist), std::memory_order_relaxed);
             if (was != APMF_API::kMovePhase_Standing && rt.phase == APMF_API::kMovePhase_Standing) r.arriveDist.store(dist, std::memory_order_relaxed);
             Account(r, rt.phase, now);
@@ -478,6 +579,114 @@ namespace apmf::moveorder {
             Bracket(a_node, a_thread, false, [&] { orig(a_node, a_thread); });
         }
 
+        // Move the phase outside a pick (M3): no time is booked (the next pick books its gap to the new phase), and a return
+        // that ends here is unfinished (movelogic::WalkBack keeps no open time for it).
+        void PhaseNoPick(Run& a_r, std::uint32_t a_phase, std::uint64_t a_now) {
+            const std::uint32_t was = a_r.phase.load(std::memory_order_relaxed);
+            if (was == a_phase) return;
+            if (was == APMF_API::kMovePhase_Returning) a_r.walkOpenMs.store(0, std::memory_order_relaxed);
+            a_r.phase.store(a_phase, std::memory_order_relaxed);
+            a_r.phaseSinceMs.store(a_now, std::memory_order_relaxed);
+        }
+
+        // ---- M3 (H-M1 P-B): the Return To Combat Area leaf's update (0x04), CHAINING over whatever holds the slot ----
+        // Offsets (core/MoveProbe.cpp P2, read on all three builds): the leaf's frame = [thread+0x00] + dword [thread+0x120],
+        // frame +0x00 CombatPath*, +0x08 the area; path +0x14 status, +0x18 the status its last update entered with. After
+        // the leaf's own update: status 0 / 4 = his path ENDED (the short stop reads it), status 5 = it FAILED and the leaf
+        // switched the area off (`mov byte [area+0x2C],0`, AE 0x8AD2F2 / SE 0x81040A / 1.7.104 0x8C2862), then SetFailed and
+        // Ascend (thread words only: the frame is still there). On a strict actor's area that ch.24 carries this write is a
+        // competing source on the claimed facet: M3 puts the byte back (the deny, on the actor's own thread, the only one that
+        // writes an area), and the failure becomes a BLOCK of the order (movelogic::Block: back-off, excused, Unreachable).
+        // Nothing else is touched: the leaf still fails, the selector re-picks by its own rules.
+        // THREADING: the actor's own combat thread. Slot seqlock read, runtime block atomics (one actor, one job), and only on
+        // a status 5 of a strict actor the shared g_areaMx inside combatapproach::RepairActive. No log but two one-time lines.
+        void ReturnUpdateThunk(void* a_this, void* a_thread) {
+            if (Vt(a_this) != g_vtReturnLeaf) {   // foreign object: no original to recover
+                t_foreign.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            const auto orig = reinterpret_cast<apmf::cbt::Update_t>(g_origReturn);
+            if (g_strictLive.load(std::memory_order_relaxed) == 0 || !a_thread) return orig(a_this, a_thread);
+            const std::uint32_t frameOff = At<std::uint32_t>(a_thread, 0x120);
+            const std::byte*    data     = At<const std::byte*>(a_thread, 0x00);
+            void* const         area     = data ? At<void*>(data + frameOff, 0x08) : nullptr;
+            const int           wasActive = apmf::combatapproach::ActiveByte(area);   // -1: not a standard area, nothing read
+
+            orig(a_this, a_thread);
+
+            t_m3Calls.fetch_add(1, std::memory_order_relaxed);
+            if (!data) return;
+            if (At<std::uint32_t>(a_thread, 0x120) != frameOff || At<const std::byte*>(a_thread, 0x00) != data) {
+                t_m3Anomaly.fetch_add(1, std::memory_order_relaxed);   // the probe's rule: a moved frame is not read
+                return;
+            }
+            const void* path = At<const void*>(data + frameOff, 0x00);
+            if (!path) return;
+            const auto status = At<std::int32_t>(path, 0x14);
+            if (status != 0 && status != 4 && status != 5) return;   // still requested / following / waiting
+            const Who who = WhoIs(a_thread);
+            if (!who.ctl || !who.actor) return;
+            const RE::FormID fid = who.actor->GetFormID();
+            const int        i   = FindSlot(fid);
+            Snapshot         s;
+            if (i < 0 || !g_slots[static_cast<std::size_t>(i)].Read(fid, s) || !Strict(s.mode)) {
+                if (status == 5) t_m3NotOurs.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            const auto k   = static_cast<std::size_t>(i);
+            Run&       r   = g_run[k];
+            const auto now = apmf::combatapproach::WorldMs();
+            if (r.seenSerial.load(std::memory_order_relaxed) != s.serial) Reset(r, s.serial, now);
+            if (!g_m3Seen.load(std::memory_order_relaxed) && !g_m3Seen.exchange(true)) {
+                try {
+                    spdlog::info("[move] seat OBSERVED: M3 (Return To Combat Area update) saw a path of 0x{} end with status {} under "
+                                 "a live order (first of the session; principle 5).", Hex(fid), status);
+                } catch (...) {
+                }
+            }
+            if (status != 5) {
+                r.returnDone.fetch_add(1, std::memory_order_relaxed);
+                t_m3Done.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            t_m3Fail.fetch_add(1, std::memory_order_relaxed);
+            // Ours only when THIS update switched off the area ch.24 carries for him (wasActive 1, now 0, S1's record).
+            if (wasActive != 1 || apmf::combatapproach::ActiveByte(area) != 0 || !apmf::combatapproach::RepairActive(area, fid)) {
+                t_m3NotOurs.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            t_m3Repaired.fetch_add(1, std::memory_order_relaxed);
+            // The deny above stands for any failure on the area ch.24 carries; the BLOCK is the order's only when the failed
+            // path was our Travel's (TravelOwned, review F1 of c476a91). THREADING: lastPick is written by the picks on this
+            // same combat thread.
+            if (!TravelOwned(r.lastPick.load(std::memory_order_relaxed))) {
+                t_m3Untravelled.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            const auto&  tgt  = s.points[0];
+            const auto&  p    = who.actor->data.location;
+            const float  dx = p.x - tgt[0], dy = p.y - tgt[1], dz = p.z - tgt[2];
+            const float  dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const auto   prev = At<std::int32_t>(path, 0x18);
+            const std::uint32_t body = BodyNow(who.actor.get(), k);
+            Runtime rt = LoadRt(r);
+            Block(rt, dist, now, FailWhy(prev), body != 0);
+            if (body != 0) t_m3Excused.fetch_add(1, std::memory_order_relaxed);
+            r.lastPrev.store(prev, std::memory_order_relaxed);
+            r.lastBody.store(body, std::memory_order_relaxed);
+            r.lastBlockDist.store(dist, std::memory_order_relaxed);
+            r.dist.store(dist, std::memory_order_relaxed);
+            PhaseNoPick(r, rt.phase, now);
+            StoreRt(r, rt);
+            if (!g_m3RepairSeen.load(std::memory_order_relaxed) && !g_m3RepairSeen.exchange(true)) {
+                try {
+                    spdlog::info("[move] seat OBSERVED: M3 put back the combat area the engine's failed return path switched off, "
+                                 "for 0x{} (path status 5 entered as {}; first of the session; principle 5).", Hex(fid), prev);
+                } catch (...) {
+                }
+            }
+        }
+
         // ---- install guards ----
         constexpr std::uint8_t kActAE[]    = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57,
                                                0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xFA, 0x48, 0x8B, 0xD9 };
@@ -527,7 +736,9 @@ namespace apmf::moveorder {
         const std::array<REL::VariantID, kIdN> linkId{ {
             REL::VariantID(266897, 213963, 0), REL::VariantID(266898, 213965, 0), REL::VariantID(266899, 213967, 0),
             REL::VariantID(266656, 213655, 0), REL::VariantID(266900, 213969, 0), REL::VariantID(266901, 213971, 0) } };
-        REL::VariantID selId{}, idleId{};
+        REL::VariantID selId{}, idleId{}, returnLeafId{};
+        for (const auto& l : apmf::cbt::kLeaves)
+            if (std::string_view(l.name) == "CombatBehaviorReturnToCombatArea") returnLeafId = l.vtbl;
         for (const auto& l : apmf::cbt::kParamLeaves) {
             if (std::string_view(l.name) == "CombatBehaviorDynamicSelector_ConditionalChildSelector<float>") selId = l.vtbl;
             if (std::string_view(l.name) == "CombatBehaviorIdle<float>") idleId = l.vtbl;
@@ -548,6 +759,10 @@ namespace apmf::moveorder {
         row(selId, g_vtSel, "MoveOrder.Selector (0x02 / 0x04)");
         row(idleId, g_vtIdle, "MoveOrder.Idle<float> (identity)");
         row(RE::VTABLE_CombatBehaviorTreeLinkNode[0], g_vtLinkNode, "MoveOrder.LinkNode (identity)");
+        // M3 (P-B): the leaf's vtable row is the one core/MoveProbe.cpp's P2 seat verifies (slot 0x04 already listed). No
+        // byte guard: M3 chains over whatever holds the slot, its guards are the row, the RTTI walk, the frame-offset check
+        // and the standard-area vtable before any area byte is read or written.
+        row(returnLeafId, g_vtReturnLeaf, "MoveOrder.M3 ReturnToCombatArea.Update(0x04)");
         constexpr std::array<const char*, kIdN> rowName{ "MoveOrder.Link.EssentialDown", "MoveOrder.Link.Flight (identity)",
                                                          "MoveOrder.Link.Flee", "MoveOrder.Link.Hide", "MoveOrder.Link.Return",
                                                          "MoveOrder.Link.ExitWater (identity)" };
@@ -573,6 +788,12 @@ namespace apmf::moveorder {
         ok = InstallValue<kReturn>(linkId[kReturn], td.get()) && ok;
         ok = allowance::InstallOnVtables(sel, 0x02, &SelActThunk, td.get(), "moveorder-act", oAct) == 1 && ok;
         ok = allowance::InstallOnVtables(sel, 0x04, &SelUpdateThunk, td.get(), "moveorder-update", oUpd) == 1 && ok;
+        {   // M3: the original is stored BEFORE the write (a combat thread may run the leaf the instant it lands).
+            std::unordered_map<std::uintptr_t, std::uintptr_t> oRet;
+            const std::array<REL::VariantID, 1>                 ret{ returnLeafId };
+            g_origReturn = *reinterpret_cast<const std::uintptr_t*>(g_vtReturnLeaf + sizeof(void*) * 0x04);
+            ok = allowance::InstallOnVtables(ret, 0x04, &ReturnUpdateThunk, td.get(), "moveorder-m3", oRet) == 1 && ok;
+        }
         // Unreachable after the checks above. A partial install stays inert (every thunk chains: no order can go live).
         if (!ok) return Refuse("a seat did not install after it verified (listed above)", true);
 
@@ -582,10 +803,18 @@ namespace apmf::moveorder {
         for (const auto i : kValueSeats)
             spdlog::info("[move] value seat child {} ({}) on vtable RVA 0x{:X} (engine value 0x{:X}).", i, kChildName[i], g_vtLink[i] - base,
                          g_origValue[i] - base);
+        spdlog::info("[move] M3 on the Return To Combat Area leaf update (0x04), vtable RVA 0x{:X}, chaining over 0x{:X}{}: a failed "
+                     "return path of a strict order is a BLOCK, the area it switched off is put back.", g_vtReturnLeaf - base,
+                     g_origReturn - base, [] {
+                         const auto text = REL::Module::get().segment(REL::Segment::textx);
+                         return g_origReturn >= text.address() && g_origReturn < text.address() + text.size();
+                     }() ? "" : " (not the game's own function: another module's hook, chained)");
         g_installed.store(true, std::memory_order_release);
-        spdlog::info("[move] 6 seats installed, strict orders SERVED while ch.24 is (ABI v48 piece P-A: Stand). ch.7's categories "
-                     "name attack and cast leaves only: the wait (Idle<float>) and the Return To Combat Area leaf are in none, so no "
-                     "ch.7 deny can fail a child the selector starts here.");
+        spdlog::info("[move] 7 seats installed, strict orders SERVED while ch.24 is (ABI v48 pieces P-A + P-B: Stand, M3 repair, "
+                     "Blocked back-off {} ms, Unreachable after {} counted blocks in {} s). ch.7's categories name attack and cast "
+                     "leaves only: the wait (Idle<float>) and the Return To Combat Area leaf are in none, so no ch.7 deny can fail a "
+                     "child the selector starts here.", MoveTuning::kBlockBackoffMs, MoveTuning::kBlocksToUnreachable,
+                     MoveTuning::kBlockWindowMs / 1000);
     }
 
     bool Served() { return g_installed.load(std::memory_order_acquire) && apmf::combatapproach::Installed(); }
@@ -620,6 +849,7 @@ namespace apmf::moveorder {
             a_s.serial = ++g_serial;
             g_book[static_cast<std::size_t>(i)]      = Book{};
             g_book[static_cast<std::size_t>(i)].snap = a_s;
+            g_anim[static_cast<std::size_t>(i)].store(false, std::memory_order_relaxed);
             g_slots[static_cast<std::size_t>(i)].Write(a_s);
             if (g_hi.load(std::memory_order_relaxed) < static_cast<std::uint32_t>(i) + 1)
                 g_hi.store(static_cast<std::uint32_t>(i) + 1, std::memory_order_release);
@@ -630,6 +860,8 @@ namespace apmf::moveorder {
         b.lineMs      = a_worldMs;
         b.phase       = APMF_API::kMovePhase_Pending;
         b.arrived = b.displaced = 0;
+        b.blocked = b.excused = 0;
+        b.excusedMs  = 0;
         b.changeMs   = 0;
         b.silentSaid = false;
         Gate& gate = g_gate[a_s.fid];
@@ -671,12 +903,20 @@ namespace apmf::moveorder {
         spdlog::info("[move] 0x{} order #{} SUMMARY ({}): {} for {} ms; travelling {} / standing {} / returning {} / yielded {} / not "
                      "carried {} ms; picks stand {} / travel {} / engine {}; max dist while standing {:.0f}, last arrival at {:.0f}; "
                      "displaced {}, walked back {} (mean {} ms, {} ms in an unfinished return); Flee denied {}, Hide denied {}, essential down {}; "
-                     "short stops accepted {} (last at {:.0f}), waits outside the leash {}, flee-only picks {}.",
+                     "short stops accepted {} (last at {:.0f}), short-path blocks {}, flee-only picks {}; blocks {} counted / {} excused "
+                     "(last why {}){}.",
                      Hex(a_fid), b.snap.gen, a_why, ModeName(b.snap.mode), a_worldMs - b.publishedMs, ms(APMF_API::kMovePhase_Travelling),
                      ms(APMF_API::kMovePhase_Standing), ms(APMF_API::kMovePhase_Returning), ms(APMF_API::kMovePhase_Yielded),
                      ms(APMF_API::kMovePhase_NotCarried), r.stand.load(), r.travel.load(), r.orig.load(), r.maxStand.load(),
                      r.arriveDist.load(), r.displaced.load(), wb, WalkBack{ 0, r.walkBackMs.load(), wb }.MeanMs(), r.walkOpenMs.load(), r.flee.load(), r.hide.load(),
-                     r.down.load(), r.shortStops.load(), r.stopError.load(), r.shortHolds.load(), r.denyOnly.load());
+                     r.down.load(), r.shortStops.load(), r.stopError.load(), r.shortHolds.load(), r.denyOnly.load(), r.blocked.load(),
+                     r.excused.load(), WhyName(r.lastWhy.load()),
+                     r.phase.load() == APMF_API::kMovePhase_Unreachable ? "; ended UNREACHABLE" : "");
+    }
+
+    void NoteAnimDriven(RE::FormID a_fid, bool a_animDriven) {
+        const int i = FindSlot(a_fid);
+        if (i >= 0) g_anim[static_cast<std::size_t>(i)].store(a_animDriven, std::memory_order_relaxed);
     }
 
     void ResetAll(const char* a_why) {
@@ -742,12 +982,36 @@ namespace apmf::moveorder {
             b.phase = phase;
         }
         b.arrived = arrived;
+        // H-M1 P-B: every counted block (at most kBlocksToUnreachable per leg run), excused ones at most one line per kChangeLineMs.
+        const std::uint32_t blocked = r.blocked.load(std::memory_order_acquire), excused = r.excused.load(std::memory_order_relaxed);
+        const bool          newCounted = blocked != b.blocked;
+        if (newCounted || (excused != b.excused && a_worldMs - std::min(a_worldMs, b.excusedMs) >= MoveTuning::kChangeLineMs)) {
+            const std::uint32_t why = r.lastWhy.load(std::memory_order_relaxed);
+            const std::int32_t  prev = r.lastPrev.load(std::memory_order_relaxed);
+            const std::string   what = why == APMF_API::kMoveBlock_ShortPath
+                                           ? std::string{ "the engine's path ended outside the leash" }
+                                           : fmt::format("the return path FAILED (status 5, entered as {}) and M3 put back the area it switched off", prev);
+            if (newCounted)
+                spdlog::info("[move] 0x{} BLOCKED (#{} counted, {} excused): {} ({}), {:.0f} from the point, body {}; he stands {} ms, then "
+                             "travels again ({} counted inside {} s with under {:.0f} units of progress end the order).", Hex(a_fid), blocked,
+                             excused, what, WhyName(why), r.lastBlockDist.load(std::memory_order_relaxed),
+                             BodyText(r.lastBody.load(std::memory_order_relaxed)), MoveTuning::kBlockBackoffMs, MoveTuning::kBlocksToUnreachable,
+                             MoveTuning::kBlockWindowMs / 1000, MoveTuning::kBlockProgress);
+            else
+                spdlog::info("[move] 0x{} EXCUSED block (#{} excused, {} since the last line): {} ({}), {:.0f} from the point, body {}; not counted, "
+                             "he travels again at the next pick.", Hex(a_fid), excused, excused - b.excused, what, WhyName(why),
+                             r.lastBlockDist.load(std::memory_order_relaxed), BodyText(r.lastBody.load(std::memory_order_relaxed)));
+            if (!newCounted) b.excusedMs = a_worldMs;
+            b.blocked = blocked;
+            b.excused = excused;
+        }
         if (a_worldMs - b.lineMs < MoveTuning::kLineMs) return;
         b.lineMs = a_worldMs;
         spdlog::info("[move] 0x{} {} {}: dist {:.0f} of {:.0f},{:.0f},{:.0f}, leash {:.0f}, arrive {:.0f}; picks stand {} / travel {} / engine "
-                     "{}; Flee denied {}, Hide denied {}, displaced {}, short stops {} / waits {}, flee-only picks {}, blocks 0 (P-B).", Hex(a_fid), ModeName(b.snap.mode), PhaseName(phase), dist,
+                     "{}; Flee denied {}, Hide denied {}, displaced {}, short stops {} / short-path blocks {}, flee-only picks {}, blocks {} counted / {} "
+                     "excused.", Hex(a_fid), ModeName(b.snap.mode), PhaseName(phase), dist,
                      b.snap.points[0][0], b.snap.points[0][1], b.snap.points[0][2], b.snap.leashR, b.snap.arriveR, r.stand.load(), r.travel.load(),
-                     r.orig.load(), r.flee.load(), r.hide.load(), disp, r.shortStops.load(), r.shortHolds.load(), r.denyOnly.load());
+                     r.orig.load(), r.flee.load(), r.hide.load(), disp, r.shortStops.load(), r.shortHolds.load(), r.denyOnly.load(), blocked, excused);
     }
 
     void HeartbeatLine() {
@@ -756,6 +1020,10 @@ namespace apmf::moveorder {
                      "Flee denied {}, Hide denied {}, flee-only picks {}; foreign objects {}, busy slot reads {}.", g_strictLive.load(), t_brackets.load(),
                      g_selSeen.load(), g_selRefused.load() ? " (a foreign 'Movement Selector' was refused)" : "", t_stand.load(), t_travel.load(),
                      t_orig.load(), t_flee.load(), t_hide.load(), t_denyOnly.load(), t_foreign.load(), t_readBusy.load());
+        spdlog::info("[move] heartbeat M3: return-leaf updates under a live order {}; strict paths ended {}, failed {}; areas put back {} "
+                     "(excused {}, not after our Travel so no block {}); failures not ours to repair {}; moved frames {}.", t_m3Calls.load(),
+                     t_m3Done.load(), t_m3Fail.load(), t_m3Repaired.load(), t_m3Excused.load(), t_m3Untravelled.load(), t_m3NotOurs.load(),
+                     t_m3Anomaly.load());
         SuppressHeartbeat();
     }
 
@@ -795,6 +1063,9 @@ namespace apmf::moveorder {
                 info.passedThrough  = r.passed.load(std::memory_order_relaxed);
                 info.arrivedCount   = r.arrived.load(std::memory_order_relaxed);
                 info.displacedCount = r.displaced.load(std::memory_order_relaxed);
+                info.blockedCount    = r.blocked.load(std::memory_order_relaxed);
+                info.lastBlockWhy    = r.lastWhy.load(std::memory_order_relaxed);
+                info.displacedBlocks = r.excused.load(std::memory_order_relaxed);
             }
         }
         if (a_out && a_out->size >= APMF_API::kMoveOrderInfoV48Size) {

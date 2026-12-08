@@ -4,6 +4,30 @@ Updated 2026-11-24 (ch.8b fire once branch `feat/cast-fire-once` first; 2026-11-
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## HEAD OF WORK 2026-12-08 -- H-M1 P-B: A STAND THAT SURVIVES A FAILED PATH (ABI v48, no header change), branch `feat/hm1-pb`, NOT merged, NOT field run
+Spec MFO `Docs/research/2026-11/hm1-seat-brief.md` (4.3, 6, 7.2, 12 P-B). Agentlog `_agentlogs/apmf/hm1-pb.md`. Fable plan, Opus author; tier A review owed.
+The SEVENTH seat M3 (`core/MoveOrder.cpp` `ReturnUpdateThunk`, Return To Combat Area leaf update 0x04, chaining, in the same all-or-nothing
+install; P2 of `[Probe] bMoveProbe` chains over it). Status 5 on a strict actor's carried area: the active byte the leaf cleared is put back
+(`combatapproach::RepairActive`, shared `g_areaMx`) and the order records a BLOCK (`movelogic::Block`): 1 s back-off (phase Blocked, Stand),
+excused while his body is busy (melee attack state, knock, stagger, scripted move; a drawn bow / spell is not busy) and never counted, three
+counted inside 10 s with under 32 units of progress = Unreachable, ch.24 ends the claim `kApproachState_Unreachable` (warn). Status 0 / 4 is
+now the short stop's "path ended" signal; a short stop outside the leash is a ShortPath block. `GetMoveOrderState` fills `blockedCount`,
+`lastBlockWhy`, `displacedBlocks`. No new address (the leaf vtable row is P2's), no ABI change, MFO's header mirror unchanged.
+Host test `tools/move_order` 192 checks (O2 + ASan/UBSan; 7 planted mutants caught; +10 for review F1: a stale end after an uncarried stretch).
+Field check (MFO dev gambit row `strict.blocked`, `[Probe] bMoveProbe=1`): `[move] 7 seats installed ... P-A + P-B`, `[move] M3 on the Return To
+Combat Area leaf update`, `[move] ... BLOCKED (#1 counted ...)` within 3 s of TRAVELLING, the claim ENDED `UNREACHABLE (strict order)` with a
+SUMMARY `blocks 3 counted`, and NO `[ch.24] the engine stopped updating the bound` (EngineDropped) under any strict order. A status-5 block also
+shows `[moveprobe P2] ... RETURN PATH STATUS 5 ... area still active` (M3 put it back before P2 looked) and `[move] seat OBSERVED: M3 put back`.
+Read too: `[move] heartbeat M3` (areas put back, excused, not ours, moved frames = 0), and around each BLOCKED line the parents' re-entry (U6).
+MFO ROW SPEC (MFO `selftest/TestsStrict.cpp`, not written here): `strict.blocked`, Who::AsHeld, foe kMelee at 700, one leg Kind::Blocked R 64,
+watch 15 s. Setup as the other rows (spawn the foe, wait for combat, no lane needed); the point = HIS OWN position + (0, 0, 3000), filed through
+DevHold (`kApproach_Point | kApproach_Hold | kApproach_Strict`, param.fval 64): no navmesh reaches it, so either the path fails (PathBuild /
+PathFollow, M3) or ends under it (ShortPath). Sample `GetMoveOrderState` and `GetCombatApproachState` each tick. PASS = first phase Blocked (5)
+at most 3.0 s after the first non-Pending phase, the ch.24 state reaches `kApproachState_Unreachable` (14) within 15 s, max `blockedCount`
+seen >= 2 (the slot is cleared on the end tick), and the claim never ends `kApproachState_EngineDropped` (10). Harbinger ending the claim is the
+expected outcome (DevHold forgets it, no re-file). FAIL = EngineDropped, no Blocked in 3 s, or no Unreachable in 15 s; SKIP = NOT SERVED.
+The overall rule: no `strict.*` leg ends EngineDropped.
+
 ## HEAD OF WORK 2026-12-07 -- ch.29 AIMSOLVE SEAT FIX, branch `fix/aimsolve-seat`, NOT merged, NOT field run
 - ClickUp 1dfcuabg82n, plan `Docs/research/2026-12/aimsolve-seat-plan.md` (Fable), coded by Opus, tier A. No ABI change.
 - S1 (1.6.1170 + 1.5.97): `core/ProjectileAim.cpp` Install asked `SeatVerified` about the aim solve's START; the AimSolve ripref row verifies

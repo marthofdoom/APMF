@@ -8,7 +8,8 @@
 namespace apmf::moveorder {
 
     // kDataLoaded, BEFORE actiongate::Install (which chains its own act() over the selector vtable): verifies every row
-    // and byte guard, then writes the six vtable seats, or none.
+    // and byte guard, then writes the seven vtable seats (B1 B2 V0 V2 V3 V4, and M3 on the Return To Combat Area leaf's
+    // update, H-M1 P-B), or none.
     void Install();
 
     // Strict orders are served: the seats are in and ch.24 is installed. Any thread.
@@ -28,7 +29,11 @@ namespace apmf::moveorder {
     void ResetAll(const char* a_why);
     std::uint32_t NextGen();
 
-    // GAME THREAD (ch.24 Poll): the phase-change lines and the per-actor status line.
+    // GAME THREAD (ch.24 Poll, every sweep of a live strict order): his graph's bAnimationDriven, the scripted-move part of a
+    // block's excuse (M3 reads it on the combat thread, where the graph is never read).
+    void NoteAnimDriven(RE::FormID a_fid, bool a_animDriven);
+
+    // GAME THREAD (ch.24 Poll): the phase-change lines, the BLOCKED lines and the per-actor status line.
     void PollLines(RE::FormID a_fid, std::uint64_t a_worldMs);
     void HeartbeatLine();
 

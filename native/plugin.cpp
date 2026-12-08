@@ -195,8 +195,9 @@ namespace {
             apmf::handblock::Install();          // hand-claim block (2026-10-06): 0x0F on the Melee/Ranged/
                                                   // Shield/Torch/OneHandedBlock item vtables. BEFORE aicastseats::Install, so
                                                   // each slot still holds the engine function it compares.
-            apmf::moveorder::Install();          // ch.24 STRICT ORDER (ABI v48): six write_vfunc seats on the movement
-                                                  // selector (0x02 / 0x04) and four of its child links (0x0A). BEFORE
+            apmf::moveorder::Install();          // ch.24 STRICT ORDER (ABI v48): seven write_vfunc seats: the movement
+                                                  // selector (0x02 / 0x04), four of its child links (0x0A) and M3 on
+                                                  // the Return To Combat Area leaf's update (0x04, H-M1 P-B). BEFORE
                                                   // actiongate::Install, which chains its own act() over the selector vtable:
                                                   // each slot still holds the engine function it compares. [MoveOrder]
                                                   // bStrictOrders (default 1). All or nothing; a refusal REFUSES
