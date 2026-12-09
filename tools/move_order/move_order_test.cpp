@@ -375,11 +375,12 @@ int main() {
         CHECK(at.own && at.pos[0] == -50.0f && at.pos[1] == 7.0f);
         at = NextOrderAt(at, false, kMove_Free, junk);                          // re-filed claim (Apply): the claim's own again
         CHECK(!at.own);
-        // the pick: Step never answers for Free (the engine's own value at every seat); FreeStep keeps the leash phase
+        // the pick: Step never answers for Free; FreeStep keeps the leash phase and answers kDenyOnly (marth 2026-12-08:
+        // "Not the engines, yes to sentient AI or Gambits": the engine's Flee / Hide refused, every other seat the engine's)
         const Order free{ kMove_Free, 0, 300.0f, 24.0f };
         Runtime     f;
         CHECK(Step(free, f, 500.0f, 1) == Pick::kOrig && f.phase == kMovePhase_Pending);
-        FreeStep(free, f, 120.0f, 2);
+        CHECK(FreeStep(free, f, 120.0f, 2) == Pick::kDenyOnly);
         CHECK(f.phase == kMovePhase_Standing && f.arrivedCount == 0 && f.displacedCount == 0);
         FreeStep(free, f, 300.0f, 3);
         CHECK(f.phase == kMovePhase_Standing);
@@ -389,8 +390,25 @@ int main() {
         CHECK(f.phase == kMovePhase_Returning && f.displacedCount == 1);
         FreeStep(free, f, 200.0f, 6);
         CHECK(f.phase == kMovePhase_Standing && f.arrivedCount == 0);
+        {   // the Flee / Hide refusal under Free: inside the leash, outside it, NaN, and over a consumed renewal
+            Runtime fd;
+            for (const float d : { 0.0f, 299.0f, 300.0f, 301.0f, 5000.0f, nan }) {
+                const Pick p = FreeStep(free, fd, d, 10);
+                CHECK(p == Pick::kDenyOnly && FleeHideAnswer(p, 1) == 0 && FleeHideAnswer(p, 7) == 0 && FleeHideAnswer(p, 0) == 0);
+                CHECK(p != Pick::kStand && p != Pick::kTravel && !TravelOwned(static_cast<std::uint32_t>(p)));   // V0 / V4: the engine's
+            }
+            fd.renew = kRenewKeepStanding;
+            CHECK(FreeStep(free, fd, 10.0f, 11) == Pick::kDenyOnly && fd.renew == kRenewFresh);
+            // the seat mapping itself: only kOrig lets the engine's yes through
+            CHECK(FleeHideAnswer(Pick::kOrig, 1) == 1 && FleeHideAnswer(Pick::kOrig, 0) == 0);
+            CHECK(FleeHideAnswer(Pick::kStand, 1) == 0 && FleeHideAnswer(Pick::kTravel, 1) == 0 && FleeHideAnswer(Pick::kDenyOnly, 1) == 0);
+            // uncarried under Free answers what the strict modes answer (Uncarried is mode-blind): refused while a flee runs
+            // and the claim ranks, the engine's own while the engine's never-overridden answers pass or a higher area rules
+            CHECK(FleeHideAnswer(Uncarried(false, false, true, true), 1) == 0);
+            CHECK(FleeHideAnswer(Uncarried(true, false, true, true), 1) == 1 && FleeHideAnswer(Uncarried(false, true, true, true), 1) == 1);
+        }
         Runtime fn;
-        FreeStep(free, fn, nan, 1);
+        CHECK(FreeStep(free, fn, nan, 1) == Pick::kDenyOnly);
         CHECK(fn.phase == kMovePhase_Returning && fn.displacedCount == 0);   // NaN: outside, never counted from Pending
         Runtime fr;   // GoTo -> Free in place: the renewal is consumed, never a stand pick of ours
         fr.renew = kRenewInterrupt;

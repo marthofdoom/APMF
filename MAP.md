@@ -2296,8 +2296,10 @@ Stand pick interrupts the return leaf, which read the OLD centre at enter, then 
 `Validate` fills leashR = the claim's R and refuses any radius on Free (BadRadii; pos is not read). `StoreOrder` keeps the centre through
 `movelogic::NextOrderAt` (a point mode names its own; Free keeps the last order's; Free with no earlier order = the claim's own point:
 `Entry::orderOwnPoint` false, Poll then uses `point` / the target's position). The slot carries mode Free; `DecideNow` runs `Begin` and answers
-`Pick::kOrig` at every seat (Flee and Hide pass, as for a plain ch.24 area; no CarryNow, an uncarried pick only hurries S1), and keeps the phase
-with `movelogic::FreeStep`. **GetMoveOrderState under Free:** Pending (no pick yet); Yielded / NotCarried as under the strict modes; carried:
+the engine's own value at every seat BUT Flee and Hide, which it refuses as a strict order does (marth 2026-12-08: "Not the engines, yes to
+sentient AI or Gambits"; review F3 of 69e5e6d): a carried pick returns `movelogic::FreeStep`'s `Pick::kDenyOnly` (V0 / V4 the engine's own),
+an uncarried one answers `Uncarried` exactly as the strict modes; the seat mapping is `movelogic::FleeHideAnswer` (no CarryNow, an uncarried
+pick only hurries S1). `FreeStep` keeps the phase. **GetMoveOrderState under Free:** Pending (no pick yet); Yielded / NotCarried as under the strict modes; carried:
 Standing = inside the claim's R (fighting free there, not a stand-still), Returning = outside it (the engine's own Return To Combat Area walks
 him back; `displacedCount` counts Standing -> Returning); never Travelling / Blocked / Unreachable; `arrivedCount` stays 0. MoveSuppress and M3
 see no strict order under Free (`Strict(mode)` false: attacks are never refused, an engine return path is no block). A later order after Free:
@@ -2311,11 +2313,17 @@ GoTo with the engine's own aim kept (nothing extra; MoveSuppress refuses only ME
 `re-point interrupts`. **What breaks (P-C):** a second writer of the slot (SetOrder must only store; Poll's `Publish` writes); resetting the runtime
 anywhere but `Begin` (the renewal is read before the reset); comparing the chain by serial (`prevSerial`: two SetMoveOrder calls between two picks
 would lose the interrupt); answering the interrupt Stand more than once per order; reporting a GoTo / Kite arrival outside arriveR (F1);
-under Free, answering anything but the engine's own value, reading the Free order's `pos`, or a Free re-centring on the claim's point while an
+under Free, answering anything but the engine's own value at V0 / V4 or letting the engine's Flee / Hide through on a carried pick, reading the Free order's `pos`, or a Free re-centring on the claim's point while an
 earlier order's point exists; CarryNow writing an area whose record is not ours as written
 (drift is S1's to name) or without the 1b verdict; dropping the record's vanilla (S1's put-back would restore our old bound).
+  **Internal readers of the phase (they must read the MODE too, because Free reuses Standing / Returning as LEASH states):**
+  `channels/CombatEntry.cpp` ch.21 hold watchdog (`strict = moveInfo.mode != kMove_Free && phase in {Travelling, Standing,
+  Returning}` suspends the no-progress and arrived-idle ends; Free behaves as a plain ch.24 area there: review F1 of 69e5e6d) and
+  `channels/CombatApproach.cpp` Poll's approach state (`movePhase` Standing -> Holding, Travelling / Returning / Blocked -> Approaching; right
+  under Free too, no mode test needed). A new reader of `PhaseOf` / `GetState` decides the same question. Client side: MFO's `StrictOrderMoving`
+  must read the mode (STATUS M-1 to-build).
   Open review findings (P-C, Docs/REVIEW-BACKLOG.md): APMF-B320 (ch.23 clamp drift: no interrupt, CarryNow per pick), B321 (CarryNow Decide
-  per pick while stood), B322 (refusal lines: no suppressed count).
+  per pick while stood), B322 (refusal lines: no suppressed count), B323 (Free with a moving centre: NotCarried most picks).
 - **To add:** a mode = `Strict` / `Counts` in `MoveOrderLogic.h` (served through SetMoveOrder = the list in `SetOrder`). How an in-place order
   starts = `Renew`. Where an order's centre comes from = `NextOrderAt`; Free's phase = `FreeStep`. A child that passes = `kAskChildren`. A denied child = one `ValueThunk`
   row (`kValueSeats` + `InstallValue`). A tunable = `MoveTuning` (P-B: `kBlockBackoffMs`, `kBlockWindowMs`, `kBlocksToUnreachable`,

@@ -31,6 +31,8 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 //     context pop clears CombatState::isFleeing, the area comes back within 1 s, S1 carries it; FleeLatched keeps the refusal
 //     over that second). isFleeing is READ, never written.
 //   V4 child 4 (Return To Combat Area, the native go-to-centre): YES to travel.
+// Under kMove_Free (H-M1 P-C) only the Flee / Hide refusal holds (marth 2026-12-08: "Not the engines, yes to sentient AI or
+// Gambits"): V0 and V4 return the engine's own value, so the engine's own movement fights inside the leash.
 // Every other answer is the engine's own. Nothing is failed and no child is entered by Harbinger (no act / pop is
 // touched): the selector starts and interrupts its children exactly as it does for its own reasons. The point is the
 // centre of the actor's standard combat area, carried there by ch.24's S1 (channels/CombatApproach.cpp): travel is
@@ -470,9 +472,11 @@ namespace apmf::moveorder {
                 t_readBusy.fetch_add(1, std::memory_order_relaxed);
                 return Pick::kOrig;
             }
-            // H-M1 P-C: kMove_Free (marth 2026-12-08: "Free at the new spot") answers the engine's own value at every seat
-            // (Pick::kOrig) but runs Begin and keeps the phase (movelogic::FreeStep), so GetMoveOrderState says where he is
-            // against the leash and a later order knows it followed a Free one.
+            // H-M1 P-C: kMove_Free (marth 2026-12-08: "Free at the new spot") answers the engine's own value at every seat but
+            // Flee and Hide, which it refuses as a strict order does (marth 2026-12-08: "Not the engines, yes to sentient AI or
+            // Gambits"; carried: Pick::kDenyOnly, uncarried: Uncarried as the strict modes). It runs Begin and keeps the phase
+            // (movelogic::FreeStep), so GetMoveOrderState says where he is against the leash and a later order knows it
+            // followed a Free one.
             const bool isFree = s.mode == APMF_API::kMove_Free;
             if (!Strict(s.mode) && !isFree) return Pick::kOrig;
             Run&                r   = g_run[static_cast<std::size_t>(t_sel.slot)];
@@ -521,8 +525,8 @@ namespace apmf::moveorder {
                 std::uint64_t seen = r.fleeSeenMs.load(std::memory_order_relaxed);
                 const bool  fleeing = FleeLatched(seen, st && st->isFleeing, now);
                 r.fleeSeenMs.store(seen, std::memory_order_relaxed);
-                // Free: the engine's own answer everywhere, Flee and Hide included (a plain ch.24 area denies neither).
-                const Pick  none = isFree ? Pick::kOrig : Uncarried(passed != 0, carry == Carry::kOutranked, fleeing, s.ranks != 0);
+                // Free answers here exactly as the strict modes (marth 2026-12-08: the engine's Flee / Hide are refused).
+                const Pick  none = Uncarried(passed != 0, carry == Carry::kOutranked, fleeing, s.ranks != 0);
                 if (none == Pick::kDenyOnly) {
                     r.denyOnly.fetch_add(1, std::memory_order_relaxed);
                     t_denyOnly.fetch_add(1, std::memory_order_relaxed);
@@ -535,16 +539,16 @@ namespace apmf::moveorder {
             const float dx = p.x - tgt[0], dy = p.y - tgt[1], dz = p.z - tgt[2];
             const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
             Runtime             rt  = LoadRt(r);
-            if (isFree) {   // carried: where he is against the leash; nothing of ours moves him
-                FreeStep(Order{ s.mode, s.flags, s.leashR, s.arriveR }, rt, dist, now);
-                r.lastPick.store(static_cast<std::uint32_t>(Pick::kOrig), std::memory_order_relaxed);
+            if (isFree) {   // carried: where he is against the leash; nothing of ours moves him; Flee and Hide refused
+                const Pick free = FreeStep(Order{ s.mode, s.flags, s.leashR, s.arriveR }, rt, dist, now);
+                r.lastPick.store(static_cast<std::uint32_t>(free), std::memory_order_relaxed);
                 StoreRt(r, rt);
                 r.dist.store(dist, std::memory_order_relaxed);
                 Account(r, rt.phase, now);
                 NotePick(t_sel.fid, nullptr, false, false, now);
                 r.orig.fetch_add(1, std::memory_order_relaxed);
                 t_orig.fetch_add(1, std::memory_order_relaxed);
-                return Pick::kOrig;
+                return free;
             }
             const std::uint32_t was = rt.phase;
             // H-M1 P-B: a return path that ENDED (status 0 / 4) since the last pick, as M3 saw it. A failed one is a block,
@@ -637,14 +641,13 @@ namespace apmf::moveorder {
                 Forced(I, "YES (travel)");
                 return 1;
             } else {
-                if (Decide() == Pick::kOrig) return a;
-                if (a != 0) {
-                    Run& r = g_run[static_cast<std::size_t>(t_sel.slot)];
-                    (I == kFlee ? r.flee : r.hide).fetch_add(1, std::memory_order_relaxed);
-                    (I == kFlee ? t_flee : t_hide).fetch_add(1, std::memory_order_relaxed);
-                    Forced(I, "NO (the order beats it)");
-                }
-                return 0;
+                const std::uint32_t ans = FleeHideAnswer(Decide(), a);
+                if (ans == a) return a;   // kOrig, or the engine said no anyway
+                Run& r = g_run[static_cast<std::size_t>(t_sel.slot)];   // refused: the engine said yes
+                (I == kFlee ? r.flee : r.hide).fetch_add(1, std::memory_order_relaxed);
+                (I == kFlee ? t_flee : t_hide).fetch_add(1, std::memory_order_relaxed);
+                Forced(I, "NO (the order beats it)");
+                return ans;
             }
         }
 
@@ -1086,7 +1089,7 @@ namespace apmf::moveorder {
             b.renewSaid = true;
             spdlog::info("[move] 0x{} order #{} took over from order #{} in place: {}.", Hex(a_fid), b.snap.gen, b.prevGen,
                          kind == kRenewKindFree ? "FREE: the engine's own movement fights inside the claim's R around the last order's point "
-                                                  "(nothing of ours stands or travels him; Flee and Hide pass)"
+                                                  "(nothing of ours stands or travels him; the engine's Flee and Hide are refused)"
                          : kind == kRenewKeepStanding + 1 ? "same point and he was STANDING, so he keeps standing if he is inside the new leash "
                                                           "(no travel answer, the wait is not interrupted)"
                          : kind == kRenewInterrupt + 1 ? "the point MOVED while he travelled to the old one (or fought free around it, when the "

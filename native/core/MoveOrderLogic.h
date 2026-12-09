@@ -46,7 +46,7 @@ namespace apmf::movelogic {
         kOrig,     // every seat returns the engine's own answer
         kStand,    // child 0 (the native wait) says yes
         kTravel,   // child 4 (Return To Combat Area) says yes
-        kDenyOnly, // Flee and Hide say no, every other seat returns the engine's own answer (never travel)
+        kDenyOnly, // Flee and Hide say no, every other seat returns the engine's own answer (never travel; every carried Free pick)
     };
 
     struct Order {
@@ -241,8 +241,8 @@ namespace apmf::movelogic {
                    : kRenewFresh;
     }
 
-    // H-M1 P-C kMove_Free through SetMoveOrder (marth 2026-12-08: "Free at the new spot"). He fights free (every seat
-    // answers the engine's own value, Pick::kOrig: nothing of ours stands or travels him) but stays leashed: his ch.24 area
+    // H-M1 P-C kMove_Free through SetMoveOrder (marth 2026-12-08: "Free at the new spot"). He fights free (nothing of ours
+    // stands or travels him: every seat but Flee and Hide answers the engine's own value) but stays leashed: his ch.24 area
     // carries the LAST ORDER'S POINT with the claim's own R (Validate fills leashR = the claim's R and refuses a radius on
     // Free). Where that centre is after SetMoveOrder stores `a_mode` on a claim whose current centre is `a_had`
     // (`a_set` false = no order was set since the claim was filed: the implicit Stand at the claim's own point):
@@ -257,7 +257,12 @@ namespace apmf::movelogic {
         return a_set ? a_had : OrderAt{};
     }
 
-    // One CARRIED pick under kMove_Free (the area carries the Free centre): the answer is always Pick::kOrig (the caller's).
+    // One CARRIED pick under kMove_Free (the area carries the Free centre). The answer is always Pick::kDenyOnly (marth
+    // 2026-12-08: "Not the engines, yes to sentient AI or Gambits"): Flee and Hide are refused exactly as under a strict
+    // order, every other seat (Essential Down, Return To Combat Area) returns the engine's own value. An UNCARRIED pick under
+    // Free answers what the strict modes answer there (Uncarried: Flee and Hide refused only while a flee already runs).
+    // The client's own flee / hide (a scripted or package flee, a sentient-AI or gambit decision) never goes through these
+    // seats and is not touched.
     // GetMoveOrderState's phase under Free says where he is against the leash, never what of ours moves him:
     //   Standing  = inside the claim's R (fighting free there; "standing" is the leash state, not a stand-still),
     //   Returning = outside it (the engine's own Return To Combat Area walks him back): displacedCount counts each
@@ -265,13 +270,18 @@ namespace apmf::movelogic {
     // Pending (no pick yet), Yielded and NotCarried are reported exactly as under the strict modes (the caller's uncarried
     // road). Never Travelling, Blocked or Unreachable, and arrivedCount stays 0 (Free has no arrival). A renewal is
     // consumed (nothing of ours runs).
-    inline void FreeStep(const Order& a_o, Runtime& a_r, float a_dist, std::uint64_t a_now) {
+    inline Pick FreeStep(const Order& a_o, Runtime& a_r, float a_dist, std::uint64_t a_now) {
         using namespace APMF_API;
         a_r.renew         = kRenewFresh;
         const bool inside = a_dist <= a_o.leashR;   // a NaN distance is outside
         if (!inside && a_r.phase == kMovePhase_Standing) ++a_r.displacedCount;
         SetPhase(a_r, inside ? kMovePhase_Standing : kMovePhase_Returning, a_now);
+        return Pick::kDenyOnly;
     }
+
+    // What the Flee (child 2) and Hide (child 3) value seats answer for one pick, given the engine's own value: any pick but
+    // kOrig refuses them (a strict order's Stand / Travel, the uncarried kDenyOnly, and every carried kMove_Free pick).
+    constexpr std::uint32_t FleeHideAnswer(Pick a_pick, std::uint32_t a_engine) { return a_pick == Pick::kOrig ? a_engine : 0; }
 
     // One pick: the actor is `a_dist` from the current target, which his combat area carries. `a_returnEnded` = a
     // Return To Combat Area path he followed has ended since the last pick (status 0 or 4, M3 saw it). `a_busy` = his body
