@@ -286,10 +286,32 @@ int main() {
         int travels = 0;
         for (int i = 0; i < 100; ++i) travels += Step(tighter, k, 50.0f, 4 + i) == Pick::kTravel;
         CHECK(travels == 0 && k.displacedCount == 0);
-        // the same with mode GoTo / Kite: he already holds the point, arrival is reported once
+        // the same with mode GoTo / Kite (review F1 of 214285c): kept standing ONLY inside arriveR, where it is an arrival
+        // (reported once); between arriveR and leashR he travels in, and nothing is reported until he is within arriveR
         for (const auto mode : { kMove_GoTo, kMove_Kite }) {
-            Runtime g = renewed(held, S, true);
-            CHECK(Step(Order{ mode, 0, 64.0f, 24.0f }, g, 50.0f, 5) == Pick::kStand && g.arrivedCount == 1);
+            const Order go{ mode, 0, 64.0f, 24.0f };
+            Runtime     g = renewed(held, S, true);
+            CHECK(Step(go, g, 50.0f, 5) == Pick::kTravel && g.phase == kMovePhase_Travelling && g.arrivedCount == 0 &&
+                  g.renew == kRenewFresh && g.displacedCount == 0);
+            CHECK(Step(go, g, 30.0f, 6) == Pick::kTravel && g.arrivedCount == 0);
+            CHECK(Step(go, g, 24.0f, 7) == Pick::kStand && g.phase == kMovePhase_Standing && g.arrivedCount == 1);
+            CHECK(Step(go, g, 20.0f, 8) == Pick::kStand && g.arrivedCount == 1);
+            Runtime h = renewed(held, S, true);
+            CHECK(Step(go, h, 20.0f, 5) == Pick::kStand && h.phase == kMovePhase_Standing && h.arrivedCount == 1);
+        }
+        // Stand -> GoTo on the SAME point, standing outside arriveR (a lunge left him at 40 under leash 64): it must travel
+        {
+            Runtime sd;
+            CHECK(Step(stand, sd, 20.0f, 1) == Pick::kStand);
+            CHECK(Step(stand, sd, 40.0f, 2) == Pick::kStand && sd.phase == kMovePhase_Standing);
+            CHECK(Renew(true, sd.phase, S, true) == kRenewKeepStanding);
+            const Order go{ kMove_GoTo, 0, 64.0f, 24.0f };
+            Runtime     g = renewed(sd, S, true);
+            CHECK(Step(go, g, 40.0f, 3) == Pick::kTravel && g.phase == kMovePhase_Travelling && g.arrivedCount == 0);
+            int early = 0;
+            for (int i = 0; i < 10; ++i) early += Step(go, g, 39.0f - i, 4 + i) != Pick::kTravel || g.arrivedCount != 0;
+            CHECK(early == 0);   // 39..30: all outside arriveR 24
+            CHECK(Step(go, g, 23.0f, 20) == Pick::kStand && g.arrivedCount == 1);
         }
         // kept, but the new leash is smaller than where he stands: by distance (travel, not counted as displaced)
         Runtime out = renewed(held, S, true);
@@ -328,6 +350,73 @@ int main() {
         // a counted block's back-off is the old order's: the new one starts with none (Reset), so nothing waits
         Runtime bk = renewed(tr, T, false);
         CHECK(bk.retryAtMs == 0 && bk.blockN == 0);
+    }
+    {   // H-M1 P-C kMove_Free through SetMoveOrder (marth 2026-12-08: "Free at the new spot").
+        Order out;
+        // R from the claim: a zero leashR is the claim's R, arriveR the default; any radius on Free is refused (BadRadii)
+        auto fo = Ord(kMove_Free);
+        CHECK(Validate(&fo, 300.0f, kMoveCaps_Strict, out) == kMoveOrder_Ok && out.mode == kMove_Free && out.leashR == 300.0f &&
+              out.arriveR == 24.0f);
+        CHECK(V(kMove_Free, [](auto& o) { o.leashR = 100.0f; }) == kMoveOrder_BadRadii);
+        CHECK(V(kMove_Free, [](auto& o) { o.arriveR = 30.0f; }) == kMoveOrder_BadRadii);
+        CHECK(V(kMove_Free, [=](auto& o) { o.pos[0] = nan; }) == kMoveOrder_Ok);   // pos is not read for Free
+        CHECK(V(kMove_Free, [](auto& o) { o.flags = kMove_AttackInPlace; }) == kMoveOrder_BadFlags);
+        // the point: carried from the last GoTo; Free after Free keeps it; no earlier order = the claim's own point
+        const float p1[3] = { 100.0f, 200.0f, 30.0f }, p2[3] = { -50.0f, 7.0f, 1.0f }, junk[3] = { 9e9f, 9e9f, 9e9f };
+        OrderAt at = NextOrderAt(OrderAt{}, false, kMove_Free, junk);
+        CHECK(!at.own);                                                        // no earlier order: the claim's point
+        at = NextOrderAt(at, true, kMove_GoTo, p1);
+        CHECK(at.own && at.pos[0] == 100.0f && at.pos[1] == 200.0f && at.pos[2] == 30.0f);
+        at = NextOrderAt(at, true, kMove_Free, junk);
+        CHECK(at.own && at.pos[0] == 100.0f && at.pos[1] == 200.0f && at.pos[2] == 30.0f);   // the last GoTo's point
+        at = NextOrderAt(at, true, kMove_Free, junk);
+        CHECK(at.own && at.pos[0] == 100.0f);                                   // Free after Free: unchanged
+        at = NextOrderAt(at, true, kMove_Stand, p2);
+        CHECK(at.own && at.pos[0] == -50.0f && at.pos[1] == 7.0f);
+        at = NextOrderAt(at, false, kMove_Free, junk);                          // re-filed claim (Apply): the claim's own again
+        CHECK(!at.own);
+        // the pick: Step never answers for Free (the engine's own value at every seat); FreeStep keeps the leash phase
+        const Order free{ kMove_Free, 0, 300.0f, 24.0f };
+        Runtime     f;
+        CHECK(Step(free, f, 500.0f, 1) == Pick::kOrig && f.phase == kMovePhase_Pending);
+        FreeStep(free, f, 120.0f, 2);
+        CHECK(f.phase == kMovePhase_Standing && f.arrivedCount == 0 && f.displacedCount == 0);
+        FreeStep(free, f, 300.0f, 3);
+        CHECK(f.phase == kMovePhase_Standing);
+        FreeStep(free, f, 301.0f, 4);
+        CHECK(f.phase == kMovePhase_Returning && f.displacedCount == 1 && f.phaseSinceMs == 4);
+        FreeStep(free, f, 350.0f, 5);
+        CHECK(f.phase == kMovePhase_Returning && f.displacedCount == 1);
+        FreeStep(free, f, 200.0f, 6);
+        CHECK(f.phase == kMovePhase_Standing && f.arrivedCount == 0);
+        Runtime fn;
+        FreeStep(free, fn, nan, 1);
+        CHECK(fn.phase == kMovePhase_Returning && fn.displacedCount == 0);   // NaN: outside, never counted from Pending
+        Runtime fr;   // GoTo -> Free in place: the renewal is consumed, never a stand pick of ours
+        fr.renew = kRenewInterrupt;
+        FreeStep(free, fr, 50.0f, 1);
+        CHECK(fr.renew == kRenewFresh && fr.interrupts == 0);
+        // Free -> GoTo: what Free ran was the engine's own (prevFree). Moved point: ONE stand pick interrupts any path to
+        // the old centre (the engine's Return To Combat Area read it at enter), then travel; same point: by distance; never
+        // KeepStanding (nothing of ours stood him)
+        constexpr auto O = static_cast<std::uint32_t>(Pick::kOrig);
+        CHECK(Renew(true, kMovePhase_Standing, O, false, true) == kRenewInterrupt);
+        CHECK(Renew(true, kMovePhase_Returning, O, false, true) == kRenewInterrupt);
+        CHECK(Renew(true, kMovePhase_Standing, O, true, true) == kRenewFresh);
+        CHECK(Renew(true, kMovePhase_NotCarried, O, false, true) == kRenewInterrupt);
+        CHECK(Renew(false, kMovePhase_Standing, O, false, true) == kRenewFresh);   // not in place: a new claim
+        const Order go{ kMove_GoTo, 0, 64.0f, 24.0f };
+        Runtime     g;
+        g.renew = Renew(true, f.phase, O, false, true);
+        CHECK(Step(go, g, 400.0f, 10) == Pick::kStand && g.phase == kMovePhase_Travelling && g.interrupts == 1 && g.arrivedCount == 0);
+        CHECK(Step(go, g, 400.0f, 11) == Pick::kTravel && g.interrupts == 1);
+        CHECK(Step(go, g, 20.0f, 12) == Pick::kStand && g.arrivedCount == 1 && g.interrupts == 1);
+        Runtime gs;   // same point, inside R but outside arriveR: travels (no keep-standing), arrival only within arriveR
+        gs.renew = Renew(true, kMovePhase_Standing, O, true, true);
+        CHECK(Step(go, gs, 100.0f, 10) == Pick::kTravel && gs.arrivedCount == 0 && gs.interrupts == 0);
+        Runtime gi;   // moved onto where he already is (inside arriveR): no interrupt, the arrival
+        gi.renew = Renew(true, kMovePhase_Standing, O, false, true);
+        CHECK(Step(go, gi, 10.0f, 10) == Pick::kStand && gi.interrupts == 0 && gi.arrivedCount == 1);
     }
     {   // The return's mean: a return that has not ended, or ended elsewhere, is in no mean (2026-11-25: "walked back 1, mean 9766").
         WalkBack w;

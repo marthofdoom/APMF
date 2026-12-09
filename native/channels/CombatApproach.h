@@ -85,7 +85,8 @@ namespace apmf::combatapproach {
     // it against the order's slot (CarryOf). Shared g_entryMx, then unique g_areaMx (S1's order).
     bool CarryNow(RE::CombatController* a_ctl, RE::Actor* a_actor);
     // H-M1 P-C. GAME THREAD (SetMoveOrder): the strict claim `a_h` carries this validated order (radii already defaulted)
-    // under the new order sequence `a_gen` from its next sweep. False = not a strict claim that is still live.
+    // under the new order sequence `a_gen` from its next sweep. False = not a strict claim that is still live. kMove_Free
+    // does not read `a_pos`: it keeps the last order's point (the claim's own when none was set; movelogic::NextOrderAt).
     bool StoreOrder(APMF_API::Handle a_h, std::uint32_t a_mode, std::uint32_t a_flags, float a_leashR, float a_arriveR,
                     const float* a_pos, std::uint32_t a_gen);
     // The live claim `h` (from its first sweep on): its flags and R. Any thread (shared lock).

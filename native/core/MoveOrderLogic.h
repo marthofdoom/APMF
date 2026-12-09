@@ -222,15 +222,55 @@ namespace apmf::movelogic {
     //     carried pick answers Stand ONCE (the selector stores 0 and interrupts the path), the next one travels to the
     //     new centre. At most one pick (0.25 s) per re-point in flight.
     //   kFresh: everything else (by distance, as any new order).
+    // KeepStanding keeps him standing only where the new order would stand him: inside leashR for Stand, inside arriveR
+    // for GoTo / Kite (their arrival is `dist <= arriveR`, review F1 of 214285c); anything farther goes by distance.
+    // `a_prevFree`: the order this one replaced was kMove_Free (marth 2026-12-08: "Free at the new spot"). Under Free the
+    // engine's own picks ran, its own Return To Combat Area included, whose leaf read the Free centre (the last order's
+    // point) at enter: a moved point interrupts that path once (kInterrupt), the same point needs nothing (kFresh). Nothing
+    // of ours stood him, so never kKeepStanding.
     enum Renewal : std::uint32_t { kRenewFresh = 0, kRenewKeepStanding = 1, kRenewInterrupt = 2 };
-    constexpr std::uint32_t Renew(bool a_inPlace, std::uint32_t a_prevPhase, std::uint32_t a_prevPick, bool a_samePoint) {
+    constexpr std::uint32_t Renew(bool a_inPlace, std::uint32_t a_prevPhase, std::uint32_t a_prevPick, bool a_samePoint,
+                                  bool a_prevFree = false) {
         using namespace APMF_API;
         if (!a_inPlace) return kRenewFresh;
+        if (a_prevFree) return a_samePoint ? kRenewFresh : kRenewInterrupt;
         if (a_samePoint) return a_prevPhase == kMovePhase_Standing ? kRenewKeepStanding : kRenewFresh;
         return a_prevPick == static_cast<std::uint32_t>(Pick::kTravel) &&
                        (a_prevPhase == kMovePhase_Travelling || a_prevPhase == kMovePhase_Returning)
                    ? kRenewInterrupt
                    : kRenewFresh;
+    }
+
+    // H-M1 P-C kMove_Free through SetMoveOrder (marth 2026-12-08: "Free at the new spot"). He fights free (every seat
+    // answers the engine's own value, Pick::kOrig: nothing of ours stands or travels him) but stays leashed: his ch.24 area
+    // carries the LAST ORDER'S POINT with the claim's own R (Validate fills leashR = the claim's R and refuses a radius on
+    // Free). Where that centre is after SetMoveOrder stores `a_mode` on a claim whose current centre is `a_had`
+    // (`a_set` false = no order was set since the claim was filed: the implicit Stand at the claim's own point):
+    //   a point mode names its own (`a_pos`); Free keeps the last order's; Free with no earlier order: the claim's own.
+    // `own` false = the claim's own point (the declared point, or the target's position for a reference claim).
+    struct OrderAt {
+        bool  own = false;
+        float pos[3]{};
+    };
+    constexpr OrderAt NextOrderAt(const OrderAt& a_had, bool a_set, std::uint32_t a_mode, const float* a_pos) {
+        if (a_mode != APMF_API::kMove_Free) return OrderAt{ true, { a_pos[0], a_pos[1], a_pos[2] } };
+        return a_set ? a_had : OrderAt{};
+    }
+
+    // One CARRIED pick under kMove_Free (the area carries the Free centre): the answer is always Pick::kOrig (the caller's).
+    // GetMoveOrderState's phase under Free says where he is against the leash, never what of ours moves him:
+    //   Standing  = inside the claim's R (fighting free there; "standing" is the leash state, not a stand-still),
+    //   Returning = outside it (the engine's own Return To Combat Area walks him back): displacedCount counts each
+    //               Standing -> Returning.
+    // Pending (no pick yet), Yielded and NotCarried are reported exactly as under the strict modes (the caller's uncarried
+    // road). Never Travelling, Blocked or Unreachable, and arrivedCount stays 0 (Free has no arrival). A renewal is
+    // consumed (nothing of ours runs).
+    inline void FreeStep(const Order& a_o, Runtime& a_r, float a_dist, std::uint64_t a_now) {
+        using namespace APMF_API;
+        a_r.renew         = kRenewFresh;
+        const bool inside = a_dist <= a_o.leashR;   // a NaN distance is outside
+        if (!inside && a_r.phase == kMovePhase_Standing) ++a_r.displacedCount;
+        SetPhase(a_r, inside ? kMovePhase_Standing : kMovePhase_Returning, a_now);
     }
 
     // One pick: the actor is `a_dist` from the current target, which his combat area carries. `a_returnEnded` = a
@@ -248,7 +288,8 @@ namespace apmf::movelogic {
         if (a_r.renew != kRenewFresh) {   // H-M1 P-C: the first carried pick of an order that replaced another in place
             const std::uint32_t rn = a_r.renew;
             a_r.renew              = kRenewFresh;
-            if (rn == kRenewKeepStanding && a_dist <= a_o.leashR) {
+            // Stand: anywhere inside the leash. GoTo / Kite: only inside arriveR (an arrival); farther, by distance below.
+            if (rn == kRenewKeepStanding && a_dist <= (Counts(a_o.mode) ? a_o.arriveR : a_o.leashR)) {
                 if (Counts(a_o.mode) && a_r.arrivedCount == 0) a_r.arrivedCount = 1;   // he holds the point already
                 SetPhase(a_r, kMovePhase_Standing, a_now);
                 return Pick::kStand;
@@ -329,6 +370,9 @@ namespace apmf::movelogic {
         if ((a_o->flags & ~served) != 0 || a_o->faceTarget != 0) return kMoveOrder_BadFlags;
         for (const auto w : a_o->reserved)
             if (w != 0) return kMoveOrder_BadFlags;
+        // kMove_Free (marth 2026-12-08: "Free at the new spot") fights inside the claim's own R around the last order's
+        // point: it names no radius of its own. A radius on it is refused, never quietly dropped.
+        if (a_o->mode == kMove_Free && (a_o->leashR != 0.0f || a_o->arriveR != 0.0f)) return kMoveOrder_BadRadii;
         a_out = Order{ a_o->mode, a_o->flags, a_o->leashR == 0.0f ? a_claimR : a_o->leashR,
                        a_o->arriveR == 0.0f ? MoveTuning::kDefaultArriveR : a_o->arriveR };
         if (!RadiiOk(a_out.leashR, a_out.arriveR)) return kMoveOrder_BadRadii;

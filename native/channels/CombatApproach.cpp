@@ -284,6 +284,8 @@ namespace {
         float            orderLeashR  = 0.0f;
         float            orderArriveR = 0.0f;
         RE::NiPoint3     orderPoint{};
+        bool             orderOwnPoint = false;   // orderPoint is the centre; false = the claim's own point (a kMove_Free with no
+                                                  //   earlier order, movelogic::NextOrderAt)
         // ABI v39 (kApproach_Point): the declared centre, and the actor's cell space as of the first sweep after the
         // claim applied (nullptr until then). The point means nothing in any other space.
         RE::NiPoint3     point{};
@@ -1209,6 +1211,7 @@ namespace apmf::combatapproach {
             std::uint32_t orderMode = APMF_API::kMove_Stand, orderFlags = 0;
             float         orderLeashR = 0.0f, orderArriveR = 0.0f;
             RE::NiPoint3  orderPoint{};
+            bool          orderOwnPoint = false;
             {
                 std::unique_lock lk(g_entryMx);
                 const auto it = g_entries.find(id);
@@ -1238,6 +1241,7 @@ namespace apmf::combatapproach {
                 orderLeashR  = e.orderLeashR;
                 orderArriveR = e.orderArriveR;
                 orderPoint   = e.orderPoint;
+                orderOwnPoint = e.orderOwnPoint;
             }
             const bool isPoint = (flags & APMF_API::kApproach_Point) != 0;
 
@@ -1292,8 +1296,9 @@ namespace apmf::combatapproach {
                 continue;
             }
 
-            // H-M1 P-C: a strict claim's goal is its order's point (SetMoveOrder), clamped by a ch.23 leash below like the claim's.
-            const RE::NiPoint3 posXReal = orderSet ? orderPoint : isPoint ? point : x->GetPosition();
+            // H-M1 P-C: a strict claim's goal is its order's point (SetMoveOrder; a Free order keeps the last order's, or the
+            // claim's own when none was set), clamped by a ch.23 leash below like the claim's.
+            const RE::NiPoint3 posXReal = orderSet && orderOwnPoint ? orderPoint : isPoint ? point : x->GetPosition();
             // The bound's radius: a strict order's leashR (S1 writes it as the area's radius, so the engine's own clamp cuts
             // dodges at the leash), else the claim's R. R alone stays the ch.23 leash test's radius (hm1-seat-brief 7.3).
             const float        boundR   = orderSet ? orderLeashR : radius;
@@ -1682,12 +1687,16 @@ namespace apmf::combatapproach {
         std::unique_lock lk(g_entryMx);
         for (auto& [id, e] : g_entries) {
             if (e->owner != a_h || e->released || e->ending || e->moveGen == 0) continue;
+            // kMove_Free (marth 2026-12-08: "Free at the new spot") keeps the last order's point; a point mode names its own.
+            const apmf::movelogic::OrderAt had{ e->orderOwnPoint, { e->orderPoint.x, e->orderPoint.y, e->orderPoint.z } };
+            const apmf::movelogic::OrderAt at = apmf::movelogic::NextOrderAt(had, e->orderSet, a_mode, a_pos);
+            e->orderOwnPoint = at.own;
+            e->orderPoint    = RE::NiPoint3{ at.pos[0], at.pos[1], at.pos[2] };
             e->orderSet     = true;
             e->orderMode    = a_mode;
             e->orderFlags   = a_flags;
             e->orderLeashR  = a_leashR;
             e->orderArriveR = a_arriveR;
-            e->orderPoint   = RE::NiPoint3{ a_pos[0], a_pos[1], a_pos[2] };
             e->moveGen      = a_gen;
             return true;
         }
