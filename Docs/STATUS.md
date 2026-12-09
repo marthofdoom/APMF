@@ -11,6 +11,8 @@ Fable plan, Opus author, Opus tier-3 review; closing round (F1 fix, Free per mar
 Second closing round (`_agentlogs/apmf/hm1-pc-fix2.md`, review `_agentlogs/apmf/review-hm1-pc-2.md` of 69e5e6d, nothing above SEV-3): F3 Free
 refuses the engine's Flee / Hide (marth's ruling below), F1 the ch.21 hold watchdog reads the mode, F2 REFERENCE + the M-1 note, F4 / F5 row
 wording, F6 backlog APMF-B323.
+Merged to main as 3dcf626 (review-hm1-pc-3: MERGE, nothing above SEV-3). Follow-up branch `fix/free-flee-hole` (`_agentlogs/apmf/free-flee-hole.md`,
+NOT merged): review-hm1-pc-3 F1 (the uncarried Flee / Hide hole, every mode) closed in `movelogic::Uncarried`, F2 docs, F3 backlog APMF-B324.
 No new seat, no address, no ABI change (the v48 header from P-A is final; APMF_API.h md5 4e33117d0817357ab1993a026cb73cd7 = MFO's mirror).
 `SetMoveOrder` (game thread) now serves `kMove_Free`, `kMove_Stand`, `kMove_GoTo`, `kMove_Kite` IN PLACE on a strict ch.24 claim: no re-file, no
 arbitration pass. Disengage and Path still answer `kMoveOrder_ModeNotServed`; every refusal is a `[move] SetMoveOrder REFUSED (result N)` warn
@@ -33,9 +35,14 @@ Unreachable; `arrivedCount` stays 0 (Free has no arrival). An order after Free: 
 centre, then travel; same point -> by distance (never "keeps standing": nothing of Harbinger's stood him).
 **FLEE / HIDE UNDER FREE (marth 2026-12-08, asked whether a follower under Free may flee or hide when the engine wants, verbatim: "Not the
 engines, yes to sentient AI or Gambits").** The Movement Selector's Flee (child 2) and Hide (child 3) answer the same NO under Free as under the
-strict modes: a carried Free pick is `Pick::kDenyOnly` (`movelogic::FreeStep`), an uncarried one `Uncarried` exactly as the strict modes (refused
-while a flee already runs and the claim ranks; the engine's own while Essential Down / flight / water pass or a higher area rules); the seat
-mapping is `movelogic::FleeHideAnswer`. SUMMARY's `Flee denied N, Hide denied N` count them under Free too. A client's own flee or hide never
+strict modes: a carried Free pick is `Pick::kDenyOnly` (`movelogic::FreeStep`), an uncarried one `Uncarried` exactly as the strict modes. EXACTLY
+WHAT IS REFUSED WHEN (fix/free-flee-hole, review-hm1-pc-3 F1 / F2; the wording before it overstated the deny: an uncarried pick refused only while
+a flee was latched, so the engine's Hide passed on every uncarried pick and the first Flee passed once, in EVERY mode): the engine's Flee and Hide
+are refused on EVERY movement pick of an order in force, every mode (Stand, GoTo, Kite, Free), carried or not, from the first pick (a new order,
+a re-point, CarryNow refused or missed, an area the engine switched off, a flee that began before the order, a passed Flight / Exit Water: Exit
+Water is child 5, asked after Flee and Hide, so their engine yes would otherwise have won). They pass ONLY while the order is not in force: a
+higher-priority area is current (a package's HoldPosition, "they force, they win") or the claim does not rank (`Snapshot::ranks` = 0: Harbinger
+1b stood it down, or S1 has not judged a new claim yet); then every seat is the engine's. The seat mapping is `movelogic::FleeHideAnswer`. SUMMARY's `Flee denied N, Hide denied N` count them under Free too. A client's own flee or hide never
 goes through these seats. **MFO's own flee / retreat / hide / disengage roads (verified read-only on MFO origin/main 108b8068): NONE uses the
 selector's Flee or Hide link, so none is blocked by this:**
   | MFO road | how it reaches the engine | under a strict order or Free |
@@ -47,7 +54,11 @@ selector's Flee or Hide link, so none is blocked by this:**
   | the engine's own confidence / morale flee of a follower | no MFO road (`EngageOnSight.cpp:261` only READS Confidence) | refused: intended (the ruling) |
   | `Evaluator.cpp:143` FoeIsFleeing | reads a FOE's isFleeing | unaffected |
 Host test `tools/move_order` 284 checks (O2 + ASan/UBSan; planted mutants of F1, Free's point carry, Free's renewal and Free's displaced count
-all caught; fix2: FreeStep answering kOrig (9 failures) and FleeHideAnswer passing kDenyOnly (8 failures) caught).
+all caught; fix2: FreeStep answering kOrig (9 failures) and FleeHideAnswer passing kDenyOnly (8 failures) caught). fix/free-flee-hole: 4869
+checks (a routing matrix: Stand / GoTo / Kite / Free x carried / not carried / passed Flight / passed Exit Water / CarryNow missed / area off /
+higher area x ranks x 5 distances x the first six picks of a fresh order, Flee and Hide); mutants: the old latch-only gate (611 failures),
+outranked ignored (122), ranks ignored (602), Free carried kOrig (39), kDenyOnly passing (647), a strict first pick kOrig (53), an engine no
+turned yes (726), all caught.
 **ch.21 hold watchdog under Free (review F1 of 69e5e6d):** `channels/CombatEntry.cpp` suspends the no-progress and arrived-idle ends only for a
 strict order (`mode != kMove_Free`); under Free they run as for a plain ch.24 area.
 Field lines: `[move] 0x.. order #N PUBLISHED: GoTo at x,y,z, leash L, arrive A (claim h=.., slot ..), replacing order #M in place`, `[move] 0x..

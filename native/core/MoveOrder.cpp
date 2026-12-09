@@ -26,13 +26,15 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // order for a value (vfunc 0x0A) and takes the first non-zero one (pick AE 0x85AEE0 / SE 0x7C4080 / 1.7.104 0x870110).
 // While an order stands on an actor Harbinger answers four of those questions, for that actor only:
 //   V0 child 0 (Essential Down, a native 10000 s wait): YES to stand.
-//   V2 child 2 (Flee), V3 child 3 (Hide): NO. Also while a flee that began before the order was carried keeps his area
-//     switched off (kDenyOnly: nothing else is answered; the selector drops Flee at its next re-pick, the engine's own
-//     context pop clears CombatState::isFleeing, the area comes back within 1 s, S1 carries it; FleeLatched keeps the refusal
-//     over that second). isFleeing is READ, never written.
+//   V2 child 2 (Flee), V3 child 3 (Hide): NO. Also on EVERY pick whose area does not carry the order (kDenyOnly: nothing
+//     else is answered; movelogic::Uncarried): a new order or re-point before the area carries it, a flee that began before
+//     the order and switched his area off (the selector drops Flee at its next re-pick), a Flight / Exit Water yes (Exit
+//     Water, child 5, comes after Flee and Hide, so their engine yes would otherwise win). Only an order not in force (a
+//     higher-priority area current, or the claim does not rank) lets the engine's Flee / Hide through.
 //   V4 child 4 (Return To Combat Area, the native go-to-centre): YES to travel.
 // Under kMove_Free (H-M1 P-C) only the Flee / Hide refusal holds (marth 2026-12-08: "Not the engines, yes to sentient AI or
-// Gambits"): V0 and V4 return the engine's own value, so the engine's own movement fights inside the leash.
+// Gambits"), on carried and uncarried picks alike: V0 and V4 return the engine's own value, so the engine's own movement
+// fights inside the leash.
 // Every other answer is the engine's own. Nothing is failed and no child is entered by Harbinger (no act / pop is
 // touched): the selector starts and interrupts its children exactly as it does for its own reasons. The point is the
 // centre of the actor's standard combat area, carried there by ch.24's S1 (channels/CombatApproach.cpp): travel is
@@ -160,7 +162,6 @@ namespace apmf::moveorder {
             std::atomic<std::uint32_t> denyOnly{ 0 };
             std::atomic<std::uint32_t> shortEnds{ 0 }, shortStops{ 0 }, shortHolds{ 0 };
             std::atomic<float>         refDist{ 0.0f }, stopError{ 0.0f };
-            std::atomic<std::uint64_t> fleeSeenMs{ 0 };   // the last uncarried pick that really saw isFleeing (0 = none)
             // H-M1 P-B: blocks (movelogic::Block; written by the pick AND by M3, both on the actor's own combat thread)
             std::atomic<std::uint64_t> retryAtMs{ 0 };
             std::atomic<std::uint32_t> blocked{ 0 }, excused{ 0 }, lastWhy{ 0 }, blockN{ 0 };
@@ -344,7 +345,6 @@ namespace apmf::moveorder {
             a_r.hurried.store(false, std::memory_order_relaxed);
             a_r.refDist.store(0.0f, std::memory_order_relaxed);
             a_r.stopError.store(0.0f, std::memory_order_relaxed);
-            a_r.fleeSeenMs.store(0, std::memory_order_relaxed);
             a_r.seenSerial.store(a_serial, std::memory_order_release);
         }
 
@@ -474,7 +474,8 @@ namespace apmf::moveorder {
             }
             // H-M1 P-C: kMove_Free (marth 2026-12-08: "Free at the new spot") answers the engine's own value at every seat but
             // Flee and Hide, which it refuses as a strict order does (marth 2026-12-08: "Not the engines, yes to sentient AI or
-            // Gambits"; carried: Pick::kDenyOnly, uncarried: Uncarried as the strict modes). It runs Begin and keeps the phase
+            // Gambits"; carried: Pick::kDenyOnly, uncarried: Uncarried as the strict modes, so no pick lets them through while
+            // the order is in force). It runs Begin and keeps the phase
             // (movelogic::FreeStep), so GetMoveOrderState says where he is against the leash and a later order knows it
             // followed a Free one.
             const bool isFree = s.mode == APMF_API::kMove_Free;
@@ -521,12 +522,10 @@ namespace apmf::moveorder {
                 Account(r, passed || carry == Carry::kOutranked ? APMF_API::kMovePhase_Yielded : APMF_API::kMovePhase_NotCarried, now);
                 r.orig.fetch_add(1, std::memory_order_relaxed);
                 t_orig.fetch_add(1, std::memory_order_relaxed);
-                const auto* st   = who.ctl->state;
-                std::uint64_t seen = r.fleeSeenMs.load(std::memory_order_relaxed);
-                const bool  fleeing = FleeLatched(seen, st && st->isFleeing, now);
-                r.fleeSeenMs.store(seen, std::memory_order_relaxed);
-                // Free answers here exactly as the strict modes (marth 2026-12-08: the engine's Flee / Hide are refused).
-                const Pick  none = Uncarried(passed != 0, carry == Carry::kOutranked, fleeing, s.ranks != 0);
+                // Every mode, Free included (marth 2026-12-08: "Not the engines"): the engine's Flee / Hide are refused on this
+                // pick whatever made it uncarried (a passed Flight / Exit Water included: Exit Water is asked after them), unless
+                // the order is not in force (a higher-priority area, or the claim does not rank).
+                const Pick  none = Uncarried(carry == Carry::kOutranked, s.ranks != 0);
                 if (none == Pick::kDenyOnly) {
                     r.denyOnly.fetch_add(1, std::memory_order_relaxed);
                     t_denyOnly.fetch_add(1, std::memory_order_relaxed);
@@ -943,7 +942,7 @@ namespace apmf::moveorder {
             spdlog::info("[move] 0x{} order #{} SUMMARY ({}): {} for {} ms; travelling {} / standing {} / returning {} / yielded {} / not "
                          "carried {} ms; picks stand {} / travel {} / engine {}; max dist while standing {:.0f}, last arrival at {:.0f}; "
                          "displaced {}, walked back {} (mean {} ms, {} ms in an unfinished return); Flee denied {}, Hide denied {}, essential down {}; "
-                         "short stops accepted {} (last at {:.0f}), short-path blocks {}, flee-only picks {}; blocks {} counted / {} excused "
+                         "short stops accepted {} (last at {:.0f}), short-path blocks {}, uncarried deny-only picks {}; blocks {} counted / {} excused "
                          "(last why {}); re-point interrupts {}{}.",
                          Hex(a_fid), b.snap.gen, a_why, ModeName(b.snap.mode), a_worldMs - b.publishedMs, ms(APMF_API::kMovePhase_Travelling),
                          ms(APMF_API::kMovePhase_Standing), ms(APMF_API::kMovePhase_Returning), ms(APMF_API::kMovePhase_Yielded),
@@ -1171,7 +1170,7 @@ namespace apmf::moveorder {
         if (a_worldMs - b.lineMs < MoveTuning::kLineMs) return;
         b.lineMs = a_worldMs;
         spdlog::info("[move] 0x{} {} {}: dist {:.0f} of {:.0f},{:.0f},{:.0f}, leash {:.0f}, arrive {:.0f}; picks stand {} / travel {} / engine "
-                     "{}; Flee denied {}, Hide denied {}, displaced {}, short stops {} / short-path blocks {}, flee-only picks {}, blocks {} counted / {} "
+                     "{}; Flee denied {}, Hide denied {}, displaced {}, short stops {} / short-path blocks {}, uncarried deny-only picks {}, blocks {} counted / {} "
                      "excused.", Hex(a_fid), ModeName(b.snap.mode), PhaseName(phase), dist,
                      b.snap.points[0][0], b.snap.points[0][1], b.snap.points[0][2], b.snap.leashR, b.snap.arriveR, r.stand.load(), r.travel.load(),
                      r.orig.load(), r.flee.load(), r.hide.load(), disp, r.shortStops.load(), r.shortHolds.load(), r.denyOnly.load(), blocked, excused);
@@ -1180,7 +1179,7 @@ namespace apmf::moveorder {
     void HeartbeatLine() {
         if (!g_installed.load(std::memory_order_relaxed)) return;
         spdlog::info("[move] heartbeat: {} live order(s); selector brackets {}, identified {} time(s){}; answers stand {} / travel {} / engine {}; "
-                     "Flee denied {}, Hide denied {}, flee-only picks {}; foreign objects {}, busy slot reads {}.", g_strictLive.load(), t_brackets.load(),
+                     "Flee denied {}, Hide denied {}, uncarried deny-only picks {}; foreign objects {}, busy slot reads {}.", g_strictLive.load(), t_brackets.load(),
                      g_selSeen.load(), g_selRefused.load() ? " (a foreign 'Movement Selector' was refused)" : "", t_stand.load(), t_travel.load(),
                      t_orig.load(), t_flee.load(), t_hide.load(), t_denyOnly.load(), t_foreign.load(), t_readBusy.load());
         spdlog::info("[move] heartbeat M3: return-leaf updates under a live order {}; strict paths ended {}, failed {}; areas put back {} "

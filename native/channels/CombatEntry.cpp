@@ -1641,6 +1641,9 @@ namespace apmf::combatentry::hold {
             // kMove_Free (H-M1 P-C) is no strict order: nothing of ours places him, the engine fights freely inside the leash
             // exactly as in a plain ch.24 area, so the watchdog stays (its Standing / Returning name the leash state only).
             APMF_API::APMF_MoveOrderInfo moveInfo{};
+            // TRAP: kMove_Free == 0 == the zero-init value of `mode`. GetState fills the block (mode included) only when `size`
+            // is at least kMoveOrderInfoV48Size; without this line the block stays zero and EVERY order would read as Free here,
+            // silently killing the strict suspension below. Always set `size` before reading `mode` (MAP.md P-C readers).
             moveInfo.size    = sizeof(moveInfo);   // GetState fills only a block of at least the v48 size
             const auto phase = apmf::moveorder::GetState(sn.id, &moveInfo);   // Pending / NotCarried / Yielded do not hold him anywhere: the watchdog stays
             const bool strict = moveInfo.mode != APMF_API::kMove_Free &&
