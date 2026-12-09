@@ -2254,10 +2254,15 @@ Spec MFO `Docs/research/2026-11/hm1-seat-brief.md`. Six `write_vfunc` seats, all
 `ValueThunk<I>`). `IsMovementSelector` = structure, never vtable or name alone. `DecideNow` (actor's combat thread): slot -> Flight and
 Exit Water asked -> `combatapproach::CarryOf` -> `movelogic::Step` (pure, `tools/move_order`). Slot table: 64 seqlock slots written on the game
 thread by ch.24 (`Publish` from Poll, `Clear` from Apply / End / Release / Poll, `ResetAll`), runtime block written by the actor's combat thread.
-`Uncarried(outranked, ranks)` (`fix/free-flee-hole`, 2026-12-08; was `feat/hm1-pa2`'s isFleeing latch, `FleeLatched` / `kFleeLatchMs`, removed):
+`Uncarried(outranked, rank)` (`fix/free-flee-hole`, 2026-12-08; was `feat/hm1-pa2`'s isFleeing latch, `FleeLatched` / `kFleeLatchMs`, removed):
 EVERY uncarried pick of an order in force answers `kDenyOnly` (the engine's Flee / Hide refused, every mode, Free included, a passed Flight /
-Exit Water included since Exit Water is child 5, after Flee and Hide); `kOrig` only under a higher-priority area or `Snapshot::ranks` = 0
-(`kSeatRanked` = S1's last 1b verdict), `Step`'s short stop (`a_returnEnded` = asked from the selector's ACT with a travel answer behind it), `PhaseNow` (a
+Exit Water included since Exit Water is child 5, after Flee and Hide); `kOrig` only under a higher-priority area (`movelogic::PickCarry` keeps
+`kOutranked` on a passed pick too, F2) or `Snapshot::rank` = `Rank::kStood` (Harbinger 1b stood the claim down). `Rank` = `RankOf(kSeatRanked,
+kSeatStood)` published by ch.24 Poll under the UNIQUE `g_entryMx` (S1 rebuilds the flags under the shared lock, so Poll never sees a half
+verdict); Apply (Engage / OnOwnerChanged) zeroes both = `kUnjudged`, which REFUSES (marth 2026-12-08: a NEW order refuses from its first pick
+until the claim actually loses); SetMoveOrder never touches them. **What breaks:** treating `kUnjudged` as "not in force" again (the ~1 s
+window (a) reopens); making `kSeatStood` sticky across S1 updates or clearing it anywhere but S1 / Apply (a stale verdict); computing carry
+only on unpassed picks (F2's passed + outranked case refuses again), `Step`'s short stop (`a_returnEnded` = asked from the selector's ACT with a travel answer behind it), `PhaseNow` (a
 phase is not reported 1 s after the last pick). Line throttles: `kChangeLineMs` per order, `kRepointLineMs` per actor (`g_gate`).
 `fix/strict-1125` (2026-11-25): `core/MoveSuppress.{h,cpp}` + `MoveSuppressLogic.h` = no new melee attack while travelling / returning. `DecideNow`
 and the Essential Down value call `NotePick`; `ActionGate.cpp` ActThunkBody asks `SuppressAttack` after ch.25's hold, `CombatMove.cpp` Run

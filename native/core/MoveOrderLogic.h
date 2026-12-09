@@ -151,6 +151,21 @@ namespace apmf::movelogic {
         return false;
     }
 
+    // Harbinger 1b's verdict on the claim, as the movement pick reads it (ch.24 Poll publishes it from S1's seat flags:
+    // kSeatRanked / kSeatStood, rebuilt by EVERY S1 update, both zeroed by a new declaration, Engage or OnOwnerChanged, and
+    // untouched by SetMoveOrder). kUnjudged = S1 has not run since the declaration (window (a), the first ~1 s of a NEW
+    // order); kRanks = the claim outranks the source its area substitutes; kStood = it does not (APMF_Sources.ini), the
+    // area's own source stands and the order is not in force.
+    enum class Rank : std::uint32_t { kUnjudged = 0, kRanks = 1, kStood = 2 };
+    constexpr Rank RankOf(bool a_ranked, bool a_stood) { return a_stood ? Rank::kStood : a_ranked ? Rank::kRanks : Rank::kUnjudged; }
+
+    // The pick's carry from the area read (combatapproach::CarryOf, a pure read made on EVERY pick, passed or not) and the
+    // engine's passed children (Essential Down / Flight / Exit Water: the order never overrides those). A passed pick never
+    // carries, but a higher-priority area current under it stays kOutranked (review free-flee-hole F2: the "not in force"
+    // gate below must see it on a passed pick too). Templated on the enum so the host test runs the same code.
+    template <class C>
+    constexpr C PickCarry(C a_read, bool a_passed) { return a_passed && a_read == C::kCarried ? C::kNot : a_read; }
+
     // One pick whose area does NOT carry the order's target: the area is off, inactive, not yet carrying the point (a new
     // order, a re-point, CarryNow refused or missed, every uncarried Free pick: Free waits for S1), or the engine was passed
     // Flight / Exit Water (the order never overrides those). Nothing of ours stands or travels him, but the engine's Flee
@@ -158,10 +173,13 @@ namespace apmf::movelogic {
     // engines, yes to sentient AI or Gambits"; principle 2, no hole): the selector takes the FIRST non-zero child, and Exit
     // Water (child 5) comes after Flee (2) and Hide (3), so an engine yes there would otherwise win over it. A flee that
     // already runs (it switched his area off) is dropped at the selector's next re-pick the same way.
-    // Two gates only, both "the order is not in force": `a_outranked` (a higher-priority area is current: a package's
-    // HoldPosition forces and wins, ch.24's DENY-COMPLETENESS note) and !`a_ranks` (Harbinger 1b stood the claim down, or
-    // S1 has not judged it yet: the area's own source stands). Then every seat is the engine's.
-    constexpr Pick Uncarried(bool a_outranked, bool a_ranks) { return !a_outranked && a_ranks ? Pick::kDenyOnly : Pick::kOrig; }
+    // Two gates only, both "the order is not in force" (marth 2026-12-08 follow-up ruling): `a_outranked` (a higher-priority
+    // area is current, passed pick or not: a package's HoldPosition forces and wins, ch.24's DENY-COMPLETENESS note) and
+    // `a_rank` == kStood (Harbinger 1b stood the claim down: the area's own source stands). kUnjudged REFUSES: a NEW order
+    // refuses from its first pick, before S1's first verdict (window (a)), until the claim actually loses on priority.
+    constexpr Pick Uncarried(bool a_outranked, Rank a_rank) {
+        return !a_outranked && a_rank != Rank::kStood ? Pick::kDenyOnly : Pick::kOrig;
+    }
 
     // One return's walking time. A return that has not ended, or that ended anywhere but Standing, is in no mean.
     struct WalkBack {
@@ -401,7 +419,7 @@ namespace apmf::movelogic {
         float         leashR = 0.0f, arriveR = 0.0f;
         std::uint32_t waypointCount = 0;   // 0 = one point
         std::uint32_t gen = 0;             // the client-visible order sequence
-        std::uint32_t ranks = 0;           // 1 = the claim outranks the source its area substitutes (S1's last verdict)
+        std::uint32_t rank = 0;            // Rank: Harbinger 1b's last verdict on the claim (S1's seat flags; 0 = unjudged)
         std::uint32_t serial = 0;          // changes on every (re)publication that must reset the runtime block
         std::uint32_t chain = 0;           // H-M1 P-C: the serial of the first order of this slot's unbroken run of in-place
                                            //   replacements (SetMoveOrder); a fresh publication starts a chain (= its serial)
@@ -423,7 +441,7 @@ namespace apmf::movelogic {
             m_arriveR.store(a_s.arriveR, std::memory_order_release);
             m_wpCount.store(a_s.waypointCount, std::memory_order_release);
             m_gen.store(a_s.gen, std::memory_order_release);
-            m_ranks.store(a_s.ranks, std::memory_order_release);
+            m_rank.store(a_s.rank, std::memory_order_release);
             m_serial.store(a_s.serial, std::memory_order_release);
             m_chain.store(a_s.chain, std::memory_order_release);
             for (std::size_t i = 0; i < a_s.points.size(); ++i)
@@ -446,7 +464,7 @@ namespace apmf::movelogic {
                 s.arriveR       = m_arriveR.load(std::memory_order_acquire);
                 s.waypointCount = m_wpCount.load(std::memory_order_acquire);
                 s.gen           = m_gen.load(std::memory_order_acquire);
-                s.ranks         = m_ranks.load(std::memory_order_acquire);
+                s.rank          = m_rank.load(std::memory_order_acquire);
                 s.serial        = m_serial.load(std::memory_order_acquire);
                 s.chain         = m_chain.load(std::memory_order_acquire);
                 for (std::size_t i = 0; i < s.points.size(); ++i)
@@ -461,7 +479,7 @@ namespace apmf::movelogic {
 
     private:
         std::atomic<std::uint32_t> m_seq{ 0 }, m_fid{ 0 }, m_owner{ 0 }, m_mode{ 0 }, m_flags{ 0 }, m_wpCount{ 0 }, m_gen{ 0 },
-            m_ranks{ 0 }, m_serial{ 0 }, m_chain{ 0 };
+            m_rank{ 0 }, m_serial{ 0 }, m_chain{ 0 };
         std::atomic<float> m_leashR{ 0.0f }, m_arriveR{ 0.0f };
         std::array<std::array<std::atomic<float>, 3>, MoveTuning::kMaxWaypoints> m_points{};
     };

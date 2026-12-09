@@ -41,8 +41,12 @@ a flee was latched, so the engine's Hide passed on every uncarried pick and the 
 are refused on EVERY movement pick of an order in force, every mode (Stand, GoTo, Kite, Free), carried or not, from the first pick (a new order,
 a re-point, CarryNow refused or missed, an area the engine switched off, a flee that began before the order, a passed Flight / Exit Water: Exit
 Water is child 5, asked after Flee and Hide, so their engine yes would otherwise have won). They pass ONLY while the order is not in force: a
-higher-priority area is current (a package's HoldPosition, "they force, they win") or the claim does not rank (`Snapshot::ranks` = 0: Harbinger
-1b stood it down, or S1 has not judged a new claim yet); then every seat is the engine's. The seat mapping is `movelogic::FleeHideAnswer`. SUMMARY's `Flee denied N, Hide denied N` count them under Free too. A client's own flee or hide never
+higher-priority area is current (a package's HoldPosition, "they force, they win"; checked on a passed Flight / Exit Water pick too, review
+free-flee-hole F2, `movelogic::PickCarry`) or Harbinger 1b stood the claim down (`Snapshot::rank` = `Rank::kStood`: the claim does not outrank the
+area's source in `APMF_Sources.ini`); then every seat is the engine's. A NEW order (ch.24 Engage or OnOwnerChanged, which zero S1's verdict) is
+`Rank::kUnjudged` until S1's first update judges it (up to ~1 s) and kUnjudged REFUSES (marth 2026-12-08 ruling: refuse in that window unless and
+until the claim actually loses on priority); a SetMoveOrder re-point keeps the last verdict. Still not covered: the up to 100 ms between combat
+start and ch.24 Poll's first publication of the order (no slot, the pick is the engine's), and a busy seqlock read (one pick, `kOrig`). The seat mapping is `movelogic::FleeHideAnswer`. SUMMARY's `Flee denied N, Hide denied N` count them under Free too. A client's own flee or hide never
 goes through these seats. **MFO's own flee / retreat / hide / disengage roads (verified read-only on MFO origin/main 108b8068): NONE uses the
 selector's Flee or Hide link, so none is blocked by this:**
   | MFO road | how it reaches the engine | under a strict order or Free |

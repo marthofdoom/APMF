@@ -30,7 +30,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 //     else is answered; movelogic::Uncarried): a new order or re-point before the area carries it, a flee that began before
 //     the order and switched his area off (the selector drops Flee at its next re-pick), a Flight / Exit Water yes (Exit
 //     Water, child 5, comes after Flee and Hide, so their engine yes would otherwise win). Only an order not in force (a
-//     higher-priority area current, or the claim does not rank) lets the engine's Flee / Hide through.
+//     higher-priority area current, a passed pick included; or Harbinger 1b stood the claim down, movelogic::Rank::kStood)
+//     lets the engine's Flee / Hide through. A NEW order refuses from its first pick: before S1's first verdict the rank is
+//     kUnjudged, which refuses (marth 2026-12-08).
 //   V4 child 4 (Return To Combat Area, the native go-to-centre): YES to travel.
 // Under kMove_Free (H-M1 P-C) only the Flee / Hide refusal holds (marth 2026-12-08: "Not the engines, yes to sentient AI or
 // Gambits"), on carried and uncarried picks alike: V0 and V4 return the engine's own value, so the engine's own movement
@@ -497,7 +499,9 @@ namespace apmf::moveorder {
             const auto& tgt = s.points[0];   // Path's waypoint is P-D
             for (std::size_t k = 0; k < 3; ++k) r.tgt[k].store(tgt[k], std::memory_order_relaxed);   // a ch.23 clamp moves it in the order
             using apmf::combatapproach::Carry;
-            Carry carry = passed ? Carry::kNot : apmf::combatapproach::CarryOf(who.ctl, tgt.data(), s.leashR);
+            // CarryOf is a pure read, made on a passed pick too: a higher-priority area current under a passed Flight / Exit
+            // Water stays kOutranked, so the "not in force" gate below sees it on every pick (review free-flee-hole F2).
+            Carry carry = apmf::movelogic::PickCarry(apmf::combatapproach::CarryOf(who.ctl, tgt.data(), s.leashR), passed != 0);
             // H-M1 P-C (hm1-seat-brief 4.2 step 4): his standard area is current, active and enabled but does not carry the
             // target yet (a new order, a re-point, the first pick before S1's next update): carry it NOW, S1's own steps
             // without the engine update (CarryNow), and test again. Never travel on an area that does not carry exactly the
@@ -524,8 +528,9 @@ namespace apmf::moveorder {
                 t_orig.fetch_add(1, std::memory_order_relaxed);
                 // Every mode, Free included (marth 2026-12-08: "Not the engines"): the engine's Flee / Hide are refused on this
                 // pick whatever made it uncarried (a passed Flight / Exit Water included: Exit Water is asked after them), unless
-                // the order is not in force (a higher-priority area, or the claim does not rank).
-                const Pick  none = Uncarried(carry == Carry::kOutranked, s.ranks != 0);
+                // the order is not in force (a higher-priority area, or Harbinger 1b stood the claim down). A NEW order is
+                // refused from its first pick: before S1's first verdict the rank is kUnjudged, which refuses (marth 2026-12-08).
+                const Pick  none = Uncarried(carry == Carry::kOutranked, static_cast<apmf::movelogic::Rank>(s.rank));
                 if (none == Pick::kDenyOnly) {
                     r.denyOnly.fetch_add(1, std::memory_order_relaxed);
                     t_denyOnly.fetch_add(1, std::memory_order_relaxed);
