@@ -2282,10 +2282,53 @@ moved; counting a failed path as an ended one (a false short stop) or an excused
 kTravel` guard (an engine-picked return path that ended or failed during an uncarried stretch then short-stops or blocks the order); a lock other than the shared
 `g_areaMx` in M3, or taking it on any status but 5. Open review findings (P-B, Docs/REVIEW-BACKLOG.md): APMF-B311 (block window vs
 the unread path timeout), B312 (spec.json traceability), B313 (shared t_foreign), B314 (CombatApproach.cpp size), B315 (strict.blocked roads).
-- **To add:** a mode = `Strict` / `Counts` in `MoveOrderLogic.h`. A child that passes = `kAskChildren`. A denied child = one `ValueThunk`
+`feat/hm1-pc` (H-M1 P-C, 2026-12-08): **`SetMoveOrder` serves Free, Stand, GoTo, Kite** (`SetOrder`; Disengage, Path answer
+`ModeNotServed`; every refusal is a `[move] SetMoveOrder REFUSED` warn, one per result per 2 s). Game thread: `Validate` -> `combatapproach::StoreOrder`
+(the order on the ch.24 `Entry`: `orderSet` / `orderMode` / `orderFlags` / `orderLeashR` / `orderArriveR` / `orderPoint`, a new `moveGen`; `Apply`
+clears it = the implicit Stand again) -> Poll publishes it (goal = the order's point through the ch.23 clamp, `want.radius` = leashR, R stays the
+ch.23 test's radius). `Publish` keeps the slot's `Snapshot::chain` across in-place replacements (a fresh publication starts one) and logs the
+replaced order's SUMMARY ("replaced by SetMoveOrder", gated like a re-point). Combat thread: `Begin` (every reader that used to `Reset`) runs
+`movelogic::Renew` before the reset: same chain + same point + was Standing -> `kRenewKeepStanding` (first carried pick stands inside the new
+leash, the wait leaf is never interrupted; GoTo / Kite keep standing ONLY inside arriveR, where they count the arrival, and travel in from
+anywhere farther: review F1 of 214285c); same chain + point moved + our Travel ran -> `kRenewInterrupt` (ONE
+Stand pick interrupts the return leaf, which read the OLD centre at enter, then Travel; `Runtime::interrupts`).
+**kMove_Free** (marth 2026-12-08: "Free at the new spot"): he fights free but stays leashed around the LAST order's point with the CLAIM'S R.
+`Validate` fills leashR = the claim's R and refuses any radius on Free (BadRadii; pos is not read). `StoreOrder` keeps the centre through
+`movelogic::NextOrderAt` (a point mode names its own; Free keeps the last order's; Free with no earlier order = the claim's own point:
+`Entry::orderOwnPoint` false, Poll then uses `point` / the target's position). The slot carries mode Free; `DecideNow` runs `Begin` and answers
+the engine's own value at every seat BUT Flee and Hide, which it refuses as a strict order does (marth 2026-12-08: "Not the engines, yes to
+sentient AI or Gambits"; review F3 of 69e5e6d): a carried pick returns `movelogic::FreeStep`'s `Pick::kDenyOnly` (V0 / V4 the engine's own),
+an uncarried one answers `Uncarried` exactly as the strict modes; the seat mapping is `movelogic::FleeHideAnswer` (no CarryNow, an uncarried
+pick only hurries S1). `FreeStep` keeps the phase. **GetMoveOrderState under Free:** Pending (no pick yet); Yielded / NotCarried as under the strict modes; carried:
+Standing = inside the claim's R (fighting free there, not a stand-still), Returning = outside it (the engine's own Return To Combat Area walks
+him back; `displacedCount` counts Standing -> Returning); never Travelling / Blocked / Unreachable; `arrivedCount` stays 0. MoveSuppress and M3
+see no strict order under Free (`Strict(mode)` false: attacks are never refused, an engine return path is no block). A later order after Free:
+`Run::seenMode` -> `Renew(..., a_prevFree)`: moved point -> `kRenewInterrupt` (the engine's own return may be running to the old centre), same
+point -> by distance, never KeepStanding. `DecideNow` step 4: `CarryOf`
+kNot -> `combatapproach::CarryNow` (S1's steps without the engine update: live strict entry under shared `g_entryMx`, S1's last 1b verdict
+`kSeatRanked` then a fresh `facetattr::Decide`, `CarryLocked` under unique `g_areaMx`, an existing record's vanilla kept) -> `CarryOf` again.
+`CarryLocked` is S1's write block, factored (S1 calls it). `IsCarriedArea` of the brief = P-B's `RepairActive` test (no second reader). Kite is
+GoTo with the engine's own aim kept (nothing extra; MoveSuppress refuses only MELEE entries, a bow shoots). Lines: `PUBLISHED ... replacing order
+#N in place`, `took over from order #N in place: ...`, `RE-POINT IN FLIGHT`, `seat OBSERVED: CarryNow ...`, `heartbeat P-C`; SUMMARY gains
+`re-point interrupts`. **What breaks (P-C):** a second writer of the slot (SetOrder must only store; Poll's `Publish` writes); resetting the runtime
+anywhere but `Begin` (the renewal is read before the reset); comparing the chain by serial (`prevSerial`: two SetMoveOrder calls between two picks
+would lose the interrupt); answering the interrupt Stand more than once per order; reporting a GoTo / Kite arrival outside arriveR (F1);
+under Free, answering anything but the engine's own value at V0 / V4 or letting the engine's Flee / Hide through on a carried pick, reading the Free order's `pos`, or a Free re-centring on the claim's point while an
+earlier order's point exists; CarryNow writing an area whose record is not ours as written
+(drift is S1's to name) or without the 1b verdict; dropping the record's vanilla (S1's put-back would restore our old bound).
+  **Internal readers of the phase (they must read the MODE too, because Free reuses Standing / Returning as LEASH states):**
+  `channels/CombatEntry.cpp` ch.21 hold watchdog (`strict = moveInfo.mode != kMove_Free && phase in {Travelling, Standing,
+  Returning}` suspends the no-progress and arrived-idle ends; Free behaves as a plain ch.24 area there: review F1 of 69e5e6d) and
+  `channels/CombatApproach.cpp` Poll's approach state (`movePhase` Standing -> Holding, Travelling / Returning / Blocked -> Approaching; right
+  under Free too, no mode test needed). A new reader of `PhaseOf` / `GetState` decides the same question. Client side: MFO's `StrictOrderMoving`
+  must read the mode (STATUS M-1 to-build).
+  Open review findings (P-C, Docs/REVIEW-BACKLOG.md): APMF-B320 (ch.23 clamp drift: no interrupt, CarryNow per pick), B321 (CarryNow Decide
+  per pick while stood), B322 (refusal lines: no suppressed count), B323 (Free with a moving centre: NotCarried most picks).
+- **To add:** a mode = `Strict` / `Counts` in `MoveOrderLogic.h` (served through SetMoveOrder = the list in `SetOrder`). How an in-place order
+  starts = `Renew`. Where an order's centre comes from = `NextOrderAt`; Free's phase = `FreeStep`. A child that passes = `kAskChildren`. A denied child = one `ValueThunk`
   row (`kValueSeats` + `InstallValue`). A tunable = `MoveTuning` (P-B: `kBlockBackoffMs`, `kBlockWindowMs`, `kBlocksToUnreachable`,
   `kBlockProgress`). A block cause = a `MoveBlockWhy` (append-only) + `FailWhy` / a `Block` call; an excuse = a `BodyBits` bit. Lifecycle = `Publish` / `Clear` callers in `channels/CombatApproach.cpp`.
-- **Depended on by:** `channels/CombatApproach.cpp` (Poll, Apply, End, Release, ResetAll, `StrictRefusal`), `core/ControlMap.cpp` (the sync refusal),
+- **Depended on by:** `channels/CombatApproach.cpp` (Poll, Apply, End, Release, ResetAll, `StrictRefusal`; P-C: `StoreOrder`, `CarryNow`), `core/ControlMap.cpp` (the sync refusal),
   `core/ClientAPI.cpp` (two slots, `moveCaps`).
 - **What breaks:** installing AFTER `actiongate::Install` (its substrate list hooks the selector's 0x02, the byte guard then refuses);
   answering travel on an area that does not carry the target (he paths to another centre); answering outside the bracket or for another

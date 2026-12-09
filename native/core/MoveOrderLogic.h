@@ -46,7 +46,7 @@ namespace apmf::movelogic {
         kOrig,     // every seat returns the engine's own answer
         kStand,    // child 0 (the native wait) says yes
         kTravel,   // child 4 (Return To Combat Area) says yes
-        kDenyOnly, // Flee and Hide say no, every other seat returns the engine's own answer (never travel)
+        kDenyOnly, // Flee and Hide say no, every other seat returns the engine's own answer (never travel; every carried Free pick)
     };
 
     struct Order {
@@ -76,6 +76,10 @@ namespace apmf::movelogic {
         std::uint32_t blockN        = 0;   // counted blocks in the ring below (at most kBlocksToUnreachable), oldest first
         std::array<std::uint64_t, MoveTuning::kBlocksToUnreachable> blockMs{};
         std::array<float, MoveTuning::kBlocksToUnreachable>         blockDist{};
+        // H-M1 P-C: how this order took over from the one it replaced in place (SetMoveOrder): a Renewal, consumed by the
+        // first carried pick.
+        std::uint32_t renew      = 0;
+        std::uint32_t interrupts = 0;   // one-pick interrupts of a path to the old point (a re-point in flight)
     };
 
     constexpr bool Strict(std::uint32_t a_mode) {
@@ -209,6 +213,76 @@ namespace apmf::movelogic {
         return a_seen != a_done && TravelOwned(a_lastPick);
     }
 
+    // H-M1 P-C (hm1-seat-brief 7.2 "A new order on a live claim"): SetMoveOrder replaced the order IN PLACE (`a_inPlace`:
+    // the runtime that ran belongs to the same unbroken chain of orders, same actor, same slot). How the new order starts:
+    //   kKeepStanding: the point did not move (only radii, flags or mode changed) and he was Standing. The first carried
+    //     pick keeps him Standing when he is inside the new leash: no Travel answer, the wait leaf is never interrupted.
+    //   kInterrupt: the point moved while our Travel pick ran (Travelling or Returning). The return leaf read its goal
+    //     at enter, so the running path still ends at the OLD centre and a 4 -> 4 pick interrupts nothing. The first
+    //     carried pick answers Stand ONCE (the selector stores 0 and interrupts the path), the next one travels to the
+    //     new centre. At most one pick (0.25 s) per re-point in flight.
+    //   kFresh: everything else (by distance, as any new order).
+    // KeepStanding keeps him standing only where the new order would stand him: inside leashR for Stand, inside arriveR
+    // for GoTo / Kite (their arrival is `dist <= arriveR`, review F1 of 214285c); anything farther goes by distance.
+    // `a_prevFree`: the order this one replaced was kMove_Free (marth 2026-12-08: "Free at the new spot"). Under Free the
+    // engine's own picks ran, its own Return To Combat Area included, whose leaf read the Free centre (the last order's
+    // point) at enter: a moved point interrupts that path once (kInterrupt), the same point needs nothing (kFresh). Nothing
+    // of ours stood him, so never kKeepStanding.
+    enum Renewal : std::uint32_t { kRenewFresh = 0, kRenewKeepStanding = 1, kRenewInterrupt = 2 };
+    constexpr std::uint32_t Renew(bool a_inPlace, std::uint32_t a_prevPhase, std::uint32_t a_prevPick, bool a_samePoint,
+                                  bool a_prevFree = false) {
+        using namespace APMF_API;
+        if (!a_inPlace) return kRenewFresh;
+        if (a_prevFree) return a_samePoint ? kRenewFresh : kRenewInterrupt;
+        if (a_samePoint) return a_prevPhase == kMovePhase_Standing ? kRenewKeepStanding : kRenewFresh;
+        return a_prevPick == static_cast<std::uint32_t>(Pick::kTravel) &&
+                       (a_prevPhase == kMovePhase_Travelling || a_prevPhase == kMovePhase_Returning)
+                   ? kRenewInterrupt
+                   : kRenewFresh;
+    }
+
+    // H-M1 P-C kMove_Free through SetMoveOrder (marth 2026-12-08: "Free at the new spot"). He fights free (nothing of ours
+    // stands or travels him: every seat but Flee and Hide answers the engine's own value) but stays leashed: his ch.24 area
+    // carries the LAST ORDER'S POINT with the claim's own R (Validate fills leashR = the claim's R and refuses a radius on
+    // Free). Where that centre is after SetMoveOrder stores `a_mode` on a claim whose current centre is `a_had`
+    // (`a_set` false = no order was set since the claim was filed: the implicit Stand at the claim's own point):
+    //   a point mode names its own (`a_pos`); Free keeps the last order's; Free with no earlier order: the claim's own.
+    // `own` false = the claim's own point (the declared point, or the target's position for a reference claim).
+    struct OrderAt {
+        bool  own = false;
+        float pos[3]{};
+    };
+    constexpr OrderAt NextOrderAt(const OrderAt& a_had, bool a_set, std::uint32_t a_mode, const float* a_pos) {
+        if (a_mode != APMF_API::kMove_Free) return OrderAt{ true, { a_pos[0], a_pos[1], a_pos[2] } };
+        return a_set ? a_had : OrderAt{};
+    }
+
+    // One CARRIED pick under kMove_Free (the area carries the Free centre). The answer is always Pick::kDenyOnly (marth
+    // 2026-12-08: "Not the engines, yes to sentient AI or Gambits"): Flee and Hide are refused exactly as under a strict
+    // order, every other seat (Essential Down, Return To Combat Area) returns the engine's own value. An UNCARRIED pick under
+    // Free answers what the strict modes answer there (Uncarried: Flee and Hide refused only while a flee already runs).
+    // The client's own flee / hide (a scripted or package flee, a sentient-AI or gambit decision) never goes through these
+    // seats and is not touched.
+    // GetMoveOrderState's phase under Free says where he is against the leash, never what of ours moves him:
+    //   Standing  = inside the claim's R (fighting free there; "standing" is the leash state, not a stand-still),
+    //   Returning = outside it (the engine's own Return To Combat Area walks him back): displacedCount counts each
+    //               Standing -> Returning.
+    // Pending (no pick yet), Yielded and NotCarried are reported exactly as under the strict modes (the caller's uncarried
+    // road). Never Travelling, Blocked or Unreachable, and arrivedCount stays 0 (Free has no arrival). A renewal is
+    // consumed (nothing of ours runs).
+    inline Pick FreeStep(const Order& a_o, Runtime& a_r, float a_dist, std::uint64_t a_now) {
+        using namespace APMF_API;
+        a_r.renew         = kRenewFresh;
+        const bool inside = a_dist <= a_o.leashR;   // a NaN distance is outside
+        if (!inside && a_r.phase == kMovePhase_Standing) ++a_r.displacedCount;
+        SetPhase(a_r, inside ? kMovePhase_Standing : kMovePhase_Returning, a_now);
+        return Pick::kDenyOnly;
+    }
+
+    // What the Flee (child 2) and Hide (child 3) value seats answer for one pick, given the engine's own value: any pick but
+    // kOrig refuses them (a strict order's Stand / Travel, the uncarried kDenyOnly, and every carried kMove_Free pick).
+    constexpr std::uint32_t FleeHideAnswer(Pick a_pick, std::uint32_t a_engine) { return a_pick == Pick::kOrig ? a_engine : 0; }
+
     // One pick: the actor is `a_dist` from the current target, which his combat area carries. `a_returnEnded` = a
     // Return To Combat Area path he followed has ended since the last pick (status 0 or 4, M3 saw it). `a_busy` = his body
     // is busy (attack, stagger, knock, scripted move): a short path then is an excused block.
@@ -220,6 +294,21 @@ namespace apmf::movelogic {
         if (a_now < a_r.retryAtMs) {   // the back-off of a counted block: he stands, he does not chase
             SetPhase(a_r, kMovePhase_Blocked, a_now);
             return Pick::kStand;
+        }
+        if (a_r.renew != kRenewFresh) {   // H-M1 P-C: the first carried pick of an order that replaced another in place
+            const std::uint32_t rn = a_r.renew;
+            a_r.renew              = kRenewFresh;
+            // Stand: anywhere inside the leash. GoTo / Kite: only inside arriveR (an arrival); farther, by distance below.
+            if (rn == kRenewKeepStanding && a_dist <= (Counts(a_o.mode) ? a_o.arriveR : a_o.leashR)) {
+                if (Counts(a_o.mode) && a_r.arrivedCount == 0) a_r.arrivedCount = 1;   // he holds the point already
+                SetPhase(a_r, kMovePhase_Standing, a_now);
+                return Pick::kStand;
+            }
+            if (rn == kRenewInterrupt && !(a_dist <= a_o.arriveR)) {
+                BeginTravel(a_r, kMovePhase_Travelling, a_dist, a_now);
+                ++a_r.interrupts;
+                return Pick::kStand;   // the interrupt: the next pick (still Travelling) answers Travel
+            }
         }
         switch (a_r.phase) {
         case kMovePhase_Standing:
@@ -291,6 +380,9 @@ namespace apmf::movelogic {
         if ((a_o->flags & ~served) != 0 || a_o->faceTarget != 0) return kMoveOrder_BadFlags;
         for (const auto w : a_o->reserved)
             if (w != 0) return kMoveOrder_BadFlags;
+        // kMove_Free (marth 2026-12-08: "Free at the new spot") fights inside the claim's own R around the last order's
+        // point: it names no radius of its own. A radius on it is refused, never quietly dropped.
+        if (a_o->mode == kMove_Free && (a_o->leashR != 0.0f || a_o->arriveR != 0.0f)) return kMoveOrder_BadRadii;
         a_out = Order{ a_o->mode, a_o->flags, a_o->leashR == 0.0f ? a_claimR : a_o->leashR,
                        a_o->arriveR == 0.0f ? MoveTuning::kDefaultArriveR : a_o->arriveR };
         if (!RadiiOk(a_out.leashR, a_out.arriveR)) return kMoveOrder_BadRadii;
@@ -315,6 +407,8 @@ namespace apmf::movelogic {
         std::uint32_t gen = 0;             // the client-visible order sequence
         std::uint32_t ranks = 0;           // 1 = the claim outranks the source its area substitutes (S1's last verdict)
         std::uint32_t serial = 0;          // changes on every (re)publication that must reset the runtime block
+        std::uint32_t chain = 0;           // H-M1 P-C: the serial of the first order of this slot's unbroken run of in-place
+                                           //   replacements (SetMoveOrder); a fresh publication starts a chain (= its serial)
         std::array<std::array<float, 3>, MoveTuning::kMaxWaypoints> points{};
 
         bool operator==(const Snapshot&) const = default;
@@ -335,6 +429,7 @@ namespace apmf::movelogic {
             m_gen.store(a_s.gen, std::memory_order_release);
             m_ranks.store(a_s.ranks, std::memory_order_release);
             m_serial.store(a_s.serial, std::memory_order_release);
+            m_chain.store(a_s.chain, std::memory_order_release);
             for (std::size_t i = 0; i < a_s.points.size(); ++i)
                 for (std::size_t k = 0; k < 3; ++k) m_points[i][k].store(a_s.points[i][k], std::memory_order_release);
             m_seq.fetch_add(1, std::memory_order_acq_rel);   // even: published
@@ -357,6 +452,7 @@ namespace apmf::movelogic {
                 s.gen           = m_gen.load(std::memory_order_acquire);
                 s.ranks         = m_ranks.load(std::memory_order_acquire);
                 s.serial        = m_serial.load(std::memory_order_acquire);
+                s.chain         = m_chain.load(std::memory_order_acquire);
                 for (std::size_t i = 0; i < s.points.size(); ++i)
                     for (std::size_t k = 0; k < 3; ++k) s.points[i][k] = m_points[i][k].load(std::memory_order_acquire);
                 if (m_seq.load(std::memory_order_acquire) != q0) continue;
@@ -369,7 +465,7 @@ namespace apmf::movelogic {
 
     private:
         std::atomic<std::uint32_t> m_seq{ 0 }, m_fid{ 0 }, m_owner{ 0 }, m_mode{ 0 }, m_flags{ 0 }, m_wpCount{ 0 }, m_gen{ 0 },
-            m_ranks{ 0 }, m_serial{ 0 };
+            m_ranks{ 0 }, m_serial{ 0 }, m_chain{ 0 };
         std::atomic<float> m_leashR{ 0.0f }, m_arriveR{ 0.0f };
         std::array<std::array<std::atomic<float>, 3>, MoveTuning::kMaxWaypoints> m_points{};
     };

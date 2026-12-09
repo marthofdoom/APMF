@@ -79,6 +79,16 @@ namespace apmf::combatapproach {
     // The actor's own combat thread: make the engine's next area update due now (one period write, see the .cpp). False =
     // nothing written (not the standard area, switched off, or already that short).
     bool HurryArea(RE::CombatController* a_ctl);
+    // H-M1 P-C. Carry the live strict claim's bound on `a_ctl`'s current standard area NOW (S1's steps without the engine
+    // update: 1b ranking, then the same write and record S1 makes, keeping an existing record's vanilla geometry). The
+    // actor's OWN combat thread (inside the movement pick). True = the area carries the entry's bound; the caller re-tests
+    // it against the order's slot (CarryOf). Shared g_entryMx, then unique g_areaMx (S1's order).
+    bool CarryNow(RE::CombatController* a_ctl, RE::Actor* a_actor);
+    // H-M1 P-C. GAME THREAD (SetMoveOrder): the strict claim `a_h` carries this validated order (radii already defaulted)
+    // under the new order sequence `a_gen` from its next sweep. False = not a strict claim that is still live. kMove_Free
+    // does not read `a_pos`: it keeps the last order's point (the claim's own when none was set; movelogic::NextOrderAt).
+    bool StoreOrder(APMF_API::Handle a_h, std::uint32_t a_mode, std::uint32_t a_flags, float a_leashR, float a_arriveR,
+                    const float* a_pos, std::uint32_t a_gen);
     // The live claim `h` (from its first sweep on): its flags and R. Any thread (shared lock).
     bool FindClaim(APMF_API::Handle a_h, std::uint32_t& a_flags, float& a_radius);
     // Why a kApproach_Strict declaration cannot be served now, or nullptr. Any thread. (`a_code`: a ServeRefusal)

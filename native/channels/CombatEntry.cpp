@@ -12,7 +12,7 @@
 #include "core/Hook.h"          // P0: the overlap sample at StartCombat
 #include "core/HoldActivity.h"   // the watchdog: what counts as fighting
 #include "core/Log.h"
-#include "core/MoveOrder.h"      // PhaseOf: the watchdogs stand still while a strict order is live
+#include "core/MoveOrder.h"      // GetState: the watchdogs stand still while a strict order is live
 #include "core/MainThread.h"
 #include "core/Registry.h"
 #include "core/Sources.h"         // the held engagement: census of its two call-site seats
@@ -1638,9 +1638,14 @@ namespace apmf::combatentry::hold {
 
             // A STRICT ORDER (ch.24): where he stands is the client's choice, so "no path progress" and "arrived but
             // idle" mean nothing while it is live. Both windows are held at zero (a FULL window is needed after it).
-            const auto phase = apmf::moveorder::PhaseOf(sn.id);   // Pending / NotCarried / Yielded do not hold him anywhere: the watchdog stays
-            const bool strict = phase == APMF_API::kMovePhase_Travelling || phase == APMF_API::kMovePhase_Standing ||
-                                phase == APMF_API::kMovePhase_Returning;
+            // kMove_Free (H-M1 P-C) is no strict order: nothing of ours places him, the engine fights freely inside the leash
+            // exactly as in a plain ch.24 area, so the watchdog stays (its Standing / Returning name the leash state only).
+            APMF_API::APMF_MoveOrderInfo moveInfo{};
+            moveInfo.size    = sizeof(moveInfo);   // GetState fills only a block of at least the v48 size
+            const auto phase = apmf::moveorder::GetState(sn.id, &moveInfo);   // Pending / NotCarried / Yielded do not hold him anywhere: the watchdog stays
+            const bool strict = moveInfo.mode != APMF_API::kMove_Free &&
+                                (phase == APMF_API::kMovePhase_Travelling || phase == APMF_API::kMovePhase_Standing ||
+                                 phase == APMF_API::kMovePhase_Returning);
             if (strict != t.strictOrder) {
                 t.strictOrder = strict;
                 spdlog::info("[hold] 0x{} -> 0x{}: strict movement order {}: the no-progress and arrived-idle ends are {}.",

@@ -275,6 +275,17 @@ namespace {
         float            radius   = 0.0f;
         std::uint32_t    flags    = 0;
         std::uint32_t    moveGen  = 0;       // ABI v48: the strict order's sequence (0 = not strict)
+        // H-M1 P-C: the order SetMoveOrder put on this strict claim (core/MoveOrder.cpp SetOrder -> StoreOrder). Until one
+        // is set (and after every Apply: a re-filed declaration starts over) the order is the implicit one: Stand at
+        // `point`, leashR = radius, arriveR = the default. Validated before it is stored (0 radii already filled in).
+        bool             orderSet     = false;
+        std::uint32_t    orderMode    = APMF_API::kMove_Stand;
+        std::uint32_t    orderFlags   = 0;
+        float            orderLeashR  = 0.0f;
+        float            orderArriveR = 0.0f;
+        RE::NiPoint3     orderPoint{};
+        bool             orderOwnPoint = false;   // orderPoint is the centre; false = the claim's own point (a kMove_Free with no
+                                                  //   earlier order, movelogic::NextOrderAt)
         // ABI v39 (kApproach_Point): the declared centre, and the actor's cell space as of the first sweep after the
         // claim applied (nullptr until then). The point means nothing in any other space.
         RE::NiPoint3     point{};
@@ -526,6 +537,25 @@ namespace {
         g_s1Internal.fetch_add(1, std::memory_order_relaxed);
     }
 
+    // S1's write of a claim's bound (H-M1 P-C: factored out so CarryNow writes exactly what S1 writes). The caller holds
+    // g_areaMx UNIQUE, runs on the area's own combat thread, and passes the engine's own geometry and period the record
+    // keeps for the put-back (S1: what its step 1 and the engine's Update left there; CarryNow: the existing record's).
+    void CarryLocked(void* a_area, void* a_ctl, RE::Actor* a_actor, RE::FormID a_fid, const Geo& a_want, std::uint64_t a_now,
+                     const Geo& a_vanilla, float a_vanillaPeriod) {
+        Touched t;
+        t.actor         = a_fid;
+        t.ctl           = a_ctl;
+        t.actorLoc      = &a_actor->data.location;
+        t.vanilla       = a_vanilla;
+        t.vanillaPeriod = a_vanillaPeriod;
+        t.ours          = a_want;
+        t.ms            = a_now;
+        WriteGeo(a_area, t.ours);
+        At<float>(a_area, kAreaPeriod) = kBoundPeriod;
+        g_touched[a_area] = t;
+        g_touchedCount.store(g_touched.size(), std::memory_order_relaxed);
+    }
+
     // ======================================================================
     // S1 -- CombatAreaStandard::Update (vfunc 0x0B). Combat thread, inside UpdateAreas.
     // ======================================================================
@@ -652,18 +682,8 @@ namespace {
         // the other way round), so RestoreBeforeSave and S2 never see a bound without its record.
         {
             std::unique_lock lk(g_areaMx);
-            Touched t;
-            t.actor         = fid;
-            t.ctl           = ctl;
-            t.actorLoc      = &actor->data.location;
-            t.vanilla       = ReadGeo(a_area);
-            t.vanillaPeriod = At<float>(a_area, kAreaPeriod);
-            t.ours          = e.want;
-            t.ms            = now;
-            WriteGeo(a_area, t.ours);
-            At<float>(a_area, kAreaPeriod) = kBoundPeriod;
-            g_touched[a_area] = t;   // step 1 erased any previous record of this area
-            g_touchedCount.store(g_touched.size(), std::memory_order_relaxed);
+            // step 1 erased any previous record of this area: the engine's own geometry is what is there now
+            CarryLocked(a_area, ctl, actor.get(), fid, e.want, now, ReadGeo(a_area), At<float>(a_area, kAreaPeriod));
         }
         e.seatFlags.store(sf | kSeatRanked, std::memory_order_relaxed);
         e.applied.fetch_add(1, std::memory_order_relaxed);
@@ -882,6 +902,7 @@ namespace {
             e.radius     = a_param.fval;
             e.flags      = static_cast<std::uint32_t>(a_param.ival);
             e.moveGen    = (e.flags & APMF_API::kApproach_Strict) != 0 ? apmf::moveorder::NextGen() : 0;
+            e.orderSet   = false;   // H-M1 P-C: the implicit Stand order again
             e.point      = RE::NiPoint3{ a_param.posX, a_param.posY, a_param.posZ };
             e.pointSpace = nullptr;   // bound at the first sweep (a re-point binds again)
             e.owner      = APMF_API::kInvalidHandle;
@@ -1185,6 +1206,12 @@ namespace apmf::combatapproach {
             std::uint32_t moveGen = 0;
             RE::NiPoint3  point{};
             const void*   pointSpace = nullptr;
+            // H-M1 P-C: the strict claim's order (the implicit Stand at the claim's point until SetMoveOrder sets one).
+            bool          orderSet = false;
+            std::uint32_t orderMode = APMF_API::kMove_Stand, orderFlags = 0;
+            float         orderLeashR = 0.0f, orderArriveR = 0.0f;
+            RE::NiPoint3  orderPoint{};
+            bool          orderOwnPoint = false;
             {
                 std::unique_lock lk(g_entryMx);
                 const auto it = g_entries.find(id);
@@ -1208,6 +1235,13 @@ namespace apmf::combatapproach {
                 moveGen    = e.moveGen;
                 point      = e.point;
                 pointSpace = e.pointSpace;
+                orderSet     = moveGen != 0 && e.orderSet;
+                orderMode    = e.orderMode;
+                orderFlags   = e.orderFlags;
+                orderLeashR  = e.orderLeashR;
+                orderArriveR = e.orderArriveR;
+                orderPoint   = e.orderPoint;
+                orderOwnPoint = e.orderOwnPoint;
             }
             const bool isPoint = (flags & APMF_API::kApproach_Point) != 0;
 
@@ -1262,7 +1296,12 @@ namespace apmf::combatapproach {
                 continue;
             }
 
-            const RE::NiPoint3 posXReal = isPoint ? point : x->GetPosition();
+            // H-M1 P-C: a strict claim's goal is its order's point (SetMoveOrder; a Free order keeps the last order's, or the
+            // claim's own when none was set), clamped by a ch.23 leash below like the claim's.
+            const RE::NiPoint3 posXReal = orderSet && orderOwnPoint ? orderPoint : isPoint ? point : x->GetPosition();
+            // The bound's radius: a strict order's leashR (S1 writes it as the area's radius, so the engine's own clamp cuts
+            // dodges at the leash), else the claim's R. R alone stays the ch.23 leash test's radius (hm1-seat-brief 7.3).
+            const float        boundR   = orderSet ? orderLeashR : radius;
             RE::NiPoint3       posX     = posXReal;   // the goal point; clamped just inside a grazing leash below
             float              dist     = actor->GetPosition().GetDistance(posX);
             // A combat SUBSTRATE (S2a) is not a fight: a waiting ch.24 claim does not apply under it.
@@ -1387,7 +1426,7 @@ namespace apmf::combatapproach {
                 }
                 gaitLine = GaitSample(e, id, actor, live && applied != 0 && inCombat, inside, dist, now);
                 if (!endWhy) {
-                    e.want = Geo{ posX.x, posX.y, posX.z, spaceX, radius };
+                    e.want = Geo{ posX.x, posX.y, posX.z, spaceX, boundR };
                     SetLive(e, live);
                     prevState = e.state;
                     SetState(e, next, now);
@@ -1402,9 +1441,10 @@ namespace apmf::combatapproach {
                     apmf::movelogic::Snapshot s;
                     s.fid       = id;
                     s.owner     = h;
-                    s.mode      = APMF_API::kMove_Stand;   // the implicit order (P-A)
-                    s.leashR    = radius;
-                    s.arriveR   = apmf::movelogic::MoveTuning::kDefaultArriveR;
+                    s.mode      = orderSet ? orderMode : static_cast<std::uint32_t>(APMF_API::kMove_Stand);   // else the implicit order
+                    s.flags     = orderSet ? orderFlags : 0u;
+                    s.leashR    = boundR;
+                    s.arriveR   = orderSet ? orderArriveR : apmf::movelogic::MoveTuning::kDefaultArriveR;
                     s.gen       = moveGen;
                     s.ranks     = (sf & kSeatRanked) != 0 ? 1u : 0u;
                     s.points[0] = { posX.x, posX.y, posX.z };
@@ -1592,6 +1632,75 @@ namespace apmf::combatapproach {
         const Geo g = ReadGeo(cur);
         const float have[4] = { g.x, g.y, g.z, g.radius }, want[4] = { a_pos[0], a_pos[1], a_pos[2], a_radius };
         return std::memcmp(have, want, sizeof(have)) == 0 ? Carry::kCarried : Carry::kNot;
+    }
+
+    // H-M1 P-C (hm1-seat-brief 8.1). S1's steps for `a_ctl`'s current area WITHOUT the engine update, inside the movement
+    // pick: the live strict entry (shared g_entryMx, held across the write as S1 holds it), Harbinger 1b (the claim must
+    // outrank the area's source, as S1 asks), then CarryLocked under unique g_areaMx (lock order entries -> areas). When
+    // the area already holds a record of ours (S1's last write, or a finished claim's put-back record of this actor), the
+    // record's vanilla geometry and period are kept and only `ours` is replaced, so S1's next update puts the engine's own
+    // area back exactly; a record whose geometry is NOT what we wrote (an outside write: S1's drift detector names it) or
+    // that belongs to another controller is left alone. Only the standard area, current, of this controller, active and
+    // enabled. THE ACTOR'S OWN COMBAT THREAD (the pick runs there; S1, M3 and F3 write areas on the same thread). True =
+    // the area carries the entry's bound now (the caller re-tests it against the slot's target).
+    bool CarryNow(RE::CombatController* a_ctl, RE::Actor* a_actor) {
+        void* const cur = a_ctl ? static_cast<void*>(a_ctl->GetRuntimeData().currentArea) : nullptr;
+        if (!cur || !a_actor || *reinterpret_cast<const std::uintptr_t*>(cur) != g_vtStd || At<void*>(cur, kAreaCtl) != static_cast<void*>(a_ctl) ||
+            At<std::uint8_t>(cur, kAreaActive) == 0 || At<std::uint8_t>(cur, kAreaEnabled) == 0)
+            return false;
+        const RE::FormID fid = a_actor->GetFormID();
+        std::shared_lock elk(g_entryMx);
+        const auto       eit = g_entries.find(fid);
+        if (eit == g_entries.end() || !eit->second->live || eit->second->moveGen == 0) return false;
+        const Entry& e = *eit->second;
+        if (!e.want.space || !(e.want.radius > 0.0f)) return false;   // not swept yet (Poll fills `want` with the space)
+        // S1's last verdict first: while the area's source stands (kSeatRanked clear) nothing is asked, so a stood claim does
+        // not record a 1b hit on every pick (4 a second); S1 asks again at its next update. A fresh verdict below, as S1's.
+        if ((e.seatFlags.load(std::memory_order_relaxed) & kSeatRanked) == 0) return false;
+        if (SameGeo(ReadGeo(cur), e.want)) return true;   // already carried: nothing to decide or write
+        apmf::facetattr::Verdict v;
+        try {
+            v = apmf::facetattr::Decide(apmf::sources::Facet::kCombat, e.owner, g_s1Src.load(std::memory_order_relaxed), fid, "");
+        } catch (...) {
+            v.enforce = true;   // as S1: the decision could not be recorded, the pre-1b behaviour
+        }
+        if (!v.enforce) return false;   // the area's source stands (S1 says it and sets kSeatStood at its next update)
+        std::unique_lock lk(g_areaMx);
+        const Geo        have    = ReadGeo(cur);
+        Geo              vanilla = have;
+        float            period  = At<float>(cur, kAreaPeriod);
+        if (const auto it = g_touched.find(cur); it != g_touched.end()) {
+            if (it->second.ctl != static_cast<void*>(a_ctl) || !SameGeo(have, it->second.ours)) return false;
+            vanilla = it->second.vanilla;
+            period  = it->second.vanillaPeriod;
+            if (it->second.reactivate) g_reactivateCount.fetch_sub(1, std::memory_order_relaxed);   // CarryLocked replaces the record
+        }
+        CarryLocked(cur, a_ctl, a_actor, fid, e.want, WorldNow(), vanilla, period);
+        return true;
+    }
+
+    // H-M1 P-C: SetMoveOrder's store (GAME THREAD, unique g_entryMx). The strict claim `a_h` (not released, not ending)
+    // carries this order from its next sweep on, under the new sequence `a_gen`. False = no such claim.
+    bool StoreOrder(APMF_API::Handle a_h, std::uint32_t a_mode, std::uint32_t a_flags, float a_leashR, float a_arriveR,
+                    const float* a_pos, std::uint32_t a_gen) {
+        if (a_h == APMF_API::kInvalidHandle || !a_pos) return false;
+        std::unique_lock lk(g_entryMx);
+        for (auto& [id, e] : g_entries) {
+            if (e->owner != a_h || e->released || e->ending || e->moveGen == 0) continue;
+            // kMove_Free (marth 2026-12-08: "Free at the new spot") keeps the last order's point; a point mode names its own.
+            const apmf::movelogic::OrderAt had{ e->orderOwnPoint, { e->orderPoint.x, e->orderPoint.y, e->orderPoint.z } };
+            const apmf::movelogic::OrderAt at = apmf::movelogic::NextOrderAt(had, e->orderSet, a_mode, a_pos);
+            e->orderOwnPoint = at.own;
+            e->orderPoint    = RE::NiPoint3{ at.pos[0], at.pos[1], at.pos[2] };
+            e->orderSet     = true;
+            e->orderMode    = a_mode;
+            e->orderFlags   = a_flags;
+            e->orderLeashR  = a_leashR;
+            e->orderArriveR = a_arriveR;
+            e->moveGen      = a_gen;
+            return true;
+        }
+        return false;
     }
 
     // UpdateAreas (AE 0x55BF50 / SE 0x5004E0 / 1.7.104 0x563DC0) updates an active area when now - (+0x20) > (+0x24), and the

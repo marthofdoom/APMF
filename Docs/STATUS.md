@@ -4,6 +4,118 @@ Updated 2026-12-08 (bound bow branch `fix/boundbow-skill-gate` first; 2026-11-24
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## HEAD OF WORK 2026-12-08 -- H-M1 P-C: SetMoveOrder FOR FREE, STAND, GOTO, KITE (ABI v48, no header change), branch `feat/hm1-pc`, NOT merged, NOT field run
+Spec MFO `Docs/research/2026-11/hm1-seat-brief.md` (4.2 step 4, 7.2 "A new order on a live claim", 8.1, 9, 12 P-C). Agentlogs `_agentlogs/apmf/hm1-pc.md`,
+review `_agentlogs/apmf/review-hm1-pc.md` (Opus tier 3 of 214285c: no SEV-1/2), closing round `_agentlogs/apmf/hm1-pc-fix.md`.
+Fable plan, Opus author, Opus tier-3 review; closing round (F1 fix, Free per marth's ruling, these row specs, backlog APMF-B320..B322) done.
+Second closing round (`_agentlogs/apmf/hm1-pc-fix2.md`, review `_agentlogs/apmf/review-hm1-pc-2.md` of 69e5e6d, nothing above SEV-3): F3 Free
+refuses the engine's Flee / Hide (marth's ruling below), F1 the ch.21 hold watchdog reads the mode, F2 REFERENCE + the M-1 note, F4 / F5 row
+wording, F6 backlog APMF-B323.
+No new seat, no address, no ABI change (the v48 header from P-A is final; APMF_API.h md5 4e33117d0817357ab1993a026cb73cd7 = MFO's mirror).
+`SetMoveOrder` (game thread) now serves `kMove_Free`, `kMove_Stand`, `kMove_GoTo`, `kMove_Kite` IN PLACE on a strict ch.24 claim: no re-file, no
+arbitration pass. Disengage and Path still answer `kMoveOrder_ModeNotServed`; every refusal is a `[move] SetMoveOrder REFUSED (result N)` warn
+(one per result per 2 s). The order is stored on the ch.24 entry (`combatapproach::StoreOrder`, new order sequence) and Poll publishes it (goal =
+the order's point, ch.23-clamped; the area radius = leashR; the claim's R stays the ch.23 leash test's radius). On the actor's combat thread the
+new order starts by `movelogic::Renew`: only radii / flags / mode changed and he stood -> he KEEPS STANDING (Stand: inside the new leash; GoTo /
+Kite: only inside arriveR, which is his arrival; farther he travels in and arrives at arriveR, review F1); the point moved while our travel ran
+-> ONE stand pick interrupts the path to the old point (the return leaf read the old centre at enter), then travel; else by distance. A pick
+whose current standard area does not carry the target yet carries it at once (`combatapproach::CarryNow`: S1's own steps without the engine
+update, its 1b verdict, the existing record's vanilla kept; shared `g_entryMx` then unique `g_areaMx`). Kite = GoTo with the engine's own aim
+kept (a bow shoots: MoveSuppress refuses only melee entries). `IsCarriedArea` of the brief already shipped in P-B as `RepairActive`'s test.
+**FREE (marth 2026-12-08, verbatim: "Free at the new spot").** `{mode Free, leashR 0, arriveR 0}`: he fights free (the engine's own movement
+picks; Harbinger answers the engine's own value at Essential Down and Return To Combat Area, never a Stand or Travel of its own) but stays leashed
+around the LAST ORDER'S POINT with the claim's own R (his combat area carries that centre and R). A Free with no earlier order uses the claim's
+own point. Free's `pos` is not read; a non-zero leashR or arriveR on Free is refused (8, BadRadii): R is the claim's. **Phase under Free**
+(GetMoveOrderState, `mode` = 0): Pending (1) until the engine's first movement pick; Yielded (6) / NotCarried (7) exactly as under the strict
+modes; carried: **Standing (3) = inside the claim's R** (fighting free there, NOT a stand-still) and **Returning (4) = outside it** (the
+engine's own Return To Combat Area walks him back; `displacedCount` counts each Standing -> Returning). Never Travelling, Blocked or
+Unreachable; `arrivedCount` stays 0 (Free has no arrival). An order after Free: moved point -> ONE stand pick interrupts any path to the old
+centre, then travel; same point -> by distance (never "keeps standing": nothing of Harbinger's stood him).
+**FLEE / HIDE UNDER FREE (marth 2026-12-08, asked whether a follower under Free may flee or hide when the engine wants, verbatim: "Not the
+engines, yes to sentient AI or Gambits").** The Movement Selector's Flee (child 2) and Hide (child 3) answer the same NO under Free as under the
+strict modes: a carried Free pick is `Pick::kDenyOnly` (`movelogic::FreeStep`), an uncarried one `Uncarried` exactly as the strict modes (refused
+while a flee already runs and the claim ranks; the engine's own while Essential Down / flight / water pass or a higher area rules); the seat
+mapping is `movelogic::FleeHideAnswer`. SUMMARY's `Flee denied N, Hide denied N` count them under Free too. A client's own flee or hide never
+goes through these seats. **MFO's own flee / retreat / hide / disengage roads (verified read-only on MFO origin/main 108b8068): NONE uses the
+selector's Flee or Hide link, so none is blocked by this:**
+  | MFO road | how it reaches the engine | under a strict order or Free |
+  |---|---|---|
+  | IAUS `Family::Retreat` / gambit `act.flee` (`scheduler/IausSource.cpp:453`, `cast/Fire.cpp:510-523`) | `Packages::RetreatFill` (`Packages.cpp:2495`): ch.9 package offer (travel to the player), ch.22 re-entry deny, one posted StopCombat (`Packages.cpp:1334-1353`): he LEAVES combat, the selector is not asked | survives |
+  | auto-retreat (bAutoRetreat, default OFF; `scheduler/CombatScan.cpp:1131`, `:1250`) | the same `RetreatFill` | survives |
+  | IAUS `Family::Disengage` (G3 hide run, non-sneak flee) and the BackOff / Step runs (`scheduler/IausSource.cpp:447`, `cast/Fire.cpp:739` -> `Concealment.cpp:575`) | `APMFBridge::RequestDisengage` (`apmf/Disengage.cpp:92-111`): a NON-strict ch.24 `Point | Hold` claim (the engine's Return To Combat Area, child 4, walks him) + an optional ch.7 deny | survives the Flee / Hide deny (a non-strict claim has no order slot). Separate, pre-existing: ONE ch.24 claim per follower, the earlier keeps the channel (`apmf/Disengage.cpp:20-23`), so once MFO files strict claims (M-1) a disengage under one cannot own: M-1 must route the run through `SetMoveOrder` (GoTo to the run's point, then back) or release the strict claim first. Not built here. |
+  | G2 Layer 1 hold row (`Family::Sneak`; `scheduler/IausSource.cpp:514` -> `apmf/HideClaims.cpp:139`) | ch.1 MovementBlock + ch.7 Offense / Cast deny (+ the sneak stance claim) | survives (no Hide link) |
+  | the engine's own confidence / morale flee of a follower | no MFO road (`EngageOnSight.cpp:261` only READS Confidence) | refused: intended (the ruling) |
+  | `Evaluator.cpp:143` FoeIsFleeing | reads a FOE's isFleeing | unaffected |
+Host test `tools/move_order` 284 checks (O2 + ASan/UBSan; planted mutants of F1, Free's point carry, Free's renewal and Free's displaced count
+all caught; fix2: FreeStep answering kOrig (9 failures) and FleeHideAnswer passing kDenyOnly (8 failures) caught).
+**ch.21 hold watchdog under Free (review F1 of 69e5e6d):** `channels/CombatEntry.cpp` suspends the no-progress and arrived-idle ends only for a
+strict order (`mode != kMove_Free`); under Free they run as for a plain ch.24 area.
+Field lines: `[move] 0x.. order #N PUBLISHED: GoTo at x,y,z, leash L, arrive A (claim h=.., slot ..), replacing order #M in place`, `[move] 0x..
+order #N took over from order #M in place: ...` (Free: `FREE: the engine's own movement fights inside the claim's R around the last order's
+point ...`), `[move] 0x.. ARRIVED: d from the point, T ms since the order went live`, `[move] 0x.. FREE <phase> -> <phase> (dist d, leash R: inside
+the leash, fighting free | outside it, the engine's own return ...)`, `[move] 0x.. RE-POINT IN FLIGHT`, `[move] seat OBSERVED: CarryNow ...` /
+`... a re-point in flight answered Stand for ONE pick ...`, `[move] heartbeat P-C`, SUMMARY `(replaced by SetMoveOrder)` with `re-point interrupts`.
+MFO ROW SPECS (MFO `selftest/TestsStrict.cpp`; NOT written here; any follower, anywhere, the test lends, spawns and deletes what it needs;
+`[Probe] bMoveProbe=1`). **M-1 WORK, TO BUILD ON THE MFO SIDE (none of these exists in MFO native on main; do not hunt for them):** DevHold (the
+row's own strict ch.24 filing: `Point | Hold | Strict`), `Who::AsHeld` and `Who::Bow` (follower pickers), the foe kind `kMelee`, and the
+`stand_bow` counter (his bow releases); also the M-1 SetMoveOrder / GetMoveOrderState calls; and MFO's `StrictOrderMoving`
+(`native/apmf/CombatMove.cpp:193-198`) must read the mode too (`GetMoveOrderState(fid, &info)`, `info.mode != kMove_Free (0)`): under Free,
+Returning means outside the leash with the engine's own return walking him, and attacks are NOT refused then (review F2 of 69e5e6d). **Caps and older builds (review F5):** SKIP when
+`moveCaps & kMoveCaps_Strict` is 0 or the first SetMoveOrder answers NotInstalled (1). A P-A / P-B Harbinger sets the same caps bit (the
+header's contract: "moveCaps, then SetMoveOrder's answer") and serves only the implicit Stand: when the FIRST SetMoveOrder of a row (a GoTo or
+Kite) answers ModeNotServed (6), the row SKIPS ("this Harbinger serves the implicit Stand only"), it does not FAIL. FAIL on any other refusal of
+a valid order, and on a 6 for a GoTo / Kite / Free after an earlier SetMoveOrder of the same row was accepted.
+- `strict.goto` (Who::AsHeld, foe kMelee at 700). Setup: spawn the foe, wait for combat, file DevHold (`Point | Hold | Strict`, pos = his own
+  position, fval 64), wait for phase Standing (3). Points = 5 of his own trail positions he stood on in the last 60 s, each 300 to 900 units
+  from where he is when the leg starts (none: SKIP "no trail"). Each leg: `SetMoveOrder(h, {size 64, mode GoTo, pos P, leashR 0, arriveR 0})`
+  must return 0 (6 on leg 1: SKIP, see above); then sample `GetMoveOrderState` each tick until `gen` changes and `arrivedCount == 1` on that
+  gen. Judged speed = backpedal (field 60 to 193 u/s: use 120) while a foe is his combat target within 600, else run speed (his
+  `GetRunSpeed()`). PASS per leg: arrived within 1.3 x (straight distance x 1.15 path allowance) / judged speed + 0.75 s, stop error (`dist`
+  at the arrival tick, or `stopError` when non-zero) <= 34 (arriveR 24 + 10). Leg 4 is a RE-POINT IN FLIGHT: 0.6 s after its order, while
+  phase is Travelling (2) and dist > 200, send leg 4b to another trail point; PASS = the log has `RE-POINT IN FLIGHT` for him and `took over ...
+  the point MOVED`, he arrives at 4b (stop error as above), and `arrivedCount` of 4b's gen is 1 with no arrival at 4's point. Leg 5 is RADII
+  ONLY: when Standing at leg 4b, send `{mode Stand, same pos bit for bit, leashR 96, arriveR 32}`; PASS = phase stays Standing (3) on every tick
+  for 2 s (no Travelling) and the log says `keeps standing`. Leg 6 is FREE at 4b's point: send `{mode Free, pos all zero, leashR 0, arriveR 0}`;
+  must return 0 (Ok). PASS = the state's `mode` is 0 on a new `gen`, `arrivedCount` 0, the log says `took over ... FREE`, and for 5 s every
+  tick's phase is Standing (3), Returning (4), Yielded (6) or NotCarried (7) (never Travelling 2 / Blocked 5) while his distance to 4b's point
+  (NOT to the zero pos, NOT to the claim's first point) stays under the claim's R 64 + 150 at every tick; he is seen inside R (phase 3) at
+  least once. Then refusals, one call each, no order change expected (gen unchanged): mode 4 (Disengage) -> 6, mode 5 with waypointCount 2 ->
+  6, mode 0 (Free) with leashR 100 -> 8, then mode GoTo with pos = 4b's point: flags kMove_NoDodge -> 7, arriveR 4 -> 8, and pos[0] NaN
+  (the other two as 4b's) -> 9 (review F5: under Free pos is not read, so these three must name GoTo); each also logs `SetMoveOrder REFUSED
+  (result N)`. Row PASS = 5 of 5 legs + 4b + leg 5 + leg 6 + the six refusals; the claim never ends EngineDropped (10). Release at the end.
+- `strict.kite` (Who::Bow, foe kMelee at 700). Setup as strict.goto, then wait until the foe is within 300 of him. 3 legs: the point = his
+  trail position (or, if none, his position + 450 units along the foe-to-him direction, any reachable z) that lies 400 to 600 units AWAY from
+  the foe; `SetMoveOrder {mode Kite, pos, 0, 0}` must return 0 (6 on leg 1: SKIP). While phase is Travelling (2): facing = |heading - bearing
+  to the foe| <= 45 deg, sampled each tick; shots = his bow releases (the stand_bow counter, M-1). PASS per leg: arrivedCount 1 on its gen
+  within 20 s, facing share >= 90 percent of Travelling ticks, at least 1 shot per 4 s of Travelling time. Row PASS = 3 of 3. MEASURES for the
+  sim's residue table, logged by the row: mean speed while Travelling (`kiteSpeed`), mean speed of ticks whose move direction is 45 to 135 deg
+  off heading (`strafeSpeed`), and the mean stop in speed over 1 s around each shot (`shotStop`); Harbinger's `[ch.24] GAIT PROBE` lines are
+  the cross-check.
+- `strict.save` (Who::AsHeld, foe kMelee at 700), SPLIT in two halves (review F2). The MFO runner does NOT resume a row across a load (a load
+  drops every run; an interrupted test's fixtures are removed as orphans), so the row is judged as a SAVE half in-session plus a PENDING
+  after-load result that MFST carries in that save. No new runner mechanism; the save and the load are M-1 work: `BGSSaveLoadManager::Save` /
+  `Load` (mit-3.7 fork `BGSSaveLoadManager.h`), called on the MAIN thread through `MainThread::Post`, with nothing of the row posted and pending
+  (MFO INVARIANTS #83). There is no console save road in MFO's self-test today.
+  SAVE HALF (in-session): setup as strict.goto, then one GoTo leg to a trail point; when Standing, the row writes its pending record (row id,
+  the save name `MFO_ST_strict_save`, his FormID, the order's `gen`, the world time) into its MFST results so the save carries it, then asks for
+  the save. PASS (all, within 2 s of the save): the log has `[ch.24] save: put the engine's own geometry back into N combat area(s) carrying a
+  bound` with N >= 1 for this save; the order stays live (same `gen`, `ownerHandle` unchanged); every tick's phase is Standing (3), except
+  NotCarried (7) for at most 1 s in a row (the bound is re-carried at once; review F4); the claim does not end (no EngineDropped 10). On a save-half FAIL the row
+  records FAIL in-session, deletes BOTH files of the save (`MFO_ST_strict_save.ess` AND `MFO_ST_strict_save.skse` in the save folder) and
+  does not load. On PASS it logs `strict.save SAVE half PASS (N areas restored)` and loads that save itself.
+  AFTER-LOAD HALF (judged on the first runner tick after a load whose MFST holds the pending record; a load of any other save never sees it,
+  since the record lives only in that save's MFST): `GetMoveOrderState(him)` answers phase None (0) and `GetCombatApproachState` has no live
+  claim; no `[move]` line for him until the re-file; then the row re-files DevHold at his position and sends one GoTo: PASS = PUBLISHED with a
+  new order number and ARRIVED within the strict.goto time rule. FAIL = any strict phase or ch.24 claim surviving the load, or the re-file
+  refused. The pending record is then replaced by the row's result, and the row deletes both save files (.ess AND .skse).
+  NOT EXPECTED: `[move] kPreLoadGame -- dropped 1 strict order(s).` A correct build never prints it at a load: kPreLoadGame runs
+  `Arbiter::ReleaseAll` first, whose ch.24 Release clears the order, so `moveorder::ResetAll` finds none. What the load does print, before the
+  save's content arrives: `[ch.24] 0x.. combat-approach released (by the client, an outranking claim or an unload); ...` and `[move] 0x.. order
+  #N SUMMARY (released)` (or `CLEARED (released)`). Do not judge on these (they belong to the session being left).
+  "ENGINE AREA AS SAVED" (the brief's pass clause) CANNOT be judged from MFO: the area is Harbinger's internal state, the engine rebuilds combat
+  (and his combat area) after a load, and no API reads the area's geometry. The row's proxy is the save line's N >= 1 (Harbinger put the
+  engine's own geometry back before the save was written) plus the after-load half (nothing of the order survives).
+
 ## HEAD OF WORK 2026-12-08 -- BOUND BOW: ITEMLESS REBUILD ASK + CLAIM PRODUCT, branch `fix/boundbow-skill-gate`, NOT merged, NOT field run
 - ClickUp 1dfcuabcr7c. Plan `Docs/research/2026-12/boundbow-plan.md` (Fable), coded by Opus. Tier A, no ABI change (APMF_API.h md5 4e33117d0817357ab1993a026cb73cd7), no new address or seat.
 - H1: the weapon 0x0F thunk (`core/HandBlock.cpp`, evaluate sites) calls `equipgate::AskRebuildForItemlessClaim`: a driving claim's form with no combat item gets `CombatInventory::dirty`, at most every 2000 ms per (actor, form, claim). `[CastSeats] EnableItemlessRebuild` (1). The skill gate's silent refusals and the census NOT BUILT close line now say why.

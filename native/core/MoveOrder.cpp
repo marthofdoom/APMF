@@ -31,6 +31,8 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 //     context pop clears CombatState::isFleeing, the area comes back within 1 s, S1 carries it; FleeLatched keeps the refusal
 //     over that second). isFleeing is READ, never written.
 //   V4 child 4 (Return To Combat Area, the native go-to-centre): YES to travel.
+// Under kMove_Free (H-M1 P-C) only the Flee / Hide refusal holds (marth 2026-12-08: "Not the engines, yes to sentient AI or
+// Gambits"): V0 and V4 return the engine's own value, so the engine's own movement fights inside the leash.
 // Every other answer is the engine's own. Nothing is failed and no child is entered by Harbinger (no act / pop is
 // touched): the selector starts and interrupts its children exactly as it does for its own reasons. The point is the
 // centre of the actor's standard combat area, carried there by ch.24's S1 (channels/CombatApproach.cpp): travel is
@@ -53,10 +55,21 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // Poll ends the claim as kApproachState_Unreachable. A path that ENDS (status 0 / 4) is the short stop's signal; a
 // short stop outside the leash is a ShortPath block (Step).
 //
+// P-C, ORDERS CHANGED IN PLACE (SetMoveOrder: Stand, GoTo, Kite). The order is stored on the ch.24 entry (game thread,
+// combatapproach::StoreOrder) under a new order sequence; Poll publishes it (Publish: the slot's chain is kept);
+// the actor's combat thread starts it at its next pick (Begin + movelogic::Renew): only radii / flags / mode changed and he
+// stood -> he keeps standing inside the new leash; the point moved while our Travel ran -> ONE Stand pick interrupts the path
+// to the old centre (the return leaf reads its goal at enter), then travel. A pick whose standard area is current, active
+// and enabled but does not carry the target yet carries it on the spot (combatapproach::CarryNow: S1's own steps, its 1b
+// ranking and its write + record, shared g_entryMx then unique g_areaMx) and tests again. Kite is GoTo with the engine's aim
+// kept: no extra mechanism.
+//
 // THREADING. The seats run on the actor's own combat thread. They read the slot table (seqlock, game-thread writer) and
 // write the slot's runtime block (atomics; one actor, one job). No lock, no allocation, no form lookup; the engine
 // calls are the attacker handle lookup and the two value questions put to Flight and Exit Water (the engine's own next
-// calls). No log except one-time lines. Everything else is game thread.
+// calls). No log except one-time lines. Locks: none in the pick except CarryNow's (P-C: shared g_entryMx then unique
+// g_areaMx, only while the area does not carry the target) and, in M3, RepairActive's shared g_areaMx (P-B, status 5 only).
+// Everything else is game thread.
 // ============================================================================
 
 namespace apmf::moveorder {
@@ -122,6 +135,10 @@ namespace apmf::moveorder {
         // areas put back whose failed path was not our Travel's (no block counted).
         std::atomic<std::uint64_t> t_m3Calls{ 0 }, t_m3Done{ 0 }, t_m3Fail{ 0 }, t_m3Repaired{ 0 }, t_m3Excused{ 0 },
             t_m3NotOurs{ 0 }, t_m3Anomaly{ 0 }, t_m3Untravelled{ 0 };
+        // H-M1 P-C, RULE C: areas CarryNow wrote inside a pick, writes that still did not carry the slot's target (the entry
+        // and the slot disagreed for one pick), orders accepted by SetMoveOrder, one-pick interrupts of a path to the old point.
+        std::atomic<std::uint64_t> t_carryNow{ 0 }, t_carryMiss{ 0 }, t_setOk{ 0 }, t_interrupt{ 0 };
+        std::atomic<bool>          g_carrySeen{ false }, g_interruptSeen{ false };
         std::atomic<bool>          g_m3Seen{ false }, g_m3RepairSeen{ false };
         std::uintptr_t             g_vtReturnLeaf = 0;   // written once in Install
         std::uintptr_t             g_origReturn  = 0;   // written once in Install, BEFORE the seat (a combat thread may call it at once)
@@ -153,6 +170,12 @@ namespace apmf::moveorder {
             std::atomic<std::int32_t>  lastPrev{ 0 };      // the last M3 block: the path's status at its update's entry
             std::atomic<std::uint32_t> lastBody{ 0 };      // the last block: movelogic::BodyBits
             std::atomic<float>         lastBlockDist{ -1.0f };
+            // H-M1 P-C: the order this runtime runs replaced its predecessor in place (movelogic::Renew, set by Begin), the
+            // one-pick interrupts, and the target the last pick decided against (Begin compares the next order's with it).
+            std::atomic<std::uint32_t> renew{ 0 }, renewKind{ 0 }, interrupts{ 0 };
+            std::atomic<std::uint32_t> seenChain{ 0 };   // the chain (Snapshot::chain) of the order this block runs
+            std::atomic<std::uint32_t> seenMode{ 0 };    // its mode (Begin: a successor of a kMove_Free order, Renew's a_prevFree)
+            std::array<std::atomic<float>, 3> tgt{};
         };
         struct Book {   // GAME THREAD only
             Snapshot      snap{};
@@ -161,6 +184,9 @@ namespace apmf::moveorder {
             std::uint32_t blocked = 0, excused = 0;   // the BLOCKED lines said so far
             std::uint64_t excusedMs = 0;
             bool          silentSaid = false;
+            bool          renewSaid  = false;   // H-M1 P-C: the in-place replacement line
+            std::uint32_t interrupts = 0;       // the interrupt lines said so far
+            std::uint32_t prevGen    = 0;       // the order this one replaced in place (0 = none)
         };
         std::array<Slot, kMaxSlots> g_slots{};
         std::array<Run, kMaxSlots>  g_run{};
@@ -302,7 +328,8 @@ namespace apmf::moveorder {
             a_r.lastPickMs.store(a_now, std::memory_order_relaxed);
             for (auto* c : { &a_r.passed, &a_r.arrived, &a_r.displaced, &a_r.stand, &a_r.travel, &a_r.orig, &a_r.flee, &a_r.hide,
                              &a_r.down, &a_r.walkBacks, &a_r.lastPick, &a_r.denyOnly, &a_r.shortEnds, &a_r.shortStops, &a_r.shortHolds,
-                             &a_r.blocked, &a_r.excused, &a_r.lastWhy, &a_r.blockN, &a_r.returnDone, &a_r.returnSeen, &a_r.lastBody })
+                             &a_r.blocked, &a_r.excused, &a_r.lastWhy, &a_r.blockN, &a_r.returnDone, &a_r.returnSeen, &a_r.lastBody,
+                             &a_r.renew, &a_r.renewKind, &a_r.interrupts, &a_r.seenChain })
                 c->store(0, std::memory_order_relaxed);
             for (auto& m : a_r.blockMs) m.store(0, std::memory_order_relaxed);
             for (auto& d : a_r.blockDist) d.store(0.0f, std::memory_order_relaxed);
@@ -319,6 +346,34 @@ namespace apmf::moveorder {
             a_r.stopError.store(0.0f, std::memory_order_relaxed);
             a_r.fleeSeenMs.store(0, std::memory_order_relaxed);
             a_r.seenSerial.store(a_serial, std::memory_order_release);
+        }
+
+        // The actor's own combat thread (the pick, M3, the Essential Down seat): the runtime block belongs to `a_s`'s order from
+        // here on. A new serial starts it over (Reset). H-M1 P-C: when `a_s` replaced in place an order of the same chain as
+        // the one this block ran (SetMoveOrder, one or more times since this thread last looked: same slot, same actor, the
+        // slot never cleared in between), movelogic::Renew decides from the old phase, the old last pick and whether the point
+        // moved how the new one starts (kept Standing, or ONE Stand pick that interrupts a path to the old point). The decision
+        // is read before Reset clears it.
+        constexpr std::uint32_t kRenewKindFree = 4;   // Run::renewKind: a kMove_Free order took over in place (PollLines' line)
+        void Begin(Run& a_r, const Snapshot& a_s, std::uint64_t a_now) {
+            const std::uint32_t seen = a_r.seenSerial.load(std::memory_order_relaxed);
+            if (seen == a_s.serial) return;
+            const bool          inPlace  = a_s.chain != 0 && a_r.seenChain.load(std::memory_order_relaxed) == a_s.chain;
+            const std::uint32_t prevPhase = a_r.phase.load(std::memory_order_relaxed);
+            const std::uint32_t prevPick  = a_r.lastPick.load(std::memory_order_relaxed);
+            const float         old[3]    = { a_r.tgt[0].load(std::memory_order_relaxed), a_r.tgt[1].load(std::memory_order_relaxed),
+                                              a_r.tgt[2].load(std::memory_order_relaxed) };
+            const bool          samePoint = std::memcmp(old, a_s.points[0].data(), sizeof(old)) == 0;
+            const bool          prevFree  = a_r.seenMode.load(std::memory_order_relaxed) == APMF_API::kMove_Free;
+            const bool          isFree    = a_s.mode == APMF_API::kMove_Free;   // nothing of ours runs under Free: no renewal
+            const std::uint32_t rn        = isFree ? static_cast<std::uint32_t>(kRenewFresh) : Renew(inPlace, prevPhase, prevPick, samePoint, prevFree);
+            Reset(a_r, a_s.serial, a_now);
+            a_r.seenChain.store(a_s.chain, std::memory_order_relaxed);
+            a_r.seenMode.store(a_s.mode, std::memory_order_relaxed);
+            for (std::size_t k = 0; k < 3; ++k) a_r.tgt[k].store(a_s.points[0][k], std::memory_order_relaxed);
+            a_r.renew.store(rn, std::memory_order_relaxed);
+            // 0 = not in place; else Renewal + 1, or kRenewKindFree (the line)
+            a_r.renewKind.store(!inPlace ? 0u : isFree ? kRenewKindFree : rn + 1, std::memory_order_relaxed);
         }
 
         // Book the time since the last pick to the phase it ran in, then move to `a_phase`.
@@ -355,6 +410,8 @@ namespace apmf::moveorder {
             rt.excusedBlocks  = a_r.excused.load(std::memory_order_relaxed);
             rt.lastBlockWhy   = a_r.lastWhy.load(std::memory_order_relaxed);
             rt.blockN         = std::min(a_r.blockN.load(std::memory_order_relaxed), MoveTuning::kBlocksToUnreachable);
+            rt.renew          = a_r.renew.load(std::memory_order_relaxed);
+            rt.interrupts     = a_r.interrupts.load(std::memory_order_relaxed);
             for (std::size_t i = 0; i < rt.blockMs.size(); ++i) {
                 rt.blockMs[i]   = a_r.blockMs[i].load(std::memory_order_relaxed);
                 rt.blockDist[i] = a_r.blockDist[i].load(std::memory_order_relaxed);
@@ -374,6 +431,8 @@ namespace apmf::moveorder {
             a_r.excused.store(a_rt.excusedBlocks, std::memory_order_relaxed);
             a_r.lastWhy.store(a_rt.lastBlockWhy, std::memory_order_relaxed);
             a_r.blockN.store(a_rt.blockN, std::memory_order_relaxed);
+            a_r.renew.store(a_rt.renew, std::memory_order_relaxed);
+            a_r.interrupts.store(a_rt.interrupts, std::memory_order_relaxed);
             for (std::size_t i = 0; i < a_rt.blockMs.size(); ++i) {
                 a_r.blockMs[i].store(a_rt.blockMs[i], std::memory_order_relaxed);
                 a_r.blockDist[i].store(a_rt.blockDist[i], std::memory_order_relaxed);
@@ -413,10 +472,16 @@ namespace apmf::moveorder {
                 t_readBusy.fetch_add(1, std::memory_order_relaxed);
                 return Pick::kOrig;
             }
-            if (!Strict(s.mode)) return Pick::kOrig;
+            // H-M1 P-C: kMove_Free (marth 2026-12-08: "Free at the new spot") answers the engine's own value at every seat but
+            // Flee and Hide, which it refuses as a strict order does (marth 2026-12-08: "Not the engines, yes to sentient AI or
+            // Gambits"; carried: Pick::kDenyOnly, uncarried: Uncarried as the strict modes). It runs Begin and keeps the phase
+            // (movelogic::FreeStep), so GetMoveOrderState says where he is against the leash and a later order knows it
+            // followed a Free one.
+            const bool isFree = s.mode == APMF_API::kMove_Free;
+            if (!Strict(s.mode) && !isFree) return Pick::kOrig;
             Run&                r   = g_run[static_cast<std::size_t>(t_sel.slot)];
             const std::uint64_t now = apmf::combatapproach::WorldMs();
-            if (r.seenSerial.load(std::memory_order_relaxed) != s.serial) Reset(r, s.serial, now);
+            Begin(r, s, now);
 
             // The engine's own answers that an order never overrides (asked through their own nodes, so hooks compose).
             std::uint32_t passed = 0;
@@ -429,8 +494,26 @@ namespace apmf::moveorder {
 
             // Travel is the engine's path to ITS CURRENT area's centre: only while that is this order's target.
             const auto& tgt = s.points[0];   // Path's waypoint is P-D
+            for (std::size_t k = 0; k < 3; ++k) r.tgt[k].store(tgt[k], std::memory_order_relaxed);   // a ch.23 clamp moves it in the order
             using apmf::combatapproach::Carry;
-            const Carry carry = passed ? Carry::kNot : apmf::combatapproach::CarryOf(who.ctl, tgt.data(), s.leashR);
+            Carry carry = passed ? Carry::kNot : apmf::combatapproach::CarryOf(who.ctl, tgt.data(), s.leashR);
+            // H-M1 P-C (hm1-seat-brief 4.2 step 4): his standard area is current, active and enabled but does not carry the
+            // target yet (a new order, a re-point, the first pick before S1's next update): carry it NOW, S1's own steps
+            // without the engine update (CarryNow), and test again. Never travel on an area that does not carry exactly the
+            // target: the return leaf would path to another centre.
+            // Free never travels: it waits for S1 (HurryArea below), as any plain ch.24 area.
+            if (carry == Carry::kNot && !passed && !isFree && apmf::combatapproach::CarryNow(who.ctl, who.actor.get())) {
+                t_carryNow.fetch_add(1, std::memory_order_relaxed);
+                carry = apmf::combatapproach::CarryOf(who.ctl, tgt.data(), s.leashR);
+                if (carry != Carry::kCarried) t_carryMiss.fetch_add(1, std::memory_order_relaxed);
+                else if (!g_carrySeen.load(std::memory_order_relaxed) && !g_carrySeen.exchange(true)) {
+                    try {
+                        spdlog::info("[move] seat OBSERVED: CarryNow put the order's point on 0x{}'s current area inside the pick "
+                                     "(first of the session; principle 5).", Hex(t_sel.fid));
+                    } catch (...) {
+                    }
+                }
+            }
             if (carry != Carry::kCarried) {
                 NotePick(t_sel.fid, nullptr, false, false, now);
                 if (carry == Carry::kNot && !passed && !r.hurried.load(std::memory_order_relaxed) && apmf::combatapproach::HurryArea(who.ctl))
@@ -442,6 +525,7 @@ namespace apmf::moveorder {
                 std::uint64_t seen = r.fleeSeenMs.load(std::memory_order_relaxed);
                 const bool  fleeing = FleeLatched(seen, st && st->isFleeing, now);
                 r.fleeSeenMs.store(seen, std::memory_order_relaxed);
+                // Free answers here exactly as the strict modes (marth 2026-12-08: the engine's Flee / Hide are refused).
                 const Pick  none = Uncarried(passed != 0, carry == Carry::kOutranked, fleeing, s.ranks != 0);
                 if (none == Pick::kDenyOnly) {
                     r.denyOnly.fetch_add(1, std::memory_order_relaxed);
@@ -455,6 +539,17 @@ namespace apmf::moveorder {
             const float dx = p.x - tgt[0], dy = p.y - tgt[1], dz = p.z - tgt[2];
             const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
             Runtime             rt  = LoadRt(r);
+            if (isFree) {   // carried: where he is against the leash; nothing of ours moves him; Flee and Hide refused
+                const Pick free = FreeStep(Order{ s.mode, s.flags, s.leashR, s.arriveR }, rt, dist, now);
+                r.lastPick.store(static_cast<std::uint32_t>(free), std::memory_order_relaxed);
+                StoreRt(r, rt);
+                r.dist.store(dist, std::memory_order_relaxed);
+                Account(r, rt.phase, now);
+                NotePick(t_sel.fid, nullptr, false, false, now);
+                r.orig.fetch_add(1, std::memory_order_relaxed);
+                t_orig.fetch_add(1, std::memory_order_relaxed);
+                return free;
+            }
             const std::uint32_t was = rt.phase;
             // H-M1 P-B: a return path that ENDED (status 0 / 4) since the last pick, as M3 saw it. A failed one is a block,
             // never an end (P-A asked the selector's act, which a failure re-enters too). Only after our Travel pick
@@ -466,8 +561,19 @@ namespace apmf::moveorder {
             const bool          ended = ReturnEnded(seen, done, r.lastPick.load(std::memory_order_relaxed));
             const std::uint32_t body  = BodyNow(who.actor.get(), static_cast<std::size_t>(t_sel.slot));
             const std::uint32_t blockedBefore = rt.blockedCount + rt.excusedBlocks;
+            const std::uint32_t interruptsBefore = rt.interrupts;
             const Pick          pick  = Step(Order{ s.mode, s.flags, s.leashR, s.arriveR }, rt, dist, now, ended, body != 0);
             r.lastPick.store(static_cast<std::uint32_t>(pick), std::memory_order_relaxed);
+            if (rt.interrupts != interruptsBefore) {   // H-M1 P-C: the one Stand pick of a re-point in flight
+                t_interrupt.fetch_add(1, std::memory_order_relaxed);
+                if (!g_interruptSeen.load(std::memory_order_relaxed) && !g_interruptSeen.exchange(true)) {
+                    try {
+                        spdlog::info("[move] seat OBSERVED: a re-point in flight answered Stand for ONE pick for 0x{} (it interrupts "
+                                     "the path to the old point; the next pick travels; first of the session).", Hex(t_sel.fid));
+                    } catch (...) {
+                    }
+                }
+            }
             if (rt.blockedCount + rt.excusedBlocks != blockedBefore) {   // a short path outside the leash
                 r.lastPrev.store(4, std::memory_order_relaxed);
                 r.lastBody.store(body, std::memory_order_relaxed);
@@ -518,7 +624,7 @@ namespace apmf::moveorder {
                         const auto now = apmf::combatapproach::WorldMs();
                         Snapshot   s;
                         if (!g_slots[static_cast<std::size_t>(t_sel.slot)].Read(t_sel.fid, s)) return a;
-                        if (r.seenSerial.load(std::memory_order_relaxed) != s.serial) Reset(r, s.serial, now);
+                        Begin(r, s, now);
                         r.passed.store(APMF_API::kMovePass_EssentialDown, std::memory_order_relaxed);
                         r.down.fetch_add(1, std::memory_order_relaxed);
                         NotePick(t_sel.fid, nullptr, false, false, now);
@@ -535,14 +641,13 @@ namespace apmf::moveorder {
                 Forced(I, "YES (travel)");
                 return 1;
             } else {
-                if (Decide() == Pick::kOrig) return a;
-                if (a != 0) {
-                    Run& r = g_run[static_cast<std::size_t>(t_sel.slot)];
-                    (I == kFlee ? r.flee : r.hide).fetch_add(1, std::memory_order_relaxed);
-                    (I == kFlee ? t_flee : t_hide).fetch_add(1, std::memory_order_relaxed);
-                    Forced(I, "NO (the order beats it)");
-                }
-                return 0;
+                const std::uint32_t ans = FleeHideAnswer(Decide(), a);
+                if (ans == a) return a;   // kOrig, or the engine said no anyway
+                Run& r = g_run[static_cast<std::size_t>(t_sel.slot)];   // refused: the engine said yes
+                (I == kFlee ? r.flee : r.hide).fetch_add(1, std::memory_order_relaxed);
+                (I == kFlee ? t_flee : t_hide).fetch_add(1, std::memory_order_relaxed);
+                Forced(I, "NO (the order beats it)");
+                return ans;
             }
         }
 
@@ -636,7 +741,7 @@ namespace apmf::moveorder {
             const auto k   = static_cast<std::size_t>(i);
             Run&       r   = g_run[k];
             const auto now = apmf::combatapproach::WorldMs();
-            if (r.seenSerial.load(std::memory_order_relaxed) != s.serial) Reset(r, s.serial, now);
+            Begin(r, s, now);
             if (!g_m3Seen.load(std::memory_order_relaxed) && !g_m3Seen.exchange(true)) {
                 try {
                     spdlog::info("[move] seat OBSERVED: M3 (Return To Combat Area update) saw a path of 0x{} end with status {} under "
@@ -829,16 +934,65 @@ namespace apmf::moveorder {
         return g_strictLive.load(std::memory_order_relaxed) < kMaxSlots || FindSlot(a_fid) >= 0;
     }
 
+    namespace {
+        // The SUMMARY of the order `a_b` (its Book as published), from its runtime block `a_r`. GAME THREAD. Before the slot
+        // shows a successor's serial the block is still this order's (only the combat thread resets it, on the new serial).
+        void SummaryLine(RE::FormID a_fid, const Book& b, const Run& r, const char* a_why, std::uint64_t a_worldMs) {
+            const auto ms = [&](std::size_t p) { return r.phaseMs[p].load(std::memory_order_relaxed); };
+            const std::uint32_t wb = r.walkBacks.load(std::memory_order_relaxed);
+            spdlog::info("[move] 0x{} order #{} SUMMARY ({}): {} for {} ms; travelling {} / standing {} / returning {} / yielded {} / not "
+                         "carried {} ms; picks stand {} / travel {} / engine {}; max dist while standing {:.0f}, last arrival at {:.0f}; "
+                         "displaced {}, walked back {} (mean {} ms, {} ms in an unfinished return); Flee denied {}, Hide denied {}, essential down {}; "
+                         "short stops accepted {} (last at {:.0f}), short-path blocks {}, flee-only picks {}; blocks {} counted / {} excused "
+                         "(last why {}); re-point interrupts {}{}.",
+                         Hex(a_fid), b.snap.gen, a_why, ModeName(b.snap.mode), a_worldMs - b.publishedMs, ms(APMF_API::kMovePhase_Travelling),
+                         ms(APMF_API::kMovePhase_Standing), ms(APMF_API::kMovePhase_Returning), ms(APMF_API::kMovePhase_Yielded),
+                         ms(APMF_API::kMovePhase_NotCarried), r.stand.load(), r.travel.load(), r.orig.load(), r.maxStand.load(),
+                         r.arriveDist.load(), r.displaced.load(), wb, WalkBack{ 0, r.walkBackMs.load(), wb }.MeanMs(), r.walkOpenMs.load(), r.flee.load(), r.hide.load(),
+                         r.down.load(), r.shortStops.load(), r.stopError.load(), r.shortHolds.load(), r.denyOnly.load(), r.blocked.load(),
+                         r.excused.load(), WhyName(r.lastWhy.load()), r.interrupts.load(),
+                         r.phase.load() == APMF_API::kMovePhase_Unreachable ? "; ended UNREACHABLE" : "");
+        }
+
+        // The line of an order that ends: its SUMMARY, or that the engine never asked under it. `a_repoint` = a successor
+        // follows at once: said only when the order lived a full line period and its PUBLISHED line was logged (the
+        // per-actor gate), so a client that re-points every 0.3 s does not flood the log.
+        void EndLine(RE::FormID a_fid, const Book& b, const Run& r, const char* a_why, std::uint64_t a_worldMs, bool a_repoint) {
+            if (a_repoint) {
+                const auto g = g_gate.find(a_fid);
+                if (g != g_gate.end() && (!g->second.open || a_worldMs - std::min(a_worldMs, g->second.ms) < MoveTuning::kRepointLineMs)) return;
+            }
+            if (r.seenSerial.load(std::memory_order_acquire) != b.snap.serial) {
+                spdlog::info("[move] 0x{} order #{} CLEARED ({}): the engine never asked for his movement under it.", Hex(a_fid), b.snap.gen, a_why);
+                return;
+            }
+            SummaryLine(a_fid, b, r, a_why, a_worldMs);
+        }
+    }
+
     bool Publish(Snapshot a_s, std::uint64_t a_worldMs) {
-        int i = FindSlot(a_s.fid);
+        int           i       = FindSlot(a_s.fid);
+        std::uint32_t prevGen = 0;
         if (i >= 0) {
-            Book& b = g_book[static_cast<std::size_t>(i)];
-            a_s.serial = b.snap.gen == a_s.gen ? b.snap.serial : ++g_serial;
+            Book&      b         = g_book[static_cast<std::size_t>(i)];
+            const bool sameOrder = b.snap.gen == a_s.gen;
+            // H-M1 P-C: a new gen on a live slot is SetMoveOrder's in-place replacement (ch.24 Apply clears the slot before a
+            // re-filed declaration publishes): it keeps the chain, so the combat thread knows its runtime block ran the
+            // predecessor (however many replacements it missed between two picks).
+            a_s.chain  = b.snap.chain;
+            a_s.serial = sameOrder ? b.snap.serial : g_serial + 1;
             if (a_s == b.snap) return true;
-            const bool fresh = a_s.serial != b.snap.serial;
-            b.snap = a_s;
+            if (sameOrder) {   // the carried point moved (a ch.23 leash clamp): the same order
+                b.snap = a_s;
+                g_slots[static_cast<std::size_t>(i)].Write(a_s);
+                return true;
+            }
+            ++g_serial;
+            // The replaced order's line first: its runtime block is its own until a combat thread sees the new serial.
+            EndLine(a_s.fid, b, g_run[static_cast<std::size_t>(i)], "replaced by SetMoveOrder", a_worldMs, true);
+            prevGen = b.snap.gen;
+            b.snap  = a_s;
             g_slots[static_cast<std::size_t>(i)].Write(a_s);
-            if (!fresh) return true;   // the carried point moved (a ch.23 leash clamp): the same order
         } else {
             for (std::size_t k = 0; k < kMaxSlots && i < 0; ++k)
                 if (g_book[k].snap.fid == 0 && (g_book[k].clearedMs == 0 || a_worldMs - g_book[k].clearedMs >= kQuarantineMs))
@@ -847,6 +1001,7 @@ namespace apmf::moveorder {
                 if (g_book[k].snap.fid == 0) i = static_cast<int>(k);
             if (i < 0) return false;
             a_s.serial = ++g_serial;
+            a_s.chain  = a_s.serial;   // a fresh publication starts a chain: nothing before it is renewed
             g_book[static_cast<std::size_t>(i)]      = Book{};
             g_book[static_cast<std::size_t>(i)].snap = a_s;
             g_anim[static_cast<std::size_t>(i)].store(false, std::memory_order_relaxed);
@@ -864,6 +1019,9 @@ namespace apmf::moveorder {
         b.excusedMs  = 0;
         b.changeMs   = 0;
         b.silentSaid = false;
+        b.renewSaid  = false;
+        b.interrupts = 0;
+        b.prevGen    = prevGen;
         Gate& gate = g_gate[a_s.fid];
         gate.open  = gate.ms == 0 || a_worldMs - std::min(a_worldMs, gate.ms) >= MoveTuning::kRepointLineMs;
         if (!gate.open) {
@@ -874,9 +1032,9 @@ namespace apmf::moveorder {
         if (gate.skipped != 0)
             spdlog::info("[move] 0x{} {} order(s) since the last PUBLISHED line were not logged (re-pointed faster than one per {} ms).",
                          Hex(a_s.fid), std::exchange(gate.skipped, 0u), MoveTuning::kRepointLineMs);
-        spdlog::info("[move] 0x{} order #{} PUBLISHED: {} at {:.0f},{:.0f},{:.0f}, leash {:.0f}, arrive {:.0f} (claim h={}, slot {}).",
+        spdlog::info("[move] 0x{} order #{} PUBLISHED: {} at {:.0f},{:.0f},{:.0f}, leash {:.0f}, arrive {:.0f} (claim h={}, slot {}){}.",
                      Hex(a_s.fid), a_s.gen, ModeName(a_s.mode), a_s.points[0][0], a_s.points[0][1], a_s.points[0][2], a_s.leashR,
-                     a_s.arriveR, a_s.owner, i);
+                     a_s.arriveR, a_s.owner, i, prevGen != 0 ? fmt::format(", replacing order #{} in place", prevGen) : std::string{});
         return true;
     }
 
@@ -889,29 +1047,7 @@ namespace apmf::moveorder {
         g_book[k]           = Book{};
         g_book[k].clearedMs = a_worldMs;
         g_strictLive.fetch_sub(1, std::memory_order_relaxed);
-        if (a_repoint) {   // an order that lived shorter than the line period, or whose PUBLISHED line was not logged
-            const auto g = g_gate.find(a_fid);
-            if (g != g_gate.end() && (!g->second.open || a_worldMs - std::min(a_worldMs, g->second.ms) < MoveTuning::kRepointLineMs)) return;
-        }
-        const Run& r = g_run[k];
-        if (r.seenSerial.load(std::memory_order_acquire) != b.snap.serial) {
-            spdlog::info("[move] 0x{} order #{} CLEARED ({}): the engine never asked for his movement under it.", Hex(a_fid), b.snap.gen, a_why);
-            return;
-        }
-        const auto ms = [&](std::size_t p) { return r.phaseMs[p].load(std::memory_order_relaxed); };
-        const std::uint32_t wb = r.walkBacks.load(std::memory_order_relaxed);
-        spdlog::info("[move] 0x{} order #{} SUMMARY ({}): {} for {} ms; travelling {} / standing {} / returning {} / yielded {} / not "
-                     "carried {} ms; picks stand {} / travel {} / engine {}; max dist while standing {:.0f}, last arrival at {:.0f}; "
-                     "displaced {}, walked back {} (mean {} ms, {} ms in an unfinished return); Flee denied {}, Hide denied {}, essential down {}; "
-                     "short stops accepted {} (last at {:.0f}), short-path blocks {}, flee-only picks {}; blocks {} counted / {} excused "
-                     "(last why {}){}.",
-                     Hex(a_fid), b.snap.gen, a_why, ModeName(b.snap.mode), a_worldMs - b.publishedMs, ms(APMF_API::kMovePhase_Travelling),
-                     ms(APMF_API::kMovePhase_Standing), ms(APMF_API::kMovePhase_Returning), ms(APMF_API::kMovePhase_Yielded),
-                     ms(APMF_API::kMovePhase_NotCarried), r.stand.load(), r.travel.load(), r.orig.load(), r.maxStand.load(),
-                     r.arriveDist.load(), r.displaced.load(), wb, WalkBack{ 0, r.walkBackMs.load(), wb }.MeanMs(), r.walkOpenMs.load(), r.flee.load(), r.hide.load(),
-                     r.down.load(), r.shortStops.load(), r.stopError.load(), r.shortHolds.load(), r.denyOnly.load(), r.blocked.load(),
-                     r.excused.load(), WhyName(r.lastWhy.load()),
-                     r.phase.load() == APMF_API::kMovePhase_Unreachable ? "; ended UNREACHABLE" : "");
+        EndLine(a_fid, b, g_run[k], a_why, a_worldMs, a_repoint);
     }
 
     void NoteAnimDriven(RE::FormID a_fid, bool a_animDriven) {
@@ -948,6 +1084,25 @@ namespace apmf::moveorder {
             }
             return;
         }
+        // H-M1 P-C: how an order that replaced another in place (SetMoveOrder) started, once per order; the one-pick interrupt.
+        if (const std::uint32_t kind = r.renewKind.load(std::memory_order_relaxed); !b.renewSaid && kind != 0) {
+            b.renewSaid = true;
+            spdlog::info("[move] 0x{} order #{} took over from order #{} in place: {}.", Hex(a_fid), b.snap.gen, b.prevGen,
+                         kind == kRenewKindFree ? "FREE: the engine's own movement fights inside the claim's R around the last order's point "
+                                                  "(nothing of ours stands or travels him; the engine's Flee and Hide are refused)"
+                         : kind == kRenewKeepStanding + 1 ? "same point and he was STANDING, so he keeps standing if he is inside the new leash "
+                                                          "(no travel answer, the wait is not interrupted)"
+                         : kind == kRenewInterrupt + 1 ? "the point MOVED while he travelled to the old one (or fought free around it, when the "
+                                                         "old order was Free): ONE stand pick interrupts any path to the old point, then he "
+                                                         "travels to the new point"
+                                                       : "decided by distance (travel, or stand when already inside arriveR)");
+        }
+        if (const std::uint32_t n = r.interrupts.load(std::memory_order_relaxed); n != b.interrupts) {
+            b.interrupts = n;
+            spdlog::info("[move] 0x{} RE-POINT IN FLIGHT: the path to the old point was interrupted by one stand pick; next pick travels to "
+                         "{:.0f},{:.0f},{:.0f} (dist {:.0f}).", Hex(a_fid), b.snap.points[0][0], b.snap.points[0][1], b.snap.points[0][2],
+                         r.dist.load(std::memory_order_relaxed));
+        }
         const std::uint64_t lastPick = r.lastPickMs.load(std::memory_order_relaxed);
         const std::uint64_t silent   = a_worldMs - std::min(a_worldMs, lastPick);
         if (silent <= MoveTuning::kStaleMs) {
@@ -963,14 +1118,22 @@ namespace apmf::moveorder {
         const float dist = r.dist.load(std::memory_order_relaxed);
         const bool due = (disp != b.displaced || phase != b.phase) && a_worldMs - std::min(a_worldMs, b.changeMs) >= MoveTuning::kChangeLineMs;
         if (due) b.changeMs = a_worldMs;
+        const bool isFree = b.snap.mode == APMF_API::kMove_Free;
         if (due && disp != b.displaced) {
             b.displaced = disp;
-            spdlog::info("[move] 0x{} DISPLACED (#{}): {:.0f} from the point, past the leash {:.0f}; walking back.", Hex(a_fid), disp, dist,
-                         b.snap.leashR);
+            spdlog::info("[move] 0x{} DISPLACED (#{}): {:.0f} from the point, past the leash {:.0f}; {}.", Hex(a_fid), disp, dist, b.snap.leashR,
+                         isFree ? "FREE: the engine's own return walks him back" : "walking back");
         }
         if (due && phase != b.phase) {
             const bool back = b.phase == APMF_API::kMovePhase_Returning;
-            if (phase == APMF_API::kMovePhase_Standing) {
+            if (isFree) {
+                spdlog::info("[move] 0x{} FREE {} -> {} (dist {:.0f}, leash {:.0f}: {}; engine passed 0x{:X}).", Hex(a_fid), PhaseName(b.phase),
+                             PhaseName(phase), dist, b.snap.leashR,
+                             phase == APMF_API::kMovePhase_Standing    ? "inside the leash, fighting free"
+                             : phase == APMF_API::kMovePhase_Returning ? "outside it, the engine's own return"
+                                                                       : "the area does not carry the point",
+                             r.passed.load(std::memory_order_relaxed));
+            } else if (phase == APMF_API::kMovePhase_Standing) {
                 const float err = r.stopError.load(std::memory_order_relaxed);
                 spdlog::info("[move] 0x{} {}: {:.0f} from the point, {} ms since the order went live{}.", Hex(a_fid), back ? "RETURNED" : "ARRIVED",
                              dist, a_worldMs - b.publishedMs,
@@ -1024,6 +1187,9 @@ namespace apmf::moveorder {
                      "(excused {}, not after our Travel so no block {}); failures not ours to repair {}; moved frames {}.", t_m3Calls.load(),
                      t_m3Done.load(), t_m3Fail.load(), t_m3Repaired.load(), t_m3Excused.load(), t_m3Untravelled.load(), t_m3NotOurs.load(),
                      t_m3Anomaly.load());
+        spdlog::info("[move] heartbeat P-C: SetMoveOrder accepted {}; areas carried inside a pick (CarryNow) {}, still not carrying the "
+                     "slot's target after it {}; re-point interrupts {}.", t_setOk.load(), t_carryNow.load(), t_carryMiss.load(),
+                     t_interrupt.load());
         SuppressHeartbeat();
     }
 
@@ -1076,22 +1242,65 @@ namespace apmf::moveorder {
         return info.phase;
     }
 
-    std::uint32_t SetOrder(APMF_API::Handle a_claim, const APMF_API::APMF_MoveOrder* a_order) {
-        using namespace APMF_API;
-        if (!apmf::hook::OnMainThread()) return kMoveOrder_WrongThread;
-        if (!Served()) return kMoveOrder_NotInstalled;
-        std::uint32_t flags = 0;
-        float         r     = 0.0f;
-        if (!apmf::combatapproach::FindClaim(a_claim, flags, r)) return kMoveOrder_BadHandle;
-        if ((flags & kApproach_Strict) == 0) return kMoveOrder_NotStrict;
-        Order o;
-        if (const std::uint32_t v = Validate(a_order, r, Caps(), o); v != kMoveOrder_Ok) return v;
-        // Piece P-A serves the implicit Stand order only; changing a live order is P-C. Said, never faked.
-        static std::atomic<bool> s_said{ false };
-        if (!s_said.exchange(true))
-            spdlog::warn("[move] SetMoveOrder: this build serves the implicit Stand order only (mode {} answered ModeNotServed; logged "
-                         "once).", ModeName(o.mode));
-        return kMoveOrder_ModeNotServed;
+    namespace {
+        // A refused SetMoveOrder is said (never masked), at most once per result code per kRefuseLineMs: a client that keeps
+        // asking for an unserved mode must not flood the log. Any thread (WrongThread is answered off the main thread).
+        constexpr std::uint64_t kRefuseLineMs = 2000;
+        std::array<std::atomic<std::uint64_t>, 16> g_refusedMs{};
+        std::uint32_t Refused(std::uint32_t a_code, APMF_API::Handle a_claim, std::uint32_t a_mode, const char* a_why) {
+            const std::uint64_t now  = apmf::combatapproach::WorldMs();
+            auto&               last = g_refusedMs[a_code & 15u];
+            std::uint64_t       was  = last.load(std::memory_order_relaxed);
+            if ((was == 0 || now - std::min(now, was) >= kRefuseLineMs) && last.compare_exchange_strong(was, now)) {
+                try {
+                    spdlog::warn("[move] SetMoveOrder REFUSED (result {}): claim h={}, mode {} -- {}. (At most one line per result per {} ms.)",
+                                 a_code, a_claim, ModeName(a_mode), a_why, kRefuseLineMs);
+                } catch (...) {
+                }
+            }
+            return a_code;
+        }
+        const char* ValidateWhy(std::uint32_t a_v) {
+            switch (a_v) {
+            case APMF_API::kMoveOrder_BadSize:       return "null order, or size below 64";
+            case APMF_API::kMoveOrder_BadMode:       return "unknown mode";
+            case APMF_API::kMoveOrder_ModeNotServed: return "this build does not serve the mode (Disengage until H-M3, Path until P-D)";
+            case APMF_API::kMoveOrder_BadFlags:      return "an unknown, reserved or unserved flag, or a non-zero faceTarget / reserved word";
+            case APMF_API::kMoveOrder_BadRadii:      return "radii not finite, arriveR below 8, leashR below arriveR, or a radius on Free (Free uses the claim's R)";
+            case APMF_API::kMoveOrder_BadPoint:      return "the point is not finite or lies beyond 4,000,000 units";
+            case APMF_API::kMoveOrder_BadWaypoint:   return "waypoint index / count out of range, or not 0 outside Path";
+            default:                                 return "?";
+            }
+        }
     }
 
+    // GAME THREAD (APMF_API_v48::SetMoveOrder). H-M1 P-C: Free, Stand, GoTo and Kite are served. Free (marth 2026-12-08: "Free at
+    // the new spot"): the engine fights free inside the claim's R around the LAST order's point (the claim's own point when no
+    // order was set; movelogic::NextOrderAt, FreeStep); its pos is not read and a radius on it is refused (BadRadii). The order replaces the claim's
+    // current one IN PLACE: no re-file, no arbitration pass (the claim keeps its ControlMap entry and its rank). It is stored
+    // on the ch.24 entry under a new order sequence (combatapproach::StoreOrder); ch.24's Poll publishes it at its next sweep
+    // (the one slot writer, Publish), and the actor's combat thread starts it at its next pick (Begin: kept standing when only
+    // radii / flags / mode changed, one Stand pick that interrupts a path to the old point when it moved in flight). Kite is
+    // GoTo with the engine's own aim kept: nothing extra is done for it here (H-M3 releases the aim for GoTo, never for Kite).
+    std::uint32_t SetOrder(APMF_API::Handle a_claim, const APMF_API::APMF_MoveOrder* a_order) {
+        using namespace APMF_API;
+        const std::uint32_t mode = a_order && a_order->size >= kMoveOrderV48Size ? a_order->mode : 0u;
+        if (!apmf::hook::OnMainThread()) return Refused(kMoveOrder_WrongThread, a_claim, mode, "not called on the game's main thread");
+        if (!Served()) return Refused(kMoveOrder_NotInstalled, a_claim, mode, NotServedReason());
+        std::uint32_t flags = 0;
+        float         r     = 0.0f;
+        if (!apmf::combatapproach::FindClaim(a_claim, flags, r))
+            return Refused(kMoveOrder_BadHandle, a_claim, mode, "not a ch.24 claim that is still live (found from its first sweep on)");
+        if ((flags & kApproach_Strict) == 0) return Refused(kMoveOrder_NotStrict, a_claim, mode, "the claim was filed without kApproach_Strict");
+        Order o;
+        if (const std::uint32_t v = Validate(a_order, r, Caps(), o); v != kMoveOrder_Ok) return Refused(v, a_claim, mode, ValidateWhy(v));
+        // Served through SetMoveOrder in this build: Free (at the last order's point, the claim's R) and the three point modes.
+        if (o.mode != kMove_Free && o.mode != kMove_Stand && o.mode != kMove_GoTo && o.mode != kMove_Kite)
+            return Refused(kMoveOrder_ModeNotServed, a_claim, o.mode, "this build serves Free, Stand, GoTo and Kite through SetMoveOrder");
+        const std::uint32_t gen = NextGen();
+        if (!apmf::combatapproach::StoreOrder(a_claim, o.mode, o.flags, o.leashR, o.arriveR, a_order->pos, gen))
+            return Refused(kMoveOrder_BadHandle, a_claim, o.mode, "the claim ended or stopped being strict before the order was stored");
+        t_setOk.fetch_add(1, std::memory_order_relaxed);
+        return kMoveOrder_Ok;
+    }
 }
