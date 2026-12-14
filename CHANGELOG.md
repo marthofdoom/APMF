@@ -6,6 +6,7 @@
 - **Not field run yet.** No ABI change.
 
 ## Unreleased -- The combat substrate anchor can no longer be selected
+- **The anchor is also not playable.** The anchor's reference now carries the game's not-playable flag, so Better Third Person Selection's scan drops it whatever its name is. `APMF.esl` changes by one flag byte, deploy it with the DLL. The `INSTALLED` line prints the anchor's selector state.
 - **The anchor has no name.** The invisible actor the combat substrate fights was named "Harbinger Anchor", so third person selection mods (Better Third Person Selection and the info mods that follow the crosshair) could show it and offer to talk to it. `APMF.esl` no longer gives it a name, and the engine's own crosshair pick refuses a target with an empty name. Deploy the new `APMF.esl` with the DLL. The DLL checks at start and logs a warning when it finds a name from an old plugin, then clears it for that session. The INSTALLED line now reports the name state.
 
 ## Unreleased -- The carrier row: a claimed spell cast on the Script caster (ABI 50)
