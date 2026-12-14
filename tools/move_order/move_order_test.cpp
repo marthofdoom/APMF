@@ -216,27 +216,108 @@ int main() {
         Runtime h;   // a new order (Reset = a fresh Runtime) starts with nothing
         CHECK(h.blockedCount == 0 && h.blockN == 0 && h.retryAtMs == 0);
     }
-    {   // Not carried: a running flee is refused only by a claim that outranks the area's source.
-        CHECK(Uncarried(false, false, true, true) == Pick::kDenyOnly);
-        CHECK(Uncarried(false, false, true, false) == Pick::kOrig);    // the source stands (kSeatStood)
-        CHECK(Uncarried(false, false, false, true) == Pick::kOrig);    // not fleeing
-        CHECK(Uncarried(true, false, true, true) == Pick::kOrig);      // flight / leaving water passes
-        CHECK(Uncarried(false, true, true, true) == Pick::kOrig);      // a higher-priority area
+    {   // Not carried (free-flee-hole, marth 2026-12-08 "Not the engines"): Flee / Hide refused on EVERY uncarried pick while
+        // the order is in force; only a higher-priority area or a claim 1b stood down lets the engine's through. Unjudged
+        // (a NEW claim before S1's first verdict, window (a), marth 2026-12-08 follow-up) REFUSES.
+        CHECK(Uncarried(false, Rank::kRanks) == Pick::kDenyOnly);
+        CHECK(Uncarried(false, Rank::kUnjudged) == Pick::kDenyOnly);   // window (a): refused from the first pick
+        CHECK(Uncarried(false, Rank::kStood) == Pick::kOrig);          // 1b stood it down: not in force, the engine's
+        CHECK(Uncarried(true, Rank::kRanks) == Pick::kOrig);           // a higher-priority area (a package's HoldPosition)
+        CHECK(Uncarried(true, Rank::kUnjudged) == Pick::kOrig);
+        CHECK(Uncarried(true, Rank::kStood) == Pick::kOrig);
+        // RankOf mirrors ch.24 Poll's read of S1's seat flags (kSeatRanked, kSeatStood); S1 never sets both, stood wins if so
+        CHECK(RankOf(false, false) == Rank::kUnjudged && RankOf(true, false) == Rank::kRanks && RankOf(false, true) == Rank::kStood &&
+              RankOf(true, true) == Rank::kStood);
+        CHECK(static_cast<std::uint32_t>(Rank::kUnjudged) == 0);   // a zero-initialised Snapshot / Slot is unjudged, never stood
+        // PickCarry: a passed pick never carries but keeps kOutranked (review free-flee-hole F2)
+        enum class C { kCarried, kOutranked, kNot };
+        CHECK(PickCarry(C::kCarried, false) == C::kCarried && PickCarry(C::kCarried, true) == C::kNot);
+        CHECK(PickCarry(C::kOutranked, false) == C::kOutranked && PickCarry(C::kOutranked, true) == C::kOutranked);
+        CHECK(PickCarry(C::kNot, false) == C::kNot && PickCarry(C::kNot, true) == C::kNot);
     }
-    {   // The flee pops, the area comes back 1.0 s later, the selector asks every 0.25 s: refused all the way.
-        std::uint64_t seen = 0;
-        const auto    ask  = [&](bool a_isFleeing, std::uint64_t a_now) { return Uncarried(false, false, FleeLatched(seen, a_isFleeing, a_now), true); };
-        CHECK(ask(false, 500) == Pick::kOrig);    // never fled: nothing latched
-        CHECK(ask(true, 1000) == Pick::kDenyOnly);
-        for (std::uint64_t now = 1250; now <= 2250; now += 250) CHECK(ask(false, now) == Pick::kDenyOnly);
-        CHECK(ask(false, 2500) == Pick::kDenyOnly);
-        CHECK(ask(false, 2501) == Pick::kOrig);   // a latched answer never extends the latch
-        CHECK(ask(true, 3000) == Pick::kDenyOnly && seen == 3000);
-        CHECK(Uncarried(true, false, FleeLatched(seen, false, 3100), true) == Pick::kOrig);   // the gates stay
-        CHECK(Uncarried(false, true, FleeLatched(seen, false, 3100), true) == Pick::kOrig);
-        CHECK(Uncarried(false, false, FleeLatched(seen, false, 3100), false) == Pick::kOrig);
-        seen = 0;   // a new order (Reset)
-        CHECK(ask(false, 3200) == Pick::kOrig);
+    {   // Window (a), the published verdict over a claim's life (ch.24 Poll publishes RankOf(seat flags) through the Slot):
+        // Apply zeroes the flags; S1's update sets exactly one; SetMoveOrder (a re-point: new gen, same entry) leaves them.
+        Slot     slot;
+        Snapshot s;
+        s.fid = 0x14;
+        s.gen = 1;
+        const auto pick = [&](bool a_outranked) {
+            Snapshot rd;
+            if (!slot.Read(0x14, rd)) return Pick::kOrig;   // a busy read: the engine's (the informational seqlock pick)
+            return Uncarried(a_outranked, static_cast<Rank>(rd.rank));
+        };
+        const auto publish = [&](bool a_ranked, bool a_stood) {
+            s.rank = static_cast<std::uint32_t>(RankOf(a_ranked, a_stood));
+            slot.Write(s);
+        };
+        publish(false, false);   // a NEW claim: Apply zeroed S1's flags, Poll published before S1's first update
+        for (int k = 0; k < 4; ++k) CHECK(FleeHideAnswer(pick(false), 1) == 0);   // first picks (0.25 s apart, ~1 s) refuse
+        CHECK(FleeHideAnswer(pick(true), 1) == 1);                                 // a HoldPosition area current: passes
+        publish(false, true);    // S1's first update: 1b stood the claim down
+        CHECK(FleeHideAnswer(pick(false), 1) == 1);
+        s.gen = 2;               // SetMoveOrder re-point: the flags are untouched, the stood verdict stands
+        publish(false, true);
+        CHECK(FleeHideAnswer(pick(false), 1) == 1);
+        publish(true, false);    // a later S1 update: the claim ranks (the user raised its priority)
+        CHECK(FleeHideAnswer(pick(false), 1) == 0);
+        s.gen = 3;               // re-point again: still refused, no unjudged gap
+        publish(true, false);
+        CHECK(FleeHideAnswer(pick(false), 1) == 0);
+        publish(false, false);   // OnOwnerChanged (a new declaration): unjudged again, refused
+        CHECK(FleeHideAnswer(pick(false), 1) == 0);
+    }
+    {   // DecideNow's routing for one pick, every mode x area read x passed child x 1b verdict x Flee / Hide x first / later
+        // pick. The seats see the engine's YES (1) at Flee and Hide; an order in force must answer 0 at both on every pick.
+        enum class C { kCarried, kOutranked, kNot };
+        enum Pass : std::uint32_t { kNone = 0, kFlight = 1, kExitWater = 2 };
+        enum Road { kCarriedArea, kNotCarried, kCarryNowMissed, kAreaOff, kOutrankedArea };
+        const auto route = [&](const Order& a_o, Runtime& a_r, Road a_road, std::uint32_t a_passed, Rank a_rank, float a_dist,
+                               std::uint64_t a_now) {
+            // mirrors core/MoveOrder.cpp DecideNow: carry = PickCarry(CarryOf, passed); uncarried -> Uncarried(outranked,
+            // rank) whatever the mode; carried -> FreeStep (Free) or Step (strict). CarryNow/CarryMiss/AreaOff read kNot.
+            const C read = a_road == kCarriedArea ? C::kCarried : a_road == kOutrankedArea ? C::kOutranked : C::kNot;
+            const C carry = PickCarry(read, a_passed != 0);
+            if (carry != C::kCarried) return Uncarried(carry == C::kOutranked, a_rank);
+            return a_o.mode == kMove_Free ? FreeStep(a_o, a_r, a_dist, a_now) : Step(a_o, a_r, a_dist, a_now);
+        };
+        const std::uint32_t modes[] = { kMove_Stand, kMove_GoTo, kMove_Kite, kMove_Free };
+        const Road roads[] = { kCarriedArea, kNotCarried, kCarryNowMissed, kAreaOff, kOutrankedArea };
+        int inForce = 0, notInForce = 0, passedOutranked = 0;
+        for (const auto m : modes)
+            for (const auto road : roads)
+                for (const std::uint32_t passed : { 0u, 1u, 2u })
+                    for (const Rank rank : { Rank::kUnjudged, Rank::kRanks, Rank::kStood })
+                        for (const float d : { 0.0f, 50.0f, 400.0f, 5000.0f, nan }) {
+                            if (road == kCarriedArea && rank == Rank::kStood) continue;   // a carried area is S1's write: ranked
+                            const Order o{ m, 0, 300.0f, 24.0f };
+                            Runtime     r;   // a fresh order: this is its FIRST pick
+                            for (std::uint64_t now = 1; now <= 6; ++now) {   // first pick, then 0.25 s re-picks
+                                const Pick p = route(o, r, road, passed, rank, d, now * 250);
+                                // in force unless a higher-priority area is current (passed or not) or 1b stood the claim down
+                                const bool force = road == kCarriedArea && passed == 0
+                                                   ? true
+                                                   : road != kOutrankedArea && rank != Rank::kStood;
+                                if (road == kOutrankedArea && passed != 0) ++passedOutranked;
+                                // ValueThunk sends BOTH child 2 (Flee) and child 3 (Hide) through FleeHideAnswer(Decide(), a)
+                                const std::uint32_t flee = FleeHideAnswer(p, 1), hide = FleeHideAnswer(p, 1);
+                                if (force) {
+                                    CHECK(flee == 0 && hide == 0);
+                                    ++inForce;
+                                } else {
+                                    CHECK(p == Pick::kOrig && flee == 1 && hide == 1);   // not in force: the engine's own
+                                    ++notInForce;
+                                }
+                                CHECK(FleeHideAnswer(p, 0) == 0);   // the engine's no is never turned into a yes
+                                // V0 / V4 under Free and on every uncarried or passed pick: never ours
+                                if (m == kMove_Free || road != kCarriedArea || passed != 0)
+                                    CHECK(p != Pick::kStand && p != Pick::kTravel);
+                            }
+                        }
+        CHECK(inForce > 0 && notInForce > 0 && passedOutranked > 0);   // F4: passed + outranked is a road the matrix runs
+        // a flee already running when the order lands (his area switched off): refused from the first pick, no latch needed
+        CHECK(FleeHideAnswer(Uncarried(false, Rank::kRanks), 1) == 0 && FleeHideAnswer(Uncarried(false, Rank::kUnjudged), 1) == 0);
+        // Hide never latched isFleeing: still refused on every uncarried pick (the hole review-hm1-pc-3 F1 named)
+        for (int k = 0; k < 8; ++k) CHECK(FleeHideAnswer(Uncarried(false, Rank::kRanks), 1) == 0);
     }
     {   // The reported phase once the engine stopped asking.
         CHECK(PhaseNow(kMovePhase_Standing, 0, 1000) == kMovePhase_Standing);
@@ -402,10 +483,11 @@ int main() {
             // the seat mapping itself: only kOrig lets the engine's yes through
             CHECK(FleeHideAnswer(Pick::kOrig, 1) == 1 && FleeHideAnswer(Pick::kOrig, 0) == 0);
             CHECK(FleeHideAnswer(Pick::kStand, 1) == 0 && FleeHideAnswer(Pick::kTravel, 1) == 0 && FleeHideAnswer(Pick::kDenyOnly, 1) == 0);
-            // uncarried under Free answers what the strict modes answer (Uncarried is mode-blind): refused while a flee runs
-            // and the claim ranks, the engine's own while the engine's never-overridden answers pass or a higher area rules
-            CHECK(FleeHideAnswer(Uncarried(false, false, true, true), 1) == 0);
-            CHECK(FleeHideAnswer(Uncarried(true, false, true, true), 1) == 1 && FleeHideAnswer(Uncarried(false, true, true, true), 1) == 1);
+            // uncarried under Free answers what the strict modes answer (Uncarried is mode-blind): refused whenever the order
+            // is in force (fleeing or not, Flight / Exit Water passed or not), the engine's own only under a higher area or a
+            // claim 1b stood down
+            CHECK(FleeHideAnswer(Uncarried(false, Rank::kRanks), 1) == 0 && FleeHideAnswer(Uncarried(false, Rank::kUnjudged), 1) == 0);
+            CHECK(FleeHideAnswer(Uncarried(true, Rank::kRanks), 1) == 1 && FleeHideAnswer(Uncarried(false, Rank::kStood), 1) == 1);
         }
         Runtime fn;
         CHECK(FreeStep(free, fn, nan, 1) == Pick::kDenyOnly);
@@ -523,7 +605,7 @@ int main() {
         auto make = [](std::uint32_t i) {
             Snapshot s;
             s.fid = 0x14;
-            s.owner = s.mode = s.flags = s.waypointCount = s.gen = s.ranks = s.serial = s.chain = i;
+            s.owner = s.mode = s.flags = s.waypointCount = s.gen = s.rank = s.serial = s.chain = i;
             s.leashR = s.arriveR = static_cast<float>(i);
             for (auto& p : s.points) p = { static_cast<float>(i), static_cast<float>(i), static_cast<float>(i) };
             return s;

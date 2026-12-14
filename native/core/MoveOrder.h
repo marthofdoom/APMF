@@ -39,6 +39,9 @@ namespace apmf::moveorder {
 
     // Any thread.
     std::uint32_t PhaseOf(RE::FormID a_fid);
+    // TRAP for every reader of `a_out->mode`: kMove_Free == 0 == zero-init. A block whose `size` is below
+    // kMoveOrderInfoV48Size is not filled, and an actor with no order leaves `mode` 0 too: set `size`, and test the phase
+    // (None = no order) before reading mode 0 as Free (channels/CombatEntry.cpp ch.21 watchdog does both).
     std::uint32_t GetState(RE::FormID a_fid, APMF_API::APMF_MoveOrderInfo* a_out);
     // APMF_API_v48::SetMoveOrder. GAME THREAD (else WrongThread). H-M1 P-C: Free, Stand, GoTo, Kite replace the claim's order
     // in place (ch.24 StoreOrder, published by Poll; Free keeps the last order's point with the claim's R); Disengage and

@@ -1446,7 +1446,9 @@ namespace apmf::combatapproach {
                     s.leashR    = boundR;
                     s.arriveR   = orderSet ? orderArriveR : apmf::movelogic::MoveTuning::kDefaultArriveR;
                     s.gen       = moveGen;
-                    s.ranks     = (sf & kSeatRanked) != 0 ? 1u : 0u;
+                    // Harbinger 1b's last verdict (read under the unique g_entryMx, so never S1's half-written flags):
+                    // unjudged until S1 runs after the declaration; the pick refuses Flee / Hide unless it is kStood.
+                    s.rank      = static_cast<std::uint32_t>(apmf::movelogic::RankOf((sf & kSeatRanked) != 0, (sf & kSeatStood) != 0));
                     s.points[0] = { posX.x, posX.y, posX.z };
                     if (!apmf::moveorder::Publish(s, wnow)) {
                         End(id, APMF_API::kApproachState_Refused, "64 strict movement orders are live (no slot):");
