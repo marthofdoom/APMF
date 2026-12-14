@@ -320,16 +320,21 @@ def build_anchor_cell():
 
 
 REC_PERSISTENT = 0x00000400   # the vanilla holding cell's ACHR / REFR both carry it
+REC_NOT_PLAYABLE = 0x00000004 # form flag bit 2: TESForm::GetPlayable (1.6.1170 vtable slot 25, not overridden by
+                              # TESObjectREFR / Actor) returns !(flags >> 2 & 1), and Better Third Person Selection's
+                              # scan drops a reference whose GetPlayable is false, whatever its name is
 
 
 def build_anchor_ref():
     """ACHR (0x80A), persistent, mirrored from MQ201HiddenHoldingContainerREF (00039F1E, the
     vanilla holding cell's own persistent ACHR): EDID, NAME (the base), DATA (position +
-    rotation, 6 floats). At the cell origin; Harbinger moves it, never this record."""
+    rotation, 6 floats). At the cell origin; Harbinger moves it, never this record.
+    The record flags also carry REC_NOT_PLAYABLE (a second, name-independent deny for the selector scans;
+    Docs/research/2026-12/anchor-selectable.md)."""
     body = subrec('EDID', zstr("APMF_SubstrateAnchorREF"))
     body += subrec('NAME', struct.pack('<I', FID_ANCHOR_NPC))
     body += subrec('DATA', struct.pack('<6f', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
-    return record('ACHR', FID_ANCHOR_REF, REC_PERSISTENT, body)
+    return record('ACHR', FID_ANCHOR_REF, REC_PERSISTENT | REC_NOT_PLAYABLE, body)
 
 
 def build_anchor_home():
