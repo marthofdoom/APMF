@@ -68,7 +68,7 @@ namespace apmf::castobserve {
             const char*    s2     = nullptr;   // literal: verdict
             std::uint32_t  u      = 0;     // CheckCast reason
             std::int8_t    source = -1;    // CheckCast caster source
-            bool           b1     = false; // caster: fired / CheckCast: by APMF
+            bool           b1     = false; // caster: fired / CheckCast: by APMF / leaf: denied (held, not run)
             bool           b2     = false; // caster: CheckStartCast answer
             char           tag[28]{};      // anim tag (copied)
         };
@@ -100,7 +100,7 @@ namespace apmf::castobserve {
         // diagnosis fact, never an unwind into the engine.
         void Record(RE::FormID a_actor, Ev a_kind, Event a_ev) noexcept {
             try {
-                a_ev.ms = apmf::clock::MonotonicMs();
+                if (a_ev.ms == 0) a_ev.ms = apmf::clock::MonotonicMs();   // a leaf carries its pre-act time (review F4)
                 std::scoped_lock lk(g_recMx);
                 if (g_recent.size() >= 4 * kMaxWatched && g_recent.find(a_actor) == g_recent.end()) return;   // bounded
                 auto& r = g_recent[a_actor];
@@ -345,9 +345,11 @@ namespace apmf::castobserve {
         std::string FormatRing(const Ring<N>& a_ring, Ev a_kind, std::uint64_t a_now, std::uint64_t a_windowMs,
                                int a_source = -1) {
             std::vector<const Event*> evs;
+            std::size_t               held = 0;   // review F4: denied leaves (held, never ran), counted, never named
             for (const auto& e : a_ring.e) {
                 if (e.ms == 0 || e.ms > a_now || a_now - e.ms > a_windowMs) continue;
                 if (a_kind == Ev::kCheckCast && a_source >= 0 && e.source != a_source) continue;
+                if (a_kind == Ev::kLeaf && e.b1) { ++held; continue; }
                 evs.push_back(&e);
             }
             std::sort(evs.begin(), evs.end(), [](const Event* a, const Event* b) { return a->ms < b->ms; });
@@ -379,6 +381,7 @@ namespace apmf::castobserve {
                     break;
                 }
             }
+            if (held != 0) out += fmt::format("{}held={}", out.empty() ? "" : ", ", held);   // review F4: never named
             return out.empty() ? std::string("none") : out;
         }
 
@@ -678,11 +681,13 @@ namespace apmf::castobserve {
         Record(a_actor, Ev::kEquip, e);
     }
 
-    void NoteLeafAct(RE::FormID a_actor, std::uintptr_t a_leafVtable) {
+    void NoteLeafAct(RE::FormID a_actor, std::uintptr_t a_leafVtable, bool a_denied, std::uint64_t a_atMs) {
         if (!Watching(a_actor)) return;
         apmf::carrierprobe::NoteLeaf(a_actor, a_leafVtable);   // P3 dual road (no-op when the probe is off)
         Event e{};
         e.vt = a_leafVtable;
+        e.b1 = a_denied;   // review F4: held by a deny, did not run (never named by INTERRUPT-ATTRIB)
+        e.ms = a_atMs;     // the entry time (0 = stamp now)
         Record(a_actor, Ev::kLeaf, e);
     }
 

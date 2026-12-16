@@ -1259,8 +1259,8 @@ namespace apmf::actiongate {
             // below adds it back when it holds again.
             if (vt == g_parallelVt && g_holdCount.load(std::memory_order_relaxed) != 0) HoldLookup(a_control, a_this, true);
 
-            // castobs interrupt attribution (2026-10-06): the leaf a WATCHED actor's tree enters. Observe only.
-            if (apmf::castobserve::AnyWatched()) apmf::castobserve::NoteLeafAct(ResolveDeliberatingActor(a_control), vt);
+            // castobs interrupt attribution (2026-10-06): the leaf a WATCHED actor's tree enters is noted by ActThunk
+            // AFTER this body, with whether a deny held it (review F4 of 91c0e792). Observe only.
 
             // [Probe] bRangedSelect -- OBSERVE ONLY, before the leaf's own act() and before any
             // deny below (a denied leaf is still reported as chosen). Never alters the call.
@@ -1481,12 +1481,21 @@ namespace apmf::actiongate {
 
         // [Probe] bMoveProbe P1 / P3 -- OBSERVE ONLY (core/MoveProbe.h): after the act, when a force-fail is known (the
         // pending pop above). Who and which are read before it. One relaxed load while nothing is watched.
+        // castobs interrupt attribution (2026-10-06), OBSERVE ONLY, moved here by review F4 of 91c0e792: the leaf a
+        // WATCHED actor's tree enters, noted after the act with the same `denied` read as moveprobe::NoteAct (a ForceFail
+        // deny left its paired pop pending), so a leaf a deny held (the ch.8b charge guard's Attack) is never attributed
+        // as run. The entry time is read before the act. One relaxed load each while nothing is watched.
         void* ActThunk(void* a_this, void* a_control) {
-            if (!apmf::moveprobe::Watching()) [[likely]] return ActThunkProbed(a_this, a_control);
-            const auto  vt  = *reinterpret_cast<std::uintptr_t*>(a_this);
-            const auto  fid = g_orig.contains(vt) ? ResolveDeliberatingActor(a_control) : 0;
-            void* const ret = ActThunkProbed(a_this, a_control);
-            apmf::moveprobe::NoteAct(vt, fid, t_pending.node == a_this && t_pending.control == a_control);
+            const bool moveWatch = apmf::moveprobe::Watching();
+            const bool castWatch = apmf::castobserve::AnyWatched();
+            if (!moveWatch && !castWatch) [[likely]] return ActThunkProbed(a_this, a_control);
+            const auto          vt   = *reinterpret_cast<std::uintptr_t*>(a_this);
+            const auto          fid  = g_orig.contains(vt) ? ResolveDeliberatingActor(a_control) : 0;
+            const std::uint64_t atMs = castWatch ? apmf::clock::MonotonicMs() : 0;
+            void* const         ret  = ActThunkProbed(a_this, a_control);
+            const bool          denied = t_pending.node == a_this && t_pending.control == a_control;
+            if (moveWatch) apmf::moveprobe::NoteAct(vt, fid, denied);
+            if (castWatch && fid != 0) apmf::castobserve::NoteLeafAct(fid, vt, denied, atMs);
             return ret;
         }
 

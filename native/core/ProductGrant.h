@@ -21,8 +21,14 @@
 // THE GRANT. When the equip sink lets the engine's BoundItem equip of a live claim's product
 // through, (actor, item) is recorded with the cast claim's client, spell and handle. It answers for
 // the product after the claim has ended, ONLY while the item is in one of the actor's hands at the
-// read: a bound weapon is destroyed when it leaves the hand, so a grant cannot outlive its product.
-// A read that finds it not held erases it. Bounded (cleared at kMax) and emptied at a load / revert.
+// read. The key is the bound WEAP's BASE form, so the grant itself cannot tell one conjured instance
+// from the next: nothing reads it "not held" once the weapon is destroyed (it leaves the hand outside
+// every seat that asks). What bounds it to ONE instance is the sink (review F1 of 91c0e792): every
+// conjure of a bound weapon passes the BoundItem path, and a conjure there that is NOT a live claim's
+// product erases the grant for (actor, item) (Forget) before anything reads it; a live let-through
+// overwrites it. So a later uncontrolled conjure of the same base WEAP (the AI's own cast) is never
+// read as the old claim's product. A read that finds the item not held also erases it. Bounded
+// (cleared at kMax) and emptied at a load / revert.
 // ============================================================================
 namespace apmf::productgrant {
 
@@ -53,6 +59,9 @@ namespace apmf::productgrant {
             a_out = it->second;
             return true;
         }
+        // A conjure of (actor, item) on the BoundItem path that is not a live claim's product: the grant (from an
+        // earlier instance of the same base form) is gone. Review F1 of 91c0e792.
+        void        Forget(Form a_actor, Form a_item) { m_map.erase(Key(a_actor, a_item)); }
         void        Clear() { m_map.clear(); }
         std::size_t Size() const { return m_map.size(); }
 

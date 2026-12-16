@@ -832,18 +832,25 @@ namespace apmf::equipsink {
             // that is the product of a LIVE driving ch.8b claim's spell on this actor (equipgate::ProductAdmission,
             // live case only here) is that client's own declared outcome. The ch.17 declared set of the SAME client
             // does not refuse it (step 5 below, never a denied category or item: `blacked` stands). Another client's
-            // product is attributed to THAT client (the source that caused it), not Engine, and ranked as usual.
+            // product is attributed to THAT client (the source that caused it), not Engine, and ranked as usual, at the
+            // ch.17 step ONLY (`ch17Src`, review F2 of 91c0e792): the hand-claim block and the ch.26 force step keep
+            // ranking the equip's own source (`eqSrc`) exactly as before the batch (plan 1.3 scope).
             // Every let-through of a live product on this path records the grant the 0x0F seats and the enforce
             // pass read while the item stays in a hand, the pass-through just below included (an actor with a ch.15
             // claim and no ch.17 claim: the hand-claim block already lets the product through).
             apmf::equipgate::ProductWhy product{};
+            apmf::sources::SourceId     ch17Src = eqSrc;   // the source the ch.17 declared-set step is ranked against
             const bool boundPath = attributed && !selfPath && !queuedLeg && caller.known && !caller.external &&
                                    std::strcmp(caller.name, "BoundItem") == 0;
             if (boundPath) {
                 product = apmf::equipgate::ProductAdmission(actorId, itemId, equipClaimed ? set.handle : APMF_API::kInvalidHandle,
                                                             dv.blacked, /*allowGrant*/ false, /*heldNow*/ false);
+                // Review F1 of 91c0e792: a conjure here that is NOT a live claim's product (the AI's own cast of the same
+                // base WEAP, or the claim already gone) ends any grant for (actor, item) from an earlier instance: the
+                // grant lives exactly one conjured instance. A live let-through below overwrites it. Never throws.
+                if (!product.live) apmf::equipgate::ForgetProductGrant(actorId, itemId);
                 if (product.product && !product.admit && product.client != apmf::sources::kNoSource)
-                    eqSrc = product.client;   // the source that caused this equip, ranked like any other
+                    ch17Src = product.client;   // the source that caused this equip, ranked like any other (ch.17 step only)
             }
 
             if (!equipClaimed && !handHeld && !forceMask) {
@@ -912,12 +919,15 @@ namespace apmf::equipsink {
             APMF_API::Handle   standsH    = APMF_API::kInvalidHandle;
             apmf::facetattr::Verdict denyV{};          // the verdict of the deny that is applied (counters)
             const bool unknownRanked = !attributed && apmf::sources::OverrideUnknown(eqFacet);
-            auto ranked = [&](APMF_API::Handle a_h, const char* a_what, bool a_bindsOwner = false, bool a_rankUnknown = false) {
+            // `a_src`: the source ranked against the claim. Every step passes `eqSrc` except the ch.17 declared-set step,
+            // which passes `ch17Src` (a cast claim's product attributed to its client, bound-bow plan 1.3 / review F2).
+            auto ranked = [&](APMF_API::Handle a_h, const char* a_what, apmf::sources::SourceId a_src, bool a_bindsOwner = false,
+                              bool a_rankUnknown = false) {
                 if (selfPath) return true;   // APMF's own equip: unranked, exactly as before
                 apmf::facetattr::Verdict v{};
                 bool                     bound = false;
                 try {
-                    v = RankEquipDeny(eqFacet, a_h, eqSrc, a_bindsOwner, bound, a_rankUnknown);
+                    v = RankEquipDeny(eqFacet, a_h, a_src, a_bindsOwner, bound, a_rankUnknown);
                 } catch (...) {
                     v     = apmf::facetattr::Verdict{};   // a registry throw never denies (the degrade direction)
                     bound = false;
@@ -948,15 +958,15 @@ namespace apmf::equipsink {
                 // keep the exemption that would have applied, only the ch.17 denied-category step runs.
                 const bool onlyForDenied = degradeAllow || playerAgency;   // implies dv.blacked here
                 if (handHeld && !onlyForDenied)
-                    handBlock = ranked(apmf::facetattr::CastClaimHandle(actorId), "the hand-claim block");
+                    handBlock = ranked(apmf::facetattr::CastClaimHandle(actorId), "the hand-claim block", eqSrc);
                 if (!handBlock && dv.refuse && product.admit && !dv.blacked) {
                     productAdmit = true;   // bound-bow plan 1.3: the client's own cast's product, no ranking
                 } else if (!handBlock && dv.refuse) {
-                    refuse = ranked(set.handle, "the ch.17 declared set", /*bindsOwner*/ true, /*rankUnknown*/ dv.blacked);
+                    refuse = ranked(set.handle, "the ch.17 declared set", ch17Src, /*bindsOwner*/ true, /*rankUnknown*/ dv.blacked);
                     deniedRoute = refuse && dv.blacked && onlyForDenied;
                 }
                 if (!handBlock && !refuse && forceMask && !selfPath && !onlyForDenied) {
-                    forceDeny = ranked(force.handle, "the FORCED equip preference");
+                    forceDeny = ranked(force.handle, "the FORCED equip preference", eqSrc);
                     // F1 (review of 7cda290): the claim's OWN client equipping into its own forced hand ties
                     // with its claim and stands by the facet rule. That is not a slider violation: a separate
                     // verdict, counted apart and logged at info, never a FORCE ANOMALY.
@@ -1016,7 +1026,7 @@ namespace apmf::equipsink {
             try {
                 if (equipClaimed && dv.blacked && !selfPath) {
                     if (callWorker && !refuse)
-                        RecordStood(actorId, itemId, eqSrc != apmf::sources::kNoSource ? eqSrc : apmf::sources::kUnattributedSource,
+                        RecordStood(actorId, itemId, ch17Src != apmf::sources::kNoSource ? ch17Src : apmf::sources::kUnattributedSource,
                                     set.handle);
                     else if (!callWorker)
                         ForgetStood(actorId, itemId);

@@ -22,6 +22,11 @@
 // A share is DECLARED only above 0 (APMF_AttackMix: 0 or negative = undeclared). The epsilon
 // absorbs the float error of the declared share (at most 32 x 2^-25 < 1e-6 for W <= 32), so
 // 0.15 x 20 is a budget of 3, not 2. The caller clamps W to [4, 32] (the declaration's rule).
+// BUDGETS COVER W (review F5 of 91c0e792): with both shares declared, powerBud + normBud >= W must
+// hold, or a recent run can deny BOTH classes on every roll (e.g. W 20, ceiling 0.22 -> 4, floor 0.21
+// -> 15: 4 Power + 15 Normal leaves no start). The full-window rule could never do that (min <= max).
+// The caller refuses such a declaration loudly (BudgetsCover false: both shares ignored, as a floor
+// above the ceiling is), never masks it.
 // ============================================================================
 namespace apmf::attackmix {
 
@@ -41,6 +46,15 @@ namespace apmf::attackmix {
         if (!(a_minShare > 0.0f)) return -1;
         return static_cast<int>(a_window) -
                static_cast<int>(std::ceil(static_cast<double>(a_minShare) * a_window - 1e-6));
+    }
+
+    // False only when BOTH shares are declared and their budgets leave room for fewer than `a_window` starts
+    // (ceil(minShare x W) > floor(maxShare x W)): the prospective rule would then deny both classes after such a run.
+    inline bool BudgetsCover(std::uint32_t a_window, float a_maxShare, float a_minShare) {
+        const int pb = PowerBudget(a_window, a_maxShare);
+        const int nb = NormalBudget(a_window, a_minShare);
+        if (pb < 0 || nb < 0) return true;
+        return pb + nb >= static_cast<int>(a_window);
     }
 
     // `a_ringNewestFirst[i]` is 1 for a Power start, 0 for a Normal start, newest at index 0; it holds

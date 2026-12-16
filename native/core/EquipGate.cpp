@@ -1734,6 +1734,15 @@ namespace apmf::equipgate {
         }
     }
 
+    void ForgetProductGrant(std::uint32_t a_actor, std::uint32_t a_item) {
+        if (a_actor == 0 || a_item == 0) return;
+        try {
+            std::scoped_lock lk(g_grantMx);
+            g_grants.Forget(a_actor, a_item);
+        } catch (...) {
+        }
+    }
+
     bool ProductSiteFirst(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_site) {
         try {
             std::scoped_lock lk(g_grantMx);

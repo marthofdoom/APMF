@@ -679,6 +679,17 @@ namespace apmf::attackselect {
             constexpr std::uint32_t kKnownFlags = APMF_API::kAtkMix_ObserveOnly | APMF_API::kAtkMix_Prospective;
             if (m.flags & ~kKnownFlags) { bad |= 1024; what += " unknown flag bits masked off;"; }
             d.flags = m.flags & kKnownFlags;
+            // Review F5 of 91c0e792: under the prospective rule a ceiling and floor whose budgets cover fewer than W
+            // starts would deny BOTH classes after such a run (the full-window rule never could: min <= max). Refused
+            // loudly like a floor above the ceiling: BOTH shares ignored, logged, never masked.
+            if ((d.flags & APMF_API::kAtkMix_Prospective) != 0 &&
+                !apmf::attackmix::BudgetsCover(d.window, d.maxShare, d.minShare)) {
+                bad |= 2048;
+                what += fmt::format(" prospective budgets cover fewer than window {} starts (Power {} + Normal {}): BOTH "
+                                    "shares ignored;", d.window, apmf::attackmix::PowerBudget(d.window, d.maxShare),
+                                    apmf::attackmix::NormalBudget(d.window, d.minShare));
+                d.maxShare = d.minShare = -1.0f;
+            }
         }
         bool logIt = false;
         {

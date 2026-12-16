@@ -563,12 +563,15 @@ namespace {
                 isWorn = (slot == APMF_API::kEquipSlot_Default) ? (entry && entry->IsWorn()) : (inHand[slot] == obj);
             }
             if (isWorn) { ++worn; continue; }
-            // BOUND-BOW PLAN 1.3: a declared WEAPON entry whose hand holds the product of the SAME client's cast claim
-            // (live, or its grant while held) is skipped this pass: the client's own conjured weapon is its declared
-            // outcome, and this pass is a competing source on that hand too (an equip here puts the sword back and the
-            // bound weapon is destroyed). Not when the product's category or the product itself is denied. Counted,
-            // one line per (actor, item).
-            if (obj->GetFormType() == RE::FormType::Weapon) {
+            // BOUND-BOW PLAN 1.3: a declared entry of ANY governed type that competes for a hand holding the product of
+            // the SAME client's cast claim (live, or its grant while held) is skipped this pass: the client's own conjured
+            // weapon is its declared outcome, and this pass is a competing source on that hand too (an equip here puts
+            // the sword, shield or torch back and the bound weapon is destroyed). ONE rule (review F3 of 91c0e792: a
+            // declared Left shield or torch competes for the Left hand a both-hands bound bow fills, the same reason).
+            // `competes` carries a hand bit only for an entry that competes for a hand (a weapon, a shield, a torch),
+            // so armor and ammo never reach the test. Not when the product's category or the product itself is denied.
+            // Counted, one line per (actor, item).
+            if (competes & (APMF_API::kEquipCat_Right | APMF_API::kEquipCat_Left)) {
                 const RE::TESForm* productHeld = nullptr;
                 apmf::equipgate::ProductWhy pw{};
                 for (const std::uint8_t h : { std::uint8_t{ APMF_API::kEquipSlot_Right }, std::uint8_t{ APMF_API::kEquipSlot_Left } }) {

@@ -3157,7 +3157,9 @@ namespace APMF_API {
         // min(recorded, W - 1) starts and ENGAGES FROM THE FIRST RECORDED START: a partial window is checked the
         // same way and an empty one is the most permissive state (a power opener is allowed when the budget is
         // at least 1). The rule is the pure header core/AttackMixRule.h (Harbinger's repo; MFO's sim copies it
-        // byte for byte). The stamina rule and the floor rule below still apply after it. An older Harbinger
+        // byte for byte). With this bit, a declared ceiling and floor whose budgets cover fewer than W starts
+        // (ceil(powerShareMin x W) > floor(powerShareMax x W)) ignore BOTH shares (logged), as a floor above the
+        // ceiling does: the pair would deny both classes. The stamina rule and the floor rule below still apply after it. An older Harbinger
         // masks this bit off with its "unknown flag bits masked off" warning and keeps the full-window rule.
         kAtkMix_Prospective = 1u << 1,
     };

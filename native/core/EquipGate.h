@@ -62,7 +62,9 @@ namespace apmf::equipgate {
     //   live case : a LIVE driving ch.8b claim on `a_actor` (ControlMap::LiveCastClaims, any hand, a dual claim
     //               included, deny-only floors excluded) whose spell's product is `a_item` (IsClaimProduct);
     //   grant case: only with `a_allowGrant`, a grant for (actor, item), honoured only while `a_heldNow` (the item is in
-    //               one of the actor's hands at the caller's read); one found not held is erased.
+    //               one of the actor's hands at the caller's read); one found not held is erased. The grant is keyed by
+    //               the base form, so it cannot itself tell instances apart: the sink's ForgetProductGrant (every
+    //               non-live conjure of the item) is what ends it with its instance (review F1 of 91c0e792).
     // `a_refusingClaim`: the claim whose refusal is in question (its client is compared with the cast claim's client).
     // `a_blacked`: that refusal is a denied category / per-item deny (never overridden). Any thread: one RCU read, the
     // product cache (one LookupByID per spell per load, outside every APMF lock), the client registry's shared lock and
@@ -81,6 +83,10 @@ namespace apmf::equipgate {
     // The sink let the engine's BoundItem equip of a LIVE claim's product through: record (actor, item) -> the cast
     // claim. No-op unless `a_live.live`. Any thread, leaf lock.
     void RecordProductGrant(std::uint32_t a_actor, std::uint32_t a_item, const ProductWhy& a_live);
+    // Review F1 of 91c0e792: a conjure on the sink's BoundItem path that is NOT a live claim's product erases the grant
+    // for (actor, item), so a grant lives exactly one conjured instance and never answers for a later uncontrolled
+    // conjure of the same base WEAP. Any thread, leaf lock, never throws.
+    void ForgetProductGrant(std::uint32_t a_actor, std::uint32_t a_item);
     // The once-per-(actor, item, site) gate of the call sites' lines. Any thread, leaf lock.
     bool ProductSiteFirst(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_site);
 

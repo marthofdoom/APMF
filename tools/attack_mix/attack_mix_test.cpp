@@ -63,10 +63,21 @@ static const Vec kVectors[] = {
     // W = 20, floor 0.40 -> at least 8 of 20 Power -> Normal budget 12
     { "NNNNNNNNNNNN",         0, 20, -1.0f, 0.40f, false, true  },
     { "NNNNNNNNNNN",          0, 20, -1.0f, 0.40f, false, false },
-    // both declared (W = 20, 0.25 / 0.40): budgets 5 Power, 12 Normal
-    { "PPPPPNNNNNNNNNNNNNN",  0, 20, 0.25f, 0.40f, true,  true  },   // the game's floor rule then lets the engine stand
+    // both declared (W = 20, 0.25 / 0.40): budgets 5 Power, 12 Normal. PURE RULE ONLY: a floor above the ceiling is a
+    // declaration SetAttackMix rejects (BOTH ignored), and these budgets cover fewer than W (BudgetsCover false), so the
+    // game never runs this pair; the vectors pin the function, not a reachable game state.
+    { "PPPPPNNNNNNNNNNNNNN",  0, 20, 0.25f, 0.40f, true,  true  },
     { "PPPPNNNNNNNNNNNN",     0, 20, 0.25f, 0.40f, false, true  },
     { "PPPPNNNNNNN",          0, 20, 0.25f, 0.40f, false, false },
+    // both declared and ACCEPTED (W = 20, ceiling 0.40 -> 8 Power, floor 0.25 -> 15 Normal; 8 + 15 >= 20, review F5):
+    // never both denied
+    { "PPPPPPPP",             0, 20, 0.40f, 0.25f, true,  false },
+    { "PPPPPPPPNNNNNNNNNNN",  0, 20, 0.40f, 0.25f, true,  false },
+    { "PPPPNNNNNNNNNNNNNNN",  0, 20, 0.40f, 0.25f, false, true  },
+    { "PPPPNNNNNNNNNNNNNN",   0, 20, 0.40f, 0.25f, false, false },
+    // the tightest accepted pair at W = 20 (ceiling 0.20 -> 4, floor 0.20 -> 16; 4 + 16 = 20): exactly one class denied
+    { "PPPPNNNNNNNNNNNNNNN",  0, 20, 0.20f, 0.20f, true,  false },
+    { "PPPNNNNNNNNNNNNNNNN",  0, 20, 0.20f, 0.20f, false, true  },
     // W = 4 (the clamp floor), ceiling 0.25 -> 1
     { "NNN",                  0,  4, 0.25f, -1.0f, false, false },
     { "NNP",                  0,  4, 0.25f, -1.0f, true,  false },
@@ -96,6 +107,35 @@ int main() {
             CHECK(PowerBudget(w, s) == static_cast<int>((c * w) / 100));
             CHECK(NormalBudget(w, s) == static_cast<int>(w) - static_cast<int>((c * w + 99) / 100));
         }
+
+    // Review F5 of 91c0e792: BudgetsCover, the prospective declaration check. The reviewer's case (W 20, 0.22 / 0.21 ->
+    // 4 + 15 < 20) is refused; an undeclared share always covers.
+    CHECK(!apmf::attackmix::BudgetsCover(20, 0.22f, 0.21f));
+    CHECK(!apmf::attackmix::BudgetsCover(20, 0.25f, 0.40f));
+    CHECK(apmf::attackmix::BudgetsCover(20, 0.40f, 0.25f));
+    CHECK(apmf::attackmix::BudgetsCover(20, 0.20f, 0.20f));
+    CHECK(apmf::attackmix::BudgetsCover(20, -1.0f, 0.21f));
+    CHECK(apmf::attackmix::BudgetsCover(20, 0.22f, 0.0f));
+    // Sweep: every two-decimal pair at every legal window. An accepted pair (BudgetsCover) can never deny both classes
+    // for ANY recent run (every fill and every Power count); a refused pair has such a run.
+    for (std::uint32_t w = 4; w <= 32; ++w)
+        for (int cx = 1; cx <= 100; ++cx)
+            for (int cn = 1; cn <= 100; ++cn) {
+                const float mx = static_cast<float>(cx) / 100.0f, mn = static_cast<float>(cn) / 100.0f;
+                const bool  cover = apmf::attackmix::BudgetsCover(w, mx, mn);
+                bool        both  = false;
+                for (std::uint32_t fill = 0; fill < w && !both; ++fill)
+                    for (std::uint32_t p = 0; p <= fill && !both; ++p) {
+                        std::vector<std::uint8_t> ring(fill + 1, 0);
+                        for (std::uint32_t i = 0; i < p; ++i) ring[i] = 1;
+                        const auto r = Prospective(ring.data(), fill, w, mx, mn);
+                        both = r.denyPower && r.denyNormal;
+                    }
+                if (cover == both) {
+                    ++g_fail;
+                    if (g_fail < 20) std::printf("FAIL cover sweep: W %u max %.2f min %.2f cover %d both-denied %d\n", w, mx, mn, cover, both);
+                }
+            }
 
     int n = 0;
     for (const auto& v : kVectors) {

@@ -37,6 +37,22 @@ int main() {
         CHECK(t.Size() == 1);
         CHECK(t.Honour(kActor, kBow, true, g) && g.castHandle == 140);
     }
+    {   // review F1 of 91c0e792: a grant lives exactly one conjured instance. The bow the claim conjured expires (nothing
+        // reads it "not held"); the AI's own later conjure of the same base WEAP reaches the sink's BoundItem path with no
+        // live claim product, and the sink forgets the grant there, so the held new bow is not read as the old product.
+        Table t;
+        Grant g{};
+        t.Record(kActor, kBow, Grant{ kMfo, 0x000211ED, 98 });
+        t.Record(kOther, kBow, Grant{ kMfo, 0x000211ED, 99 });
+        t.Forget(kActor, kBow);                               // the non-live conjure on kActor
+        CHECK(t.Size() == 1);
+        CHECK(!t.Honour(kActor, kBow, true, g));             // held, but not the claim's product any more
+        CHECK(t.Honour(kOther, kBow, true, g) && g.castHandle == 99);   // per actor
+        t.Forget(kActor, kSword);                             // forgetting nothing is a no-op
+        CHECK(t.Size() == 1);
+        t.Record(kActor, kBow, Grant{ kMfo, 0x000211ED, 140 }); // a later live let-through records a fresh grant
+        CHECK(t.Honour(kActor, kBow, true, g) && g.castHandle == 140);
+    }
     {   // reset clears
         Table t;
         Grant g{};
