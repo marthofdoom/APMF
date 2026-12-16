@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/AttackSelect.h"
 #include "core/Allowance.h"          // SeatVerified(), RuntimeSupported(), IsRuntime1_7_104()
+#include "core/AttackMixRule.h"      // Prospective: the kAtkMix_Prospective share rule (byte-shared with MFO's sim)
 #include "core/Clock.h"
 #include "core/ControlMap.h"         // TryGetOwningClaimBasis: the winning ch.18 claim (one RCU read)
 #include "core/FacetAttribution.h"   // Decide: the claim vs the Engine source on the CombatAction facet
@@ -64,7 +65,14 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 //      Power or Normal start is pushed into the window (exact repeats of the same entry are not seen,
 //      2 of 44 in the 2026-10-30 field log: a documented approximation of the share);
 //   2. the active deny = the declared `denied` | Power while the share is above powerShareMax |
-//      Normal while it is below powerShareMin (both only once the window is full);
+//      Normal while it is below powerShareMin (both only once the window is full). With
+//      kAtkMix_Prospective (2026-12-15, bound-bow plan 3.2) the share part is instead the PROSPECTIVE
+//      sliding-window budget of core/AttackMixRule.h (byte-shared with MFO's sim): Power is denied when
+//      one more Power start would put more than floor(powerShareMax x W) Power starts in W consecutive
+//      starts, Normal likewise against the floor, checked from the FIRST recorded start (a partial window
+//      is checked the same way, an empty one is the most permissive state). The window is the same
+//      per-actor ring either way (carried from fight to fight, cleared only by ResetAll and the
+//      512-actor overflow);
 //   3. once per ROLL (the first governed candidate; a thread-local cache serves the rest of the roll), the
 //      entries the engine would actually DRAW: each pool entry passes the engine's own tests above
 //      (entry+0x24 > 0, the cooldown compare, and with stamina <= 0 only an entry with neither the bash nor the
@@ -337,7 +345,14 @@ namespace apmf::attackselect {
                     }
                 }
                 share = Share(s, a_d.window);
-                if (share >= 0.0f) {
+                if ((a_d.flags & APMF_API::kAtkMix_Prospective) != 0) {
+                    // The prospective budget (core/AttackMixRule.h): the ring newest first, from the first start.
+                    std::array<std::uint8_t, kRing> recent{};
+                    for (std::uint32_t i = 0; i < s.fill; ++i) recent[i] = s.ring[(s.head + kRing - 1 - i) % kRing];
+                    const auto v = apmf::attackmix::Prospective(recent.data(), s.fill, a_d.window, a_d.maxShare, a_d.minShare);
+                    if (v.denyPower) active |= APMF_API::kAtkClass_Power;
+                    if (v.denyNormal) active |= APMF_API::kAtkClass_Normal;
+                } else if (share >= 0.0f) {
                     if (a_d.maxShare > 0.0f && share > a_d.maxShare) active |= APMF_API::kAtkClass_Power;
                     if (a_d.minShare > 0.0f && share < a_d.minShare) active |= APMF_API::kAtkClass_Normal;
                 }
@@ -410,9 +425,10 @@ namespace apmf::attackselect {
             }
             if (logActive && LineDue(fid, 1))
                 spdlog::info("[ch.18] 0x{} '{}' claim h={}: active deny now {} (declared {}, with the share {}; share {:.2f} "
-                             "over window {}, ceiling {:.2f}, floor {:.2f}). Logged at most once per 5 s per actor.",
+                             "over window {}, ceiling {:.2f}, floor {:.2f}, {} rule). Logged at most once per 5 s per actor.",
                              apmf::log::Hex(fid), NameOf(a_self), a_h, ClassList(stand ? 0u : active), ClassList(a_d.denied),
-                             ClassList(declared), share, a_d.window, a_d.maxShare, a_d.minShare);
+                             ClassList(declared), share, a_d.window, a_d.maxShare, a_d.minShare,
+                             (a_d.flags & APMF_API::kAtkMix_Prospective) ? "prospective" : "full-window");
 
             t_roll.ctx    = a_ctx;
             t_roll.fid    = fid;
@@ -660,8 +676,9 @@ namespace apmf::attackselect {
             }
             d.window = m.window == 0 ? 8 : m.window;
             if (d.window < 4 || d.window > kRing) { bad |= 512; what += " window clamped to [4, 32];"; d.window = d.window < 4 ? 4u : kRing; }
-            if (m.flags & ~static_cast<std::uint32_t>(APMF_API::kAtkMix_ObserveOnly)) { bad |= 1024; what += " unknown flag bits masked off;"; }
-            d.flags = m.flags & APMF_API::kAtkMix_ObserveOnly;
+            constexpr std::uint32_t kKnownFlags = APMF_API::kAtkMix_ObserveOnly | APMF_API::kAtkMix_Prospective;
+            if (m.flags & ~kKnownFlags) { bad |= 1024; what += " unknown flag bits masked off;"; }
+            d.flags = m.flags & kKnownFlags;
         }
         bool logIt = false;
         {
