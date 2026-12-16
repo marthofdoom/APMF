@@ -13,8 +13,13 @@
 #include "core/CastClassify.h"  // IsPlacementSpell (NativePlacement gate)
 #include "core/MainThread.h"   // Post: the friends-pass log line names its body on the main thread
 #include "core/FacetAttribution.h"   // Harbinger 1b: the claim's answers ranked on the Cast facet
+#include "core/EquipGate.h"          // bound-bow plan 2.4: SpellShapeOf (the charge guard's spell facts, cached)
+#include "core/ChargeGuardLogic.h"   // bound-bow plan 2.4: the charge guard's shape table
 
+#include <atomic>
 #include <cstring>
+#include <mutex>
+#include <unordered_set>
 #include <vector>
 
 // Win32 INI read for the one kill-switch below. Declared by hand, exactly like
@@ -465,14 +470,29 @@ namespace apmf::castseats {
         static_assert(offsetof(RE::Actor::ACTOR_RUNTIME_DATA, magicCasters) == 0xC0,
                       "magicCasters moved -- see core/CasterTypeCensus.cpp HandHolds");
 
-        // The slots, never GetMagicCaster (it ALLOCATES on a null slot; CasterTypeCensus HandHolds).
-        bool FoHandCasting(RE::Actor* a_actor, const RE::MagicItem* a_item) {
-            if (!a_actor || !a_item) return false;
+        // The slots, never GetMagicCaster (it ALLOCATES on a null slot; CasterTypeCensus HandHolds). THE one "a hand is
+        // casting it" reader: the hand (0 left, 1 right) whose caster's currentSpell satisfies `a_is`, else -1. Fire once
+        // asks it by pointer, the charge guard (bound-bow plan 2.3) by the driven FormID.
+        template <class Is>
+        int CastingHandWhere(RE::Actor* a_actor, Is a_is) {
+            if (!a_actor) return -1;
             const auto& mc = a_actor->GetActorRuntimeData().magicCasters;
             for (const auto src : { RE::MagicSystem::CastingSource::kLeftHand, RE::MagicSystem::CastingSource::kRightHand })
-                if (const auto* c = mc[static_cast<std::size_t>(src)]; c && c->currentSpell == a_item) return true;
-            return false;
+                if (const auto* c = mc[static_cast<std::size_t>(src)]; c && c->currentSpell && a_is(c->currentSpell))
+                    return src == RE::MagicSystem::CastingSource::kLeftHand ? 0 : 1;
+            return -1;
         }
+        bool FoHandCasting(RE::Actor* a_actor, const RE::MagicItem* a_item) {
+            if (!a_actor || !a_item) return false;
+            return CastingHandWhere(a_actor, [a_item](const RE::MagicItem* s) { return s == a_item; }) >= 0;
+        }
+
+        // ---- ch.8b CHARGE GUARD (bound-bow plan 2.3; the banner is at ChargeGuardHolds) ----
+        std::atomic<bool>               g_cgOn{ false };   // [CastSeats] EnableChargeGuard and a covered row, at Install
+        std::atomic<std::uint64_t>      g_cgHeld{ 0 }, g_cgStood{ 0 };
+        std::mutex                      g_cgLogMx;         // leaf: no engine call, no log under it
+        std::unordered_set<std::uint64_t> g_cgLogged;      // (actor << 32 | claim handle) the first held leaf was logged
+        constexpr std::size_t           kCgClaimsMax = 8;
 
         // Why a fire-once claim may not start now (null = it may). `a_applied`: also ask the already-applied walk
         // on `a_who` (the rows that carry no bound of their own).
@@ -1145,6 +1165,22 @@ namespace apmf::castseats {
                          "kCastFlag_FireOnce casts at most once on any covered row.");
         }
 
+        // CHARGE GUARD (bound-bow plan 2.3): no hook of its own (it runs in core/ActionGate.cpp's act thunk on the
+        // paired melee leaves). Armed with a covered row (no row, no claimed charge) unless switched off.
+        if (!ReadIniFlag("EnableChargeGuard", 1))
+            spdlog::info("[ch.8b charge guard] OFF: [CastSeats] EnableChargeGuard=0 -- a melee swing may still break a "
+                         "claimed charge.");
+        else if (cover == 0)
+            spdlog::warn("[ch.8b charge guard] NOT armed: no caster row is covered.");
+        else {
+            g_cgOn.store(true, std::memory_order_release);
+            std::string shapes;
+            for (const auto& r : apmf::chargeguard::kChargeGuardShapes)
+                shapes += fmt::format("{}{}={}", shapes.empty() ? "" : ", ", r.name, r.on ? "on" : "off");
+            spdlog::info("[ch.8b charge guard] armed: while a hand charges a live driving claim's spell of a guarded shape "
+                         "[{}], the actor's own melee attack leaves fail at entry (core/ActionGate.cpp).", shapes);
+        }
+
         spdlog::info("[ch.8b seats] engine cast seats installed on {} caster vtables, covered rows [{}] (never "
                      "Reanimate here: core/ReanimateSeat.cpp): 0x06 CheckStartCast {}/{}, 0x07 CheckStopCast {}/{}, "
                      "0x0A GetMagicTarget {}/{}, 0x0D SetupAimController {}/{}. While a kIntent_Cast claim "
@@ -1235,7 +1271,78 @@ namespace apmf::castseats {
             s += fmt::format("{}{}={}/{}/{}/{}", t ? "," : "", SeatTypes()[t].name, a, b, c, d);
             if (n) s += fmt::format("(native-placement {})", n);
         }
+        if (const auto h = g_cgHeld.load(std::memory_order_relaxed), st = g_cgStood.load(std::memory_order_relaxed); h || st)
+            s += fmt::format(",chargeGuard held={} stood={}", h, st);
         return s;
+    }
+
+    // ============================================================================
+    // ch.8b CHARGE GUARD (bound-bow plan 2.3, marth 2026-12-15 Q2 = A). A claim switches on "this hand charges
+    // and fires S". The actor's own melee attack leaf is a competing source that ENDS that facet (the engine's
+    // InterruptCast names the Attack leaf), and nothing denied it: a kIntent_Cast claim is invisible to the ch.7
+    // leaf gate. While a hand casts the driven form of a LIVE, DRIVING claim whose spell is in a guarded shape
+    // (core/ChargeGuardLogic.h kChargeGuardShapes), core/ActionGate.cpp fails his melee attack leaves at entry
+    // (the ForceFail act()/pop() pair, ranked by the claim against the Engine's tree). "A hand casts the driven
+    // form" is the caster's own currentSpell, the read 0x06 relies on: it goes false by itself when the cast
+    // fires or is interrupted, so there is no timer and no expiry (principle 9). A claim whose hand never starts
+    // never sets it, so the guard cannot freeze a melee fighter on a dead claim.
+    // ============================================================================
+    bool ChargeGuardArmed() { return g_cgOn.load(std::memory_order_acquire); }
+
+    bool ChargeGuardHolds(RE::Actor* a_actor, ChargeGuardHold& a_out) {
+        a_out = ChargeGuardHold{};
+        if (!a_actor || !g_cgOn.load(std::memory_order_relaxed)) return false;
+        try {
+            apmf::CastSeatClaim claims[kCgClaimsMax];
+            const std::size_t   n = apmf::ControlMap::Get().LiveCastClaims(a_actor->GetFormID(), claims, kCgClaimsMax);
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto&      c      = claims[i];
+                const RE::FormID driven = c.proxy ? c.proxy : c.spell;
+                const int        hand   = CastingHandWhere(a_actor, [driven](const RE::MagicItem* s) {
+                    return s->GetFormID() == driven;
+                });
+                if (hand < 0) continue;   // no hand is charging this claim's form right now
+                // The spell facts (cached; one lookup per spell per load, outside every APMF lock). A proxy shares its
+                // source spell's effects (core/CastProxy.cpp), so the spell answers for it.
+                const auto ss = apmf::equipgate::SpellShapeOf(c.spell);
+                apmf::chargeguard::Facts f{};
+                f.claimFlags         = c.flags;
+                f.spellKnown         = ss.known;
+                f.weaponProduct      = ss.weaponProduct;
+                f.bothHandsSlot      = ss.bothHands;
+                f.concentrationSpell = ss.concentration;
+                const char* shape = apmf::chargeguard::GuardedShape(f);
+                if (!shape) continue;
+                a_out.handle = c.handle;
+                a_out.spell  = c.spell;
+                a_out.driven = driven;
+                a_out.hand   = hand;
+                a_out.shape  = shape;
+                return true;
+            }
+        } catch (...) {
+        }
+        return false;
+    }
+
+    void ChargeGuardNote(RE::FormID a_actor, const ChargeGuardHold& a_hold, const char* a_leaf, bool a_held) {
+        (a_held ? g_cgHeld : g_cgStood).fetch_add(1, std::memory_order_relaxed);
+        if (!a_held) return;   // a stood leaf is logged by the ranking (ClaimOutranksTree)
+        try {
+            bool first = false;
+            {
+                std::scoped_lock lk(g_cgLogMx);
+                if (g_cgLogged.size() >= 4096) g_cgLogged.clear();   // bounded; a re-log beats growth
+                first = g_cgLogged.insert((static_cast<std::uint64_t>(a_actor) << 32) | a_hold.handle).second;
+            }
+            if (first)
+                spdlog::info("[ch.8b charge guard] 0x{} charge guard: held {} while 0x{} charges in hand {} (claim h={}, "
+                             "spell 0x{}, shape {}). Logged once per (actor, claim).",
+                             apmf::log::Hex(a_actor), a_leaf ? a_leaf : "?", apmf::log::Hex(a_hold.driven),
+                             a_hold.hand == 0 ? "L" : "R", a_hold.handle, apmf::log::Hex(a_hold.spell),
+                             a_hold.shape ? a_hold.shape : "?");
+        } catch (...) {
+        }
     }
 
 }

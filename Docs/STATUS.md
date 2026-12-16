@@ -4,6 +4,19 @@ Updated 2026-12-08 (bound bow branch `fix/boundbow-skill-gate` first; 2026-11-24
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## HEAD OF WORK 2026-12-15 -- BOUND BOW BATCH: CLAIM PRODUCT ADMISSION, CHARGE GUARD, PROSPECTIVE ATTACK MIX (0.21.0, ABI unchanged), branch `feat/bound-bow`, NOT merged, NOT field run
+Plan MFO `origin/plan/bound-bow:Docs/research/2026-12/bound-bow-plan.md` (62f4b1a9), marth rulings 2026-12-15 Q1 = A (MFO side), Q2 = A, Q3 = A (W = 20).
+Agentlog `_agentlogs/apmf/bound-bow.md`. Opus author; an Opus tier-3 review is next.
+- **H1 the claim's product** (`equipgate::ProductAdmission`, `core/ProductGrant.h`, `ControlMap::LiveCastClaims`): the bound weapon a live ch.8b
+  claim conjures is the same client's declared item at the ch.17 sink (BoundItem path only), the ch.17 and ch.15 0x0F answers (live or a held grant),
+  and the ch.17 enforce pass skips that hand. Never a `blacked` refusal. Host test `tools/product_grant`.
+- **H2 the charge guard** (`castseats::ChargeGuardHolds`, `core/ChargeGuardLogic.h`, `core/ActionGate.cpp`): the actor's melee attack leaves fail
+  at entry while a hand charges a guarded claim (bound weapon, both hands). `[CastSeats] EnableChargeGuard`. Host test `tools/charge_guard`.
+- **H3 `kAtkMix_Prospective`** (`core/AttackMixRule.h`, byte-shared with MFO's sim; no ABI bump per #14b). Host test `tools/attack_mix`.
+- Field acceptance needs the paired MFO build (`fix/bound-product-mix`: header mirror, M1 live bound weapon, M2 the flag + W = 20, M3 sim, DEV
+  tests `bound_bow.charge_guard` / `mix.window_bound`, retest marker `_retest.1215bb`). Conflict: `feat/summon-count-s2` plans ABI v51 in another
+  `APMF_API.h` block, whichever lands second rebases and re-mirrors MFO's copy.
+
 ## HEAD OF WORK 2026-12-08 -- H-M1 P-C: SetMoveOrder FOR FREE, STAND, GOTO, KITE (ABI v48, no header change), branch `feat/hm1-pc`, NOT merged, NOT field run
 Spec MFO `Docs/research/2026-11/hm1-seat-brief.md` (4.2 step 4, 7.2 "A new order on a live claim", 8.1, 9, 12 P-C). Agentlogs `_agentlogs/apmf/hm1-pc.md`,
 review `_agentlogs/apmf/review-hm1-pc.md` (Opus tier 3 of 214285c: no SEV-1/2), closing round `_agentlogs/apmf/hm1-pc-fix.md`.

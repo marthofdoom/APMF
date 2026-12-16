@@ -8,6 +8,7 @@
 #include "core/CastGuard.h"      // ch.25 kCastGuard_Bystanders: HoldWeaponAttack at the attack leaves
 #include "core/CastLeafNature.h" // ch.7 hostile offense (ABI v40): the nature of the spell a cast leaf is about to cast
 #include "core/CombatMove.h"     // ch.31 block hold (ABI v43): BlockHeld at the Offense / Block / BlockAttack leaves
+#include "core/CastSeats.h"      // ch.8b charge guard (bound-bow plan 2.3): ChargeGuardHolds at the melee attack leaves
 #include "core/ActionGate.h"
 #include "core/AiCastSeats.h"   // RangedGateProbeCounts (the [Probe] bRangedSelect heartbeat)
 #include "core/EquipSink.h"     // Categorize / CategoryNames (the probe mirrors the sink verdict)
@@ -156,6 +157,17 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // classified category. Arm = the claim's Drain publish, disarm = its release
 // publish; no separate flag to race, and never an implicit deny inferred from
 // another intent.
+// AMENDED 2026-12-15 (bound-bow plan 2.3, marth Q2 = A): that sentence is the ch.7
+// CATEGORY deny's scope. Beside it, scoped sources deny their own leaf sets by the same
+// ForceFail pair: ch.25 (bystander holds), ch.31 (the block hold), the strict order, and
+// now the ch.8b CHARGE GUARD. While a hand charges the driven form of a live, driving
+// kIntent_Cast claim whose spell is a guarded shape (bound weapon or both hands,
+// core/ChargeGuardLogic.h), the actor's own MELEE attack leaves fail at entry: the
+// competing source that ends the claim's "charge and fire S" facet (Docs/DENY-
+// COMPLETENESS-AUDIT.md #18 row "ch.8b charge"). It denies MELEE leaves only, never a
+// cast leaf, so it cannot silence the claim's own cast (the reason the 2026-09-05
+// implicit Cast deny was retired), and it lasts at most one charge (no timer: the
+// caster's currentSpell clears when the cast fires or is interrupted).
 //
 // PER-HAND (feat/deny-perhand): this gate is PER-ACTOR, not per-hand -- neither
 // the tree node (CombatBehaviorTreeNode's fixed 10-vfunc layout, no per-instance
@@ -1314,6 +1326,40 @@ namespace apmf::actiongate {
                         t_pending = PendingPop{ a_this, a_control };
                         reinterpret_cast<apmf::cbt::Act_t>(ff)(a_this, a_control);
                         return a_control;   // do NOT call orig -- this IS the hold
+                    }
+                }
+            }
+
+            // ch.8b CHARGE GUARD (bound-bow plan 2.3, marth 2026-12-15; the SCOPE amendment in the file header): while a
+            // hand charges the driven form of a live, driving cast claim of a guarded shape (castseats::ChargeGuardHolds),
+            // the actor's own MELEE attack leaves fail at entry: the melee kinds of g_weaponLeaf (Attack, AttackLow,
+            // Bash, SpecialAttack, AttackFromCover) and BlockAttack, PAIRED leaves only, by the same ForceFail
+            // act()/pop() pair (t_pending for PopThunk; BlockAttack's own pop() lowers a guard, so it is paired as STRICT
+            // ORDER pairs it). AttackFromCover is held whole: its ranged half needs a bow or crossbow drawn, which fills
+            // both hands, so it cannot run while a hand charges a spell. Never a cast leaf, so the claim's own cast is
+            // never silenced. Ranked: the hold stands only while the cast claim outranks the Engine's tree. Idle cost:
+            // one acquire load (armed) and the relaxed ControlledCount, then the g_weaponLeaf lookup ch.25 already pays.
+            if (apmf::castseats::ChargeGuardArmed() && apmf::ControlMap::Get().ControlledCount() != 0) {
+                const auto wit   = g_weaponLeaf.find(vt);
+                const bool melee = (wit != g_weaponLeaf.end() && (wit->second & apmf::castguard::kWeaponMelee) != 0) ||
+                                   (g_blockAttackVt != 0 && vt == g_blockAttackVt);
+                const auto ff    = g_forceFailAct.load(std::memory_order_relaxed);
+                if (melee && ff) {
+                    RE::NiPointer<RE::Actor>         ga;
+                    apmf::castseats::ChargeGuardHold cg{};
+                    if (ResolveController(a_control, ga) && ga && apmf::castseats::ChargeGuardHolds(ga.get(), cg)) {
+                        const RE::FormID gf   = ga->GetFormID();
+                        const auto       li   = g_leafIdx.find(vt);
+                        const char*      leaf = (li != g_leafIdx.end() && li->second < apmf::cbt::kLeaves.size())
+                                                    ? apmf::cbt::kLeaves[li->second].name
+                                                    : (vt == g_blockAttackVt ? "CombatBehaviorBlockAttack" : "?");
+                        if (ClaimOutranksTree(cg.handle, gf, "ch.8b guard", 0x8Bu << 8)) {
+                            apmf::castseats::ChargeGuardNote(gf, cg, leaf, /*held*/ true);
+                            t_pending = PendingPop{ a_this, a_control };
+                            reinterpret_cast<apmf::cbt::Act_t>(ff)(a_this, a_control);
+                            return a_control;   // do NOT call orig -- this IS the guard's deny
+                        }
+                        apmf::castseats::ChargeGuardNote(gf, cg, leaf, /*held*/ false);
                     }
                 }
             }
