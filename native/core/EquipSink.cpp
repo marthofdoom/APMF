@@ -5,6 +5,7 @@
 #include "core/ControlMap.h"
 #include "core/EquipSink.h"
 #include "core/HandBlock.h"     // the hand-claim block step (marth 2026-10-06)
+#include "core/EquipGate.h"     // bound-bow plan 1.3: ProductAdmission / RecordProductGrant (the cast claim's product)
 #include "core/CastObserve.h"   // NoteEquip: castobs interrupt attribution (passive)
 #include "core/Sources.h"       // Harbinger 1a: equip sources, the degrade rule, the census
 #include "core/FacetAttribution.h"   // D2 (2026-10-12): every deny here is ranked by the Equip facet priority
@@ -837,6 +838,24 @@ namespace apmf::equipsink {
             const bool denyPlayerMenu = (set.flags & APMF_API::kEquipAuth_DenyPlayerMenu) != 0;
             const bool playerMenuPath = (caller.kind == PathKind::kPlayerMenu);
 
+            // BOUND-BOW PLAN 1.3 (2026-12-15): THE PRODUCT OF A LIVE CAST CLAIM. On the engine's BoundItem path ONLY
+            // (a conjured bound weapon equipping itself, AE 38898 / SE 37942; 38898 is MAPPED on 1.7.104), an item
+            // that is the product of a LIVE driving ch.8b claim's spell on this actor (equipgate::ProductAdmission,
+            // live case only here) is that client's own declared outcome. The ch.17 declared set of the SAME client
+            // does not refuse it (step 5 below, never a denied category or item: `blacked` stands). Another client's
+            // product is attributed to THAT client (the source that caused it), not Engine, and ranked as usual.
+            // Every let-through of a live product on this path records the grant the 0x0F seats and the enforce
+            // pass read while the item stays in a hand.
+            apmf::equipgate::ProductWhy product{};
+            const bool boundPath = attributed && !selfPath && !queuedLeg && caller.known && !caller.external &&
+                                   std::strcmp(caller.name, "BoundItem") == 0;
+            if (boundPath) {
+                product = apmf::equipgate::ProductAdmission(actorId, itemId, equipClaimed ? set.handle : APMF_API::kInvalidHandle,
+                                                            dv.blacked, /*allowGrant*/ false, /*heldNow*/ false);
+                if (product.product && !product.admit && product.client != apmf::sources::kNoSource)
+                    eqSrc = product.client;   // the source that caused this equip, ranked like any other
+            }
+
             // The verdict (ABI v9). Order matters and is the whole policy:
             //   0. (retired by step 2, ClickUp 86e3q082a: script/console equips are ranked like any source)
             //   1. a PlayerMenu equip without DenyPlayerMenu            -> allow (player agency; above both masks)
@@ -879,6 +898,7 @@ namespace apmf::equipsink {
             bool               ownClient  = false;   // F1: the forced preference's own client made this equip
             bool               ownerBound = false;   // ch.17: the claim's own client's equip, refused (binds its owner)
             bool               deniedRoute = false;  // review F1: a denied-category refusal on a route that is otherwise exempt
+            bool               productAdmit = false; // bound-bow plan 1.3: step 5 overridden for the client's own product
             apmf::facetattr::Verdict lastV{};          // the verdict of the most recent ranking
             const char*        standsWhat = nullptr;   // the deny the sliders did not allow (log + counters)
             apmf::facetattr::Verdict standsV{};
@@ -922,7 +942,9 @@ namespace apmf::equipsink {
                 const bool onlyForDenied = degradeAllow || playerAgency;   // implies dv.blacked here
                 if (handHeld && !onlyForDenied)
                     handBlock = ranked(apmf::facetattr::CastClaimHandle(actorId), "the hand-claim block");
-                if (!handBlock && dv.refuse) {
+                if (!handBlock && dv.refuse && product.admit && !dv.blacked) {
+                    productAdmit = true;   // bound-bow plan 1.3: the client's own cast's product, no ranking
+                } else if (!handBlock && dv.refuse) {
                     refuse = ranked(set.handle, "the ch.17 declared set", /*bindsOwner*/ true, /*rankUnknown*/ dv.blacked);
                     deniedRoute = refuse && dv.blacked && onlyForDenied;
                 }
@@ -935,9 +957,10 @@ namespace apmf::equipsink {
                     anomaly   = !forceDeny && !ownClient;
                 }
                 if (!handBlock && !refuse && !forceDeny)
-                    verdict = anomaly    ? "allow (FORCE ANOMALY: the source outranks the forced preference)"
-                            : ownClient  ? "allow (own client: the forced preference's own client equipped it)"
-                            : standsWhat ? "allow (the source outranks the claim: its equip stands)"
+                    verdict = anomaly      ? "allow (FORCE ANOMALY: the source outranks the forced preference)"
+                            : ownClient    ? "allow (own client: the forced preference's own client equipped it)"
+                            : productAdmit ? "allow (the product of the client's own cast claim)"
+                            : standsWhat   ? "allow (the source outranks the claim: its equip stands)"
                                          : "allow";   // owned=0 / in-set: nothing the claims hold is at stake
             }
             if (forceDeny) {
@@ -991,6 +1014,23 @@ namespace apmf::equipsink {
                     else if (!callWorker)
                         ForgetStood(actorId, itemId);
                 }
+            } catch (...) {
+            }
+            // Bound-bow plan 1.3: a live product let through on the BoundItem path is granted while it stays in a hand,
+            // whatever let it through. One line per (actor, item, site) with the claim and spell. Wrapped.
+            try {
+                if (product.live && callWorker) apmf::equipgate::RecordProductGrant(actorId, itemId, product);
+                if (product.product && apmf::equipgate::ProductSiteFirst(actorId, itemId, 0x17u))
+                    spdlog::info("[apmf][equip-obs] actor={} item={} path=BoundItem: the product of the live cast claim h={} "
+                                 "(spell 0x{}, client {}) -> {}{}. Logged once per (actor, item).",
+                                 apmf::log::Hex(actorId), apmf::log::Hex(itemId), product.castHandle,
+                                 apmf::log::Hex(product.spell), apmf::facetattr::NameOr(product.client, "none"), verdict,
+                                 productAdmit           ? " (the ch.17 declared set of the same client admits it)"
+                                 : product.blackedSame  ? " (the client DENIES a category or item its own cast's product "
+                                                          "needs: an explicit deny is not overridden)"
+                                 : product.client != apmf::sources::kNoSource && equipClaimed && !product.admit
+                                     ? " (another client's claim: attributed to the cast claim's client and ranked)"
+                                     : "");
             } catch (...) {
             }
             // D2 counters + the STANDS / FORCE ANOMALY lines. Wrapped: nothing may unwind into the

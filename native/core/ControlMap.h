@@ -339,6 +339,14 @@ namespace apmf {
         // one hash lookup). Returns false when no live claim's driven form matches.
         bool TryGetCastSeatClaimForForm(RE::FormID actor, RE::FormID form, CastSeatClaim& out) const;
 
+        // Bound-bow plan 1.3 / 2.3 (2026-12-15): COPY-OUT of every LIVE (unexpired) DRIVING claim on the actor's
+        // cast channel (a kCastFlag_DenyHandOnly floor and a claim naming no form are skipped), with its handle,
+        // in the shape TryGetCastSeatClaimForForm fills. Up to `max` written to `out`; returns the count written.
+        // Same RCU discipline (any thread, one acquire-load, one hash lookup, no allocation, no mutex). The
+        // product admission (core/EquipGate.cpp ProductAdmission) and the charge guard (core/CastSeats.cpp
+        // ChargeGuardHolds) read it, and call nothing that looks a form up until it has returned.
+        std::size_t LiveCastClaims(RE::FormID actor, CastSeatClaim* out, std::size_t max) const;
+
         // ABI v6 (APMF_API_v6::GetCastProxy/IsClaimLive) -- closes the MFO<->APMF
         // observability blind spot diagnosed 2026-09-06: a client only has the
         // Handle RequestCast returned, not the actor FormID at every later call

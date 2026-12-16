@@ -11,6 +11,8 @@
 #include "core/Sources.h"            // RegisterCallSeat: the Light darkness seat in the source census
 #include "core/CarrierProbe.h"         // [Probe] bCarrierProbe: P1 item / Script 0x0F lines, P3 both-hands item
 #include "core/CarrierLogic.h"         // ABI v50: the carrier admission's decision
+#include "core/CarrierProbeLogic.h"    // bound-bow plan 2.4: ShapeOf (a spell's both-hands slot, the charge guard's shape)
+#include "core/ProductGrant.h"         // bound-bow plan 1.3: the product admission's rule and grant table
 #include "core/CastProxy.h"            // ABI v50: IsCarrierForm (the carrier deny, any thread)
 #include "core/MainThread.h"           // card 1dfcuabcr7c: the STILL-no-item diagnosis runs on the game thread
 
@@ -1493,6 +1495,11 @@ namespace apmf::equipgate {
             std::uint32_t assoc[kMax]{};   // FormIDs only: no form pointer or name is cached (review F1, an FF form
                                            // can be freed or its id reused across a load); ClaimProductName resolves
             std::size_t   n = 0;
+            // Bound-bow plan 2.4 (the charge guard's shape facts, read in the same one lookup): the spell's equip slot
+            // is ONE combat item for both hands (carrierlogic::ShapeOf, the engine's own AddItem rule, never a slot
+            // id), and its casting type is concentration.
+            bool          bothHands     = false;
+            bool          concentration = false;
         };
         std::mutex                                  g_productMx;   // LEAF lock: no lookup, no engine call, no log
         std::unordered_map<std::uint32_t, Products> g_products;    // spell -> its effects' bound weapons; g_productMx;
@@ -1507,6 +1514,13 @@ namespace apmf::equipgate {
             auto* f  = RE::TESForm::LookupByID(a_spell);   // outside every APMF lock (F1b read lock)
             auto* mi = f ? f->As<RE::MagicItem>() : nullptr;
             if (!mi) return p;
+            p.concentration = mi->GetCastingType() == RE::MagicSystem::CastingType::kConcentration;
+            if (const auto* si = mi->As<RE::SpellItem>()) {
+                if (const auto* slot = si->GetEquipSlot())
+                    p.bothHands = apmf::carrierlogic::ShapeOf(slot->parentSlots.size(),
+                                                              slot->flags.any(RE::BGSEquipSlot::Flag::kUseAllParents)) ==
+                                  apmf::carrierlogic::SlotShape::kOneItemBothHands;
+            }
             for (const auto* e : mi->effects) {
                 if (p.n >= Products::kMax) break;
                 const auto* m = e ? e->baseEffect : nullptr;
@@ -1608,9 +1622,9 @@ namespace apmf::equipgate {
         return true;
     }
 
-    bool IsClaimProduct(std::uint32_t a_spell, std::uint32_t a_item) {
-        if (a_spell == 0 || a_item == 0 || a_spell == a_item) return false;
-        try {
+    namespace {
+        // The spell's cached facts (one LookupByID per spell per load, outside g_productMx). May throw (the lock).
+        Products CachedProducts(std::uint32_t a_spell) {
             bool cached = false;
             Products p{};
             std::uint64_t gen = 0;
@@ -1627,7 +1641,104 @@ namespace apmf::equipgate {
                     g_products.emplace(a_spell, p);
                 }
             }
+            return p;
+        }
+    }
+
+    bool IsClaimProduct(std::uint32_t a_spell, std::uint32_t a_item) {
+        if (a_spell == 0 || a_item == 0 || a_spell == a_item) return false;
+        try {
+            const Products p = CachedProducts(a_spell);
             return pure::ProductOf(p.bound, p.assoc, p.n, a_item);
+        } catch (...) {
+            return false;
+        }
+    }
+
+    SpellShape SpellShapeOf(std::uint32_t a_spell) {
+        SpellShape s{};
+        if (a_spell == 0) return s;
+        try {
+            const Products p = CachedProducts(a_spell);
+            for (std::size_t i = 0; i < p.n && !s.weaponProduct; ++i) s.weaponProduct = p.bound[i] && p.assoc[i] != 0;
+            s.bothHands     = p.bothHands;
+            s.concentration = p.concentration;
+            s.known         = true;
+        } catch (...) {
+        }
+        return s;
+    }
+
+    // ---- bound-bow plan 1.3: the product admission and its grants (core/ProductGrant.h) ----
+    namespace {
+        static_assert(apmf::productgrant::kNoSource == apmf::sources::kNoSource);
+        static_assert(std::is_same_v<apmf::productgrant::SourceId, apmf::sources::SourceId>);
+        static_assert(std::is_same_v<apmf::productgrant::Handle, APMF_API::Handle>);
+        std::mutex                   g_grantMx;   // LEAF lock: no lookup, no engine call, no log under it
+        apmf::productgrant::Table    g_grants;    // g_grantMx; emptied by ResetProducts
+        std::set<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> g_productSiteLogged;   // g_grantMx
+
+        // Bounded copy-out: an actor carries at most a couple of live cast claims (one per hand, or one dual claim).
+        constexpr std::size_t kLiveClaimsMax = 8;
+    }
+
+    ProductWhy ProductAdmission(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_refusingClaim, bool a_blacked,
+                                bool a_allowGrant, bool a_heldNow) {
+        ProductWhy w{};
+        if (a_actor == 0 || a_item == 0) return w;
+        try {
+            // Live case. The RCU copy-out returns before any product read (IsClaimProduct may look a spell up).
+            apmf::CastSeatClaim claims[kLiveClaimsMax];
+            const std::size_t   n = apmf::ControlMap::Get().LiveCastClaims(a_actor, claims, kLiveClaimsMax);
+            for (std::size_t i = 0; i < n && !w.product; ++i) {
+                if (!IsClaimProduct(claims[i].spell, a_item)) continue;
+                w.product    = true;
+                w.live       = true;
+                w.castHandle = claims[i].handle;
+                w.spell      = claims[i].spell;
+            }
+            if (w.product) {
+                w.client = apmf::sources::ClientForHandle(w.castHandle);
+            } else if (a_allowGrant) {
+                apmf::productgrant::Grant g{};
+                bool                      found = false;
+                {
+                    std::scoped_lock lk(g_grantMx);
+                    found = g_grants.Honour(a_actor, a_item, a_heldNow, g);
+                }
+                if (!found) return w;
+                w.product    = true;
+                w.castHandle = g.castHandle;
+                w.client     = g.client;
+                w.spell      = g.spell;
+            } else {
+                return w;
+            }
+            const auto refusing = a_refusingClaim != APMF_API::kInvalidHandle ? apmf::sources::ClientForHandle(a_refusingClaim)
+                                                                              : apmf::sources::kNoSource;
+            const auto v = apmf::productgrant::Decide(true, w.client, refusing, a_blacked);
+            w.admit       = v == apmf::productgrant::Verdict::kAdmit;
+            w.blackedSame = v == apmf::productgrant::Verdict::kBlacked;
+        } catch (...) {
+            return ProductWhy{};
+        }
+        return w;
+    }
+
+    void RecordProductGrant(std::uint32_t a_actor, std::uint32_t a_item, const ProductWhy& a_live) {
+        if (!a_live.live || a_actor == 0 || a_item == 0) return;
+        try {
+            std::scoped_lock lk(g_grantMx);
+            g_grants.Record(a_actor, a_item, apmf::productgrant::Grant{ a_live.client, a_live.spell, a_live.castHandle });
+        } catch (...) {
+        }
+    }
+
+    bool ProductSiteFirst(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_site) {
+        try {
+            std::scoped_lock lk(g_grantMx);
+            if (g_productSiteLogged.size() >= 4096) g_productSiteLogged.clear();   // bounded; a re-log beats growth
+            return g_productSiteLogged.emplace(a_actor, a_item, a_site).second;
         } catch (...) {
             return false;
         }
@@ -1661,7 +1772,15 @@ namespace apmf::equipgate {
             ++g_productGen;
             g_productLogged.clear();
         }
-        if (n) spdlog::info("[ch.8b product] {} cached spell(s) dropped ({}).", n, a_why);
+        std::size_t grants = 0;
+        {
+            std::scoped_lock lk(g_grantMx);
+            grants = g_grants.Size();
+            g_grants.Clear();
+            g_productSiteLogged.clear();
+        }
+        if (n || grants)
+            spdlog::info("[ch.8b product] {} cached spell(s) and {} product grant(s) dropped ({}).", n, grants, a_why);
     }
 
     bool ClaimProductFirstSighting(std::uint32_t a_actor, std::uint32_t a_item) {

@@ -4,6 +4,7 @@
 #include "core/ControlMap.h"
 #include "core/MainThread.h"
 #include "core/EquipSink.h"
+#include "core/EquipGate.h"   // bound-bow plan 1.3: ProductAdmission (the same client's cast product in a hand)
 #include "core/Clock.h"
 #include "core/Sources.h"
 
@@ -440,6 +441,7 @@ namespace {
         std::uint32_t equippedWeapon = 0, equippedArmor = 0;   // per Equip facet, for the menu's Served
         std::uint32_t equipped = 0, worn = 0, missing = 0, unresolved = 0, pending = 0, notGoverned = 0;
         std::uint32_t instMissing = 0, instOtherHand = 0;   // ABI v25: a named instance not carried / worn in the other hand
+        std::uint32_t productSkipped = 0;   // bound-bow plan 1.3: the hand holds the same client's cast product
         // ABI v9: declared items this pass will not touch because a category they
         // compete for is not owned, or is denied. Named once per (actor, set
         // signature) below; counted on every pass line.
@@ -561,6 +563,38 @@ namespace {
                 isWorn = (slot == APMF_API::kEquipSlot_Default) ? (entry && entry->IsWorn()) : (inHand[slot] == obj);
             }
             if (isWorn) { ++worn; continue; }
+            // BOUND-BOW PLAN 1.3: a declared WEAPON entry whose hand holds the product of the SAME client's cast claim
+            // (live, or its grant while held) is skipped this pass: the client's own conjured weapon is its declared
+            // outcome, and this pass is a competing source on that hand too (an equip here puts the sword back and the
+            // bound weapon is destroyed). Not when the product's category or the product itself is denied. Counted,
+            // one line per (actor, item).
+            if (obj->GetFormType() == RE::FormType::Weapon) {
+                const RE::TESForm* productHeld = nullptr;
+                apmf::equipgate::ProductWhy pw{};
+                for (const std::uint8_t h : { std::uint8_t{ APMF_API::kEquipSlot_Right }, std::uint8_t{ APMF_API::kEquipSlot_Left } }) {
+                    const std::uint32_t handCat = h == APMF_API::kEquipSlot_Right ? APMF_API::kEquipCat_Right : APMF_API::kEquipCat_Left;
+                    const RE::TESForm*  in      = inHand[h];
+                    if (!(competes & handCat) || !in || in == obj) continue;
+                    const auto* inObj = in->As<RE::TESBoundObject>();
+                    const bool  black = inObj && apmf::equipsink::DeclaredSetVerdict(set, in->GetFormID(),
+                                                                                      apmf::equipsink::Categorize(inObj, nullptr)).blacked;
+                    pw = apmf::equipgate::ProductAdmission(id, in->GetFormID(), set.handle, black, /*allowGrant*/ true,
+                                                           /*heldNow*/ true);
+                    if (pw.admit) { productHeld = in; break; }
+                }
+                if (productHeld) {
+                    ++productSkipped;
+                    if (apmf::equipgate::ProductSiteFirst(id, productHeld->GetFormID(), 0x17E0u))
+                        spdlog::info("[apmf][equip-auth] actor=0x{} declared 0x{} '{}' ({} hand) NOT equipped this pass: the "
+                                     "hand holds 0x{} '{}', the product of the same client's cast claim h={} (spell 0x{}, {}). "
+                                     "Logged once per (actor, item).",
+                                     apmf::log::Hex(id), apmf::log::Hex(form), obj->GetName() ? obj->GetName() : "",
+                                     SlotName(slot), apmf::log::Hex(productHeld->GetFormID()),
+                                     productHeld->GetName() ? productHeld->GetName() : "", pw.castHandle,
+                                     apmf::log::Hex(pw.spell), pw.live ? "live" : "held grant");
+                    continue;
+                }
+            }
             if (auto held = std::find_if(mem.issued.begin(), mem.issued.end(),
                                          [&](const Issued& e) { return e.form == form && e.slot == slot && e.uid == uid; });
                 held != mem.issued.end()) {
@@ -611,11 +645,12 @@ namespace {
         }
         spdlog::info("[apmf][equip-auth] actor=0x{} enforce pass #{}{}: set={} owned=0x{} denied=0x{} equipped={} already-worn={} "
                      "held-in-flight={} not-in-inventory={} instance-missing={} instance-other-hand={} unresolved={} "
-                     "not-governed={} skipped-unowned={} skipped-denied={} unequipped-denied={} unequip-held={} would-unequip={}",
+                     "not-governed={} skipped-unowned={} skipped-denied={} unequipped-denied={} unequip-held={} would-unequip={} "
+                     "skipped-own-product={}",
                      apmf::log::Hex(id), mem.passes, identical ? " (identical re-declaration)" : "",
                      set.count, apmf::log::Hex(set.owned, 2), apmf::log::Hex(set.denied, 2),
                      equipped, worn, pending, missing, instMissing, instOtherHand, unresolved, notGoverned, skippedUnowned,
-                     skippedDenied, unequipped, unequipHeld, wouldUnequip);
+                     skippedDenied, unequipped, unequipHeld, wouldUnequip, productSkipped);
         // Menu "Served": the claim's client had >0 items equipped for it by this pass, credited to the Equip
         // facet each item belongs to (weapons / shields / torches / ammo: EquipWeapon; armor: EquipArmor).
         if (equippedWeapon > 0) apmf::sources::NoteServedClaim(set.handle, apmf::sources::Facet::kEquipWeapon);

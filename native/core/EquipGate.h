@@ -56,9 +56,50 @@ namespace apmf::equipgate {
     const char* ClaimProductName(std::uint32_t a_spell, std::uint32_t a_item);
     bool        ClaimProductFirstSighting(std::uint32_t a_actor, std::uint32_t a_item);
 
+    // ---- bound-bow plan 1.3 (2026-12-15): THE PRODUCT AS THE CLIENT'S OWN DECLARED ITEM ----
+    // The rule and the grant are core/ProductGrant.h (pure, host-tested). ProductAdmission is the ONE reader the four
+    // call sites use (the ch.17 equip sink, the ch.17 and ch.15 0x0F answers, the ch.17 enforce pass):
+    //   live case : a LIVE driving ch.8b claim on `a_actor` (ControlMap::LiveCastClaims, any hand, a dual claim
+    //               included, deny-only floors excluded) whose spell's product is `a_item` (IsClaimProduct);
+    //   grant case: only with `a_allowGrant`, a grant for (actor, item), honoured only while `a_heldNow` (the item is in
+    //               one of the actor's hands at the caller's read); one found not held is erased.
+    // `a_refusingClaim`: the claim whose refusal is in question (its client is compared with the cast claim's client).
+    // `a_blacked`: that refusal is a denied category / per-item deny (never overridden). Any thread: one RCU read, the
+    // product cache (one LookupByID per spell per load, outside every APMF lock), the client registry's shared lock and
+    // the grant table's leaf lock. Never throws (a throw reads as "not a product").
+    struct ProductWhy {
+        bool          product     = false;   // a live claim's product, or a held grant
+        bool          live        = false;   // from a live claim (else from a grant)
+        bool          admit       = false;   // same client, not blacked: the refusal is overridden
+        bool          blackedSame = false;   // same client, but the refusal is a denied category / item: it stands
+        std::uint32_t castHandle  = 0;       // the cast claim (live) or the claim the grant was recorded for
+        int           client      = -1;      // the cast claim's client (apmf::sources::SourceId; -1 = none)
+        std::uint32_t spell       = 0;       // the cast claim's spell
+    };
+    ProductWhy ProductAdmission(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_refusingClaim, bool a_blacked,
+                                bool a_allowGrant, bool a_heldNow);
+    // The sink let the engine's BoundItem equip of a LIVE claim's product through: record (actor, item) -> the cast
+    // claim. No-op unless `a_live.live`. Any thread, leaf lock.
+    void RecordProductGrant(std::uint32_t a_actor, std::uint32_t a_item, const ProductWhy& a_live);
+    // The once-per-(actor, item, site) gate of the call sites' lines. Any thread, leaf lock.
+    bool ProductSiteFirst(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_site);
+
+    // ---- bound-bow plan 2.4: the spell facts the ch.8b charge guard's shape table reads ----
+    // Read once per spell per load with the product cache above (the same lookup, the same lock). `known` is false only
+    // when the read threw. Any thread.
+    struct SpellShape {
+        bool known         = false;
+        bool weaponProduct = false;   // an effect is a Bound Weapon effect with an associated form
+        bool bothHands     = false;   // its equip slot is ONE combat item for both hands (the engine's AddItem rule)
+        bool concentration = false;   // its casting type is concentration
+    };
+    SpellShape SpellShapeOf(std::uint32_t a_spell);
+    inline bool HasWeaponProduct(std::uint32_t a_spell) { return SpellShapeOf(a_spell).weaponProduct; }
+
     // Review F1 of 39df549: empties the spell -> product cache and the product line's once-gate, so no answer keyed by a
     // runtime-created (FF) spell id crosses a load. plugin.cpp calls it at kPreLoadGame and in the revert callback
-    // (both on the main thread); takes g_productMx (leaf), no engine call.
+    // (both on the main thread); takes g_productMx (leaf), no engine call. Bound-bow plan 1.3: also empties the product
+    // grants and the call sites' once-gate.
     void ResetProducts(const char* a_why);
 
     // PURE LOGIC of the two slices above, no engine include (host test tools/itemless_rebuild/itemless_rebuild_test.cpp).
