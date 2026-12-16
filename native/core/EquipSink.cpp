@@ -826,7 +826,32 @@ namespace apmf::equipsink {
                                                            apmf::handblock::SpellLike(obj), hold);
             // ch.26 force: the preferred hands this item competes for without being preferred there.
             const std::uint32_t forceMask = forced ? apmf::equippref::ForceRefusal(force, itemId, competes) : 0u;
-            if (!equipClaimed && !handHeld && !forceMask) { g_worker(mgr, actor, obj, data); recordIfQueued(); return; }
+
+            // BOUND-BOW PLAN 1.3 (2026-12-15): THE PRODUCT OF A LIVE CAST CLAIM. On the engine's BoundItem path ONLY
+            // (a conjured bound weapon equipping itself, AE 38898 / SE 37942; 38898 is MAPPED on 1.7.104), an item
+            // that is the product of a LIVE driving ch.8b claim's spell on this actor (equipgate::ProductAdmission,
+            // live case only here) is that client's own declared outcome. The ch.17 declared set of the SAME client
+            // does not refuse it (step 5 below, never a denied category or item: `blacked` stands). Another client's
+            // product is attributed to THAT client (the source that caused it), not Engine, and ranked as usual.
+            // Every let-through of a live product on this path records the grant the 0x0F seats and the enforce
+            // pass read while the item stays in a hand, the pass-through just below included (an actor with a ch.15
+            // claim and no ch.17 claim: the hand-claim block already lets the product through).
+            apmf::equipgate::ProductWhy product{};
+            const bool boundPath = attributed && !selfPath && !queuedLeg && caller.known && !caller.external &&
+                                   std::strcmp(caller.name, "BoundItem") == 0;
+            if (boundPath) {
+                product = apmf::equipgate::ProductAdmission(actorId, itemId, equipClaimed ? set.handle : APMF_API::kInvalidHandle,
+                                                            dv.blacked, /*allowGrant*/ false, /*heldNow*/ false);
+                if (product.product && !product.admit && product.client != apmf::sources::kNoSource)
+                    eqSrc = product.client;   // the source that caused this equip, ranked like any other
+            }
+
+            if (!equipClaimed && !handHeld && !forceMask) {
+                g_worker(mgr, actor, obj, data);
+                recordIfQueued();
+                if (product.live) apmf::equipgate::RecordProductGrant(actorId, itemId, product);   // never throws
+                return;
+            }
 
             const bool observe    = dv.observe;   // every category alike (no armor-only carve-out since 2026-10-13)
             // ClickUp 86e3q082a STEP 2 (marth 2026-10-27 ruling 3): no script exemption. A Papyrus equip ranks as
@@ -837,24 +862,6 @@ namespace apmf::equipsink {
             // sets kEquipAuth_DenyPlayerMenu on its claim. No INI twin.
             const bool denyPlayerMenu = (set.flags & APMF_API::kEquipAuth_DenyPlayerMenu) != 0;
             const bool playerMenuPath = (caller.kind == PathKind::kPlayerMenu);
-
-            // BOUND-BOW PLAN 1.3 (2026-12-15): THE PRODUCT OF A LIVE CAST CLAIM. On the engine's BoundItem path ONLY
-            // (a conjured bound weapon equipping itself, AE 38898 / SE 37942; 38898 is MAPPED on 1.7.104), an item
-            // that is the product of a LIVE driving ch.8b claim's spell on this actor (equipgate::ProductAdmission,
-            // live case only here) is that client's own declared outcome. The ch.17 declared set of the SAME client
-            // does not refuse it (step 5 below, never a denied category or item: `blacked` stands). Another client's
-            // product is attributed to THAT client (the source that caused it), not Engine, and ranked as usual.
-            // Every let-through of a live product on this path records the grant the 0x0F seats and the enforce
-            // pass read while the item stays in a hand.
-            apmf::equipgate::ProductWhy product{};
-            const bool boundPath = attributed && !selfPath && !queuedLeg && caller.known && !caller.external &&
-                                   std::strcmp(caller.name, "BoundItem") == 0;
-            if (boundPath) {
-                product = apmf::equipgate::ProductAdmission(actorId, itemId, equipClaimed ? set.handle : APMF_API::kInvalidHandle,
-                                                            dv.blacked, /*allowGrant*/ false, /*heldNow*/ false);
-                if (product.product && !product.admit && product.client != apmf::sources::kNoSource)
-                    eqSrc = product.client;   // the source that caused this equip, ranked like any other
-            }
 
             // The verdict (ABI v9). Order matters and is the whole policy:
             //   0. (retired by step 2, ClickUp 86e3q082a: script/console equips are ranked like any source)
