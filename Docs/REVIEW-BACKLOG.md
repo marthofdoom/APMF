@@ -1620,3 +1620,6 @@ Raised against 3277ad1c (fix/anchor-selectable, Opus review 2026-12-13, F2, verb
 
 ### APMF-B329 (SEV-5) -- anchor not-playable: other readers of bit 2 on a reference not fully enumerated
 Raised against 3277ad1c (fix/anchor-selectable, Opus review 2026-12-13, F3, verbatim): "The scan can't prove there are no other readers of bit 2 on a reference, because some ways of calling or reading it were not enumerated. This is low risk. Keep the research doc's "other readers unknown" line. If the substrate ever fails to start combat against the anchor, check this flag first."
+
+### APMF-B330 (SEV-5, OPEN) -- bound-bow: ChargeGuardHolds / ProductAdmission take the first matching live claim, not BetterClaim-best (F7 of review-bound-bow)
+Raised against 91c0e792 (feat/bound-bow, Opus tier-3 review 2026-12-15, `_agentlogs/apmf/review-bound-bow.md`, F7, verbatim): "ChargeGuardHolds and ProductAdmission take the first live claim whose driven form / product matches; TryGetCastSeatClaimForForm uses BetterClaim (APMF-B49). Only matters with two live claims on the same form (ranking handle/log attribution)." Reasoning: SEV-5, only with two live claims on the same form on one actor, and only the ranking handle / log attribution differs. Closure: pick the BetterClaim-best match in both loops (`core/CastSeats.cpp` ChargeGuardHolds, `core/EquipGate.cpp` ProductAdmission).

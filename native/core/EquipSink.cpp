@@ -838,6 +838,13 @@ namespace apmf::equipsink {
             // Every let-through of a live product on this path records the grant the 0x0F seats and the enforce
             // pass read while the item stays in a hand, the pass-through just below included (an actor with a ch.15
             // claim and no ch.17 claim: the hand-claim block already lets the product through).
+            // `!queuedLeg` loses nothing (review F6 of 91c0e792, disassembly 2026-12-15): the BoundItem caller passes
+            // queue = 0 on every runtime, so its equip never has a QueuedApply leg. 1.6.1170 38898+0x25F (0x6C9D7F ->
+            // EquipObject 38894 0x6C9820), 1.5.97 37942+0x20A (0x637EEA -> 37938 0x637A80) and 1.7.104 0x6DC610+0x25F
+            // (0x6DC86F -> 0x6DC310) all set [rsp+0x30] (a_queueEquip) = 0, [rsp+0x38] force = 1, [rsp+0x40] sounds = 1,
+            // [rsp+0x48] applyNow = 1, count 1, extra null; EquipObject copies a_queueEquip into EquipData+0x20 verbatim
+            // (1.6.1170 0x6C9820: movzx [rsp+0xb0] -> [rsp+0x48] of the EquipData at rsp+0x28), so `data->queue` is 0 and
+            // recordIfQueued records nothing for it.
             apmf::equipgate::ProductWhy product{};
             apmf::sources::SourceId     ch17Src = eqSrc;   // the source the ch.17 declared-set step is ranked against
             const bool boundPath = attributed && !selfPath && !queuedLeg && caller.known && !caller.external &&
