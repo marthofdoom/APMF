@@ -325,7 +325,7 @@ named the spell, the engine names the item. Every competing source on the hands 
 
 | Source on the hands | What it does to the product |
 |---|---|
-| ch.17 equip sink (`core/EquipSink.cpp`) | ADMITTED on the `BoundItem` path only (AE 38898 / SE 37942; 38898 MAPPED on 1.7.104), live case only, same client, never `blacked`. Every other path, a product of a spell no live claim names (the AI's own uncontrolled bound cast) and every non-product item: unchanged. Another client's product is attributed to the cast claim's client and ranked. A let-through records the grant. A conjure here that is NOT a live claim's product erases any grant for (actor, item) (`ForgetProductGrant`, review F1 of 91c0e792) |
+| ch.17 equip sink (`core/EquipSink.cpp`) | ADMITTED on the `BoundItem` path only (AE 38898 / SE 37942; 38898 MAPPED on 1.7.104), live case only, same client, never `blacked`. Every other path, a product of a spell no live claim names (the AI's own uncontrolled bound cast) and every non-product item: unchanged. Another client's product is attributed to the cast claim's client and ranked. A let-through records the grant. A governed actor's conjure here that is NOT a live claim's product erases any grant for (actor, item) (`ForgetProductGrant`, review F1 of 91c0e792). Before all of it, at the thunk's entry and for EVERY non-player actor, an equip of an item that is in neither hand erases its grant (`NoteProductEquip`, review R1 of 188ad9ae) |
 | ch.17 0x0F (`core/HandBlock.cpp` DeclaredSetAnswer) | YES for the same client's product, live or a grant while it is in one of his hands; never `blacked` |
 | ch.15 0x0F (`core/HandBlock.cpp` Ch15Refuses) | ADMIT for the same client's product (live or held grant). Another client: ranked with the cast claim's client as the source |
 | The hand-claim block (`HeldFor`) | unchanged: its own product rule (card 1dfcuabcr7c H2), the same `IsClaimProduct` |
@@ -337,13 +337,17 @@ own cast's product needs), and another client's claim that outranks. **Trap (pla
 on a slow frame is not live, so the first equip is refused as before. The grant covers every read after a let-through, not a
 refusal at the first equip.
 
-**Grant lifetime (review F1 of 91c0e792; the earlier "a grant cannot outlive its product" was false).** The grant is keyed by
-(actor, BASE WEAP form), and a bound weapon is destroyed when it leaves the hand outside every seat that asks, so no read ever
-finds the expired bow "not held". What ends the grant is the sink: every conjure of a bound weapon passes the `BoundItem` path,
-and one that is not a live claim's product erases the grant for (actor, item) before any seat reads it. So a grant lives exactly
-one conjured instance, and the AI's own later uncontrolled conjure of the same base WEAP is never honoured as the old claim's
-product (it is refused or ranked exactly as before the batch). A read that finds the item not held still erases it; load /
-revert empties the table. If the field shows it, the fix is a short "released claim answers for its product" window on the
+**Grant lifetime (reviews F1 of 91c0e792 and R1 / R2 of 188ad9ae).** The grant is keyed by (actor, BASE WEAP form), and a bound
+weapon is destroyed when it leaves the hand outside every seat that asks. What ends the grant is the sink, in two steps:
+(1) `NoteProductEquip` at the thunk's entry, BEFORE its early return for an actor no ch.17 claim, forced preference or held hand
+governs (a ch.15 claim does not govern there): the item equips into empty hands, so it is a new instance and the grant is
+erased; a repeat equip of the still-held item keeps it. (2) `ForgetProductGrant` for a governed actor's non-live conjure on the
+`BoundItem` path. A live let-through records its own grant after both. So the AI's own later uncontrolled conjure of the same
+base WEAP, once the claim's bow is gone, is never honoured as the old claim's product (it is refused or ranked exactly as before
+the batch), whatever the actor's claims are at the conjure. **A read never erases:** the 0x0F seats read on the combat thread
+while the worker equips on another, so a "not held" read may be older than the equip. The sink records before the worker AND
+after it, so a read between the item reaching the hand and the second record is honoured even when the claim has just ended.
+Load / revert empties the table. If the field shows it, the fix is a short "released claim answers for its product" window on the
 claim record.
 
 ## Weapon enchantments on the hand casters (fix/ch8-enchant, 2026-11-24)

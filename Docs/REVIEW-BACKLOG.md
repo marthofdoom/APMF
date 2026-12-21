@@ -1623,3 +1623,7 @@ Raised against 3277ad1c (fix/anchor-selectable, Opus review 2026-12-13, F3, verb
 
 ### APMF-B330 (SEV-5, OPEN) -- bound-bow: ChargeGuardHolds / ProductAdmission take the first matching live claim, not BetterClaim-best (F7 of review-bound-bow)
 Raised against 91c0e792 (feat/bound-bow, Opus tier-3 review 2026-12-15, `_agentlogs/apmf/review-bound-bow.md`, F7, verbatim): "ChargeGuardHolds and ProductAdmission take the first live claim whose driven form / product matches; TryGetCastSeatClaimForForm uses BetterClaim (APMF-B49). Only matters with two live claims on the same form (ranking handle/log attribution)." Reasoning: SEV-5, only with two live claims on the same form on one actor, and only the ranking handle / log attribution differs. Closure: pick the BetterClaim-best match in both loops (`core/CastSeats.cpp` ChargeGuardHolds, `core/EquipGate.cpp` ProductAdmission).
+
+### APMF-B331 (SEV-5, OPEN) -- bound-bow: a product refused for ANOTHER client's ch.17 set counts Overruled on the cast client with no Hit (R4 of review-bound-bow-r2)
+Raised against 188ad9ae (feat/bound-bow, Opus tier-3 re-review 2026-12-20, `_agentlogs/apmf/review-bound-bow-r2.md`, R4, verbatim): "R4 SEV-5 -- counters: a product refused for ANOTHER client's ch.17 set counts Overruled on the cast client with no Hit
+noteSrcHit counted the Hit on Engine (eqSrc), denyV.src is ch17Src. Menu numbers only. Backlog."

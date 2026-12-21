@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace RE { class Actor; class TESBoundObject; }
+
 // T2a -- CheckShouldEquip allowance (the per-item combat equip gate). See
 // EquipGate.cpp for the design; Docs/ALLOWANCE-TEMPLATE.md §3/§7.
 namespace apmf::equipgate {
@@ -62,9 +64,10 @@ namespace apmf::equipgate {
     //   live case : a LIVE driving ch.8b claim on `a_actor` (ControlMap::LiveCastClaims, any hand, a dual claim
     //               included, deny-only floors excluded) whose spell's product is `a_item` (IsClaimProduct);
     //   grant case: only with `a_allowGrant`, a grant for (actor, item), honoured only while `a_heldNow` (the item is in
-    //               one of the actor's hands at the caller's read); one found not held is erased. The grant is keyed by
-    //               the base form, so it cannot itself tell instances apart: the sink's ForgetProductGrant (every
-    //               non-live conjure of the item) is what ends it with its instance (review F1 of 91c0e792).
+    //               one of the actor's hands at the caller's read); a read never erases one (review R2 of 188ad9ae). The
+    //               grant is keyed by the base form, so it cannot itself tell instances apart: the sink's
+    //               NoteProductEquip (every equip of the item while it is in neither hand) and ForgetProductGrant (a
+    //               governed actor's non-live conjure) are what end it with its instance (reviews F1, R1).
     // `a_refusingClaim`: the claim whose refusal is in question (its client is compared with the cast claim's client).
     // `a_blacked`: that refusal is a denied category / per-item deny (never overridden). Any thread: one RCU read, the
     // product cache (one LookupByID per spell per load, outside every APMF lock), the client registry's shared lock and
@@ -80,12 +83,20 @@ namespace apmf::equipgate {
     };
     ProductWhy ProductAdmission(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_refusingClaim, bool a_blacked,
                                 bool a_allowGrant, bool a_heldNow);
-    // The sink let the engine's BoundItem equip of a LIVE claim's product through: record (actor, item) -> the cast
-    // claim. No-op unless `a_live.live`. Any thread, leaf lock.
+    // The sink lets the engine's BoundItem equip of a LIVE claim's product through: record (actor, item) -> the cast
+    // claim. No-op unless `a_live.live`. Called BEFORE the worker and again AFTER it (review R2 of 188ad9ae): the second
+    // is the record, made with the item in the hand; the first covers a combat-thread 0x0F read between the worker
+    // placing the item and the second, which would otherwise be refused if the claim ended in between. Any thread,
+    // leaf lock, never throws.
     void RecordProductGrant(std::uint32_t a_actor, std::uint32_t a_item, const ProductWhy& a_live);
-    // Review F1 of 91c0e792: a conjure on the sink's BoundItem path that is NOT a live claim's product erases the grant
-    // for (actor, item), so a grant lives exactly one conjured instance and never answers for a later uncontrolled
-    // conjure of the same base WEAP. Any thread, leaf lock, never throws.
+    // Review R1 of 188ad9ae: EVERY non-player equip entering the sink, before its early return for an actor nothing there
+    // governs (a ch.15-only actor, or one with no claim at all). A grant for (actor, item) while the item is in neither
+    // hand belongs to an earlier instance and is erased; a repeat equip of the still-held item keeps it. One relaxed load
+    // while no grant exists anywhere; else two actor-local hand reads and the leaf lock. Any thread, never throws.
+    void NoteProductEquip(RE::Actor* a_actor, const RE::TESBoundObject* a_item);
+    // Review F1 of 91c0e792: a GOVERNED actor's conjure on the sink's BoundItem path that is NOT a live claim's product
+    // erases the grant for (actor, item). With NoteProductEquip above, a grant never answers for a later uncontrolled
+    // conjure of the same base WEAP into empty hands. Any thread, leaf lock, never throws.
     void ForgetProductGrant(std::uint32_t a_actor, std::uint32_t a_item);
     // The once-per-(actor, item, site) gate of the call sites' lines. Any thread, leaf lock.
     bool ProductSiteFirst(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_site);

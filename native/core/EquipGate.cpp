@@ -1676,6 +1676,8 @@ namespace apmf::equipgate {
         static_assert(std::is_same_v<apmf::productgrant::Handle, APMF_API::Handle>);
         std::mutex                   g_grantMx;   // LEAF lock: no lookup, no engine call, no log under it
         apmf::productgrant::Table    g_grants;    // g_grantMx; emptied by ResetProducts
+        std::atomic<std::size_t>     g_grantCount{ 0 };   // g_grants.Size(), stored under g_grantMx after every change;
+                                                          // read relaxed as NoteProductEquip's gate
         std::set<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> g_productSiteLogged;   // g_grantMx
 
         // Bounded copy-out: an actor carries at most a couple of live cast claims (one per hand, or one dual claim).
@@ -1730,6 +1732,20 @@ namespace apmf::equipgate {
         try {
             std::scoped_lock lk(g_grantMx);
             g_grants.Record(a_actor, a_item, apmf::productgrant::Grant{ a_live.client, a_live.spell, a_live.castHandle });
+            g_grantCount.store(g_grants.Size(), std::memory_order_relaxed);
+        } catch (...) {
+        }
+    }
+
+    void NoteProductEquip(RE::Actor* a_actor, const RE::TESBoundObject* a_item) {
+        if (g_grantCount.load(std::memory_order_relaxed) == 0 || !a_actor || !a_item) return;
+        try {
+            // The plain actor-local read the 0x0F seats make (core/HandBlock.cpp), before the leaf lock.
+            const bool heldNow = a_actor->GetEquippedObject(/*left*/ false) == a_item ||
+                                 a_actor->GetEquippedObject(/*left*/ true) == a_item;
+            std::scoped_lock lk(g_grantMx);
+            g_grants.NoteEquip(a_actor->GetFormID(), a_item->GetFormID(), heldNow);
+            g_grantCount.store(g_grants.Size(), std::memory_order_relaxed);
         } catch (...) {
         }
     }
@@ -1739,6 +1755,7 @@ namespace apmf::equipgate {
         try {
             std::scoped_lock lk(g_grantMx);
             g_grants.Forget(a_actor, a_item);
+            g_grantCount.store(g_grants.Size(), std::memory_order_relaxed);
         } catch (...) {
         }
     }
@@ -1786,6 +1803,7 @@ namespace apmf::equipgate {
             std::scoped_lock lk(g_grantMx);
             grants = g_grants.Size();
             g_grants.Clear();
+            g_grantCount.store(0, std::memory_order_relaxed);
             g_productSiteLogged.clear();
         }
         if (n || grants)

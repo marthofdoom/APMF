@@ -10,6 +10,8 @@ Agentlog `_agentlogs/apmf/bound-bow.md`. Opus author; an Opus tier-3 review is n
 - **H1 the claim's product** (`equipgate::ProductAdmission`, `core/ProductGrant.h`, `ControlMap::LiveCastClaims`): the bound weapon a live ch.8b
   claim conjures is the same client's declared item at the ch.17 sink (BoundItem path only), the ch.17 and ch.15 0x0F answers (live or a held grant),
   and the ch.17 enforce pass skips that hand. Never a `blacked` refusal. Host test `tools/product_grant`.
+  Fix round 2 (review of 188ad9ae, 2026-12-20): the grant ends at the sink's entry for every actor (ch.15-only and unclaimed included), a read
+  never erases it, it is recorded before and after the worker; held leaves have their own castobs counter (`held=N`, uncapped, never in the leaf ring).
 - **H2 the charge guard** (`castseats::ChargeGuardHolds`, `core/ChargeGuardLogic.h`, `core/ActionGate.cpp`): the actor's melee attack leaves fail
   at entry while a hand charges a guarded claim (bound weapon, both hands). `[CastSeats] EnableChargeGuard`. Host test `tools/charge_guard`.
 - **H3 `kAtkMix_Prospective`** (`core/AttackMixRule.h`, byte-shared with MFO's sim; no ABI bump per #14b). Host test `tools/attack_mix`.

@@ -22,13 +22,22 @@
 // through, (actor, item) is recorded with the cast claim's client, spell and handle. It answers for
 // the product after the claim has ended, ONLY while the item is in one of the actor's hands at the
 // read. The key is the bound WEAP's BASE form, so the grant itself cannot tell one conjured instance
-// from the next: nothing reads it "not held" once the weapon is destroyed (it leaves the hand outside
-// every seat that asks). What bounds it to ONE instance is the sink (review F1 of 91c0e792): every
-// conjure of a bound weapon passes the BoundItem path, and a conjure there that is NOT a live claim's
-// product erases the grant for (actor, item) (Forget) before anything reads it; a live let-through
-// overwrites it. So a later uncontrolled conjure of the same base WEAP (the AI's own cast) is never
-// read as the old claim's product. A read that finds the item not held also erases it. Bounded
-// (cleared at kMax) and emptied at a load / revert.
+// from the next: the weapon leaves the hand outside every seat that asks. What bounds it to ONE
+// instance is the equip sink, which every non-player equip enters, claimed or not:
+//   NoteEquip : at the thunk's entry, BEFORE its early return for an actor no ch.17 claim, force or
+//               held hand governs (SinkEntry). The item is in neither hand, so this equip is a new
+//               instance: the grant is erased. The item is still held: a repeat equip, the grant stays
+//               (review R1 of 188ad9ae: a ch.15-only or unclaimed actor never got as far as Forget).
+//   Forget    : on the BoundItem path of a governed actor, a conjure that is NOT a live claim's product
+//               (review F1 of 91c0e792).
+// A live let-through records its grant after both. So a later uncontrolled conjure of the same base
+// WEAP (the AI's own cast) into empty hands is never read as the old claim's product.
+//
+// A READ NEVER ERASES (review R2 of 188ad9ae). The 0x0F seats read on the combat thread while the sink's
+// worker equips on another: a "not held" read there is older than, or in the middle of, the equip, and
+// erasing on it lost the fresh grant for good. It only answers no. The sink records the grant before the
+// worker (so a read in the window between the equip and the record after it is honoured even when the
+// claim has just ended) and again after it. Bounded (cleared at kMax) and emptied at a load / revert.
 // ============================================================================
 namespace apmf::productgrant {
 
@@ -51,13 +60,19 @@ namespace apmf::productgrant {
             if (m_map.size() >= kMax && !m_map.contains(Key(a_actor, a_item))) m_map.clear();   // bounded
             m_map[Key(a_actor, a_item)] = a_g;
         }
-        // The grant for (actor, item), honoured only while the item is held now; a grant found not held is erased.
-        bool Honour(Form a_actor, Form a_item, bool a_heldNow, Grant& a_out) {
+        // The grant for (actor, item), honoured only while the item is held now. Never erases (R2, the banner).
+        bool Honour(Form a_actor, Form a_item, bool a_heldNow, Grant& a_out) const {
+            if (!a_heldNow) return false;
             const auto it = m_map.find(Key(a_actor, a_item));
             if (it == m_map.end()) return false;
-            if (!a_heldNow) { m_map.erase(it); return false; }
             a_out = it->second;
             return true;
+        }
+        // An equip of (actor, item) enters the sink, on any path, claimed or not. `a_heldNow`: the item is in one of
+        // the actor's hands at that moment. In neither hand = a new instance: the grant of an earlier one is erased
+        // (true = one was). Still held = a repeat equip: the grant stays. Review R1 of 188ad9ae.
+        bool NoteEquip(Form a_actor, Form a_item, bool a_heldNow) {
+            return !a_heldNow && m_map.erase(Key(a_actor, a_item)) != 0;
         }
         // A conjure of (actor, item) on the BoundItem path that is not a live claim's product: the grant (from an
         // earlier instance of the same base form) is gone. Review F1 of 91c0e792.
@@ -71,6 +86,15 @@ namespace apmf::productgrant {
         }
         std::unordered_map<std::uint64_t, Grant> m_map;
     };
+
+    // The equip sink's entry decision for a non-player equip, in its one order (review R1 of 188ad9ae): the grant step
+    // runs for EVERY actor, then the actor is governed (true) or leaves untouched (false). A ch.15 claim does not
+    // govern, so nothing after a false may be relied on to end a grant. `a_anyHandHeld` is asked only when needed.
+    template <class NoteEquipFn, class AnyHandHeldFn>
+    bool SinkEntry(bool a_equipClaimed, bool a_forced, NoteEquipFn&& a_noteEquip, AnyHandHeldFn&& a_anyHandHeld) {
+        a_noteEquip();
+        return a_equipClaimed || a_forced || a_anyHandHeld();
+    }
 
     enum class Verdict : std::uint8_t {
         kNotProduct,    // no live claim's product and no held grant: the refusal stands as before

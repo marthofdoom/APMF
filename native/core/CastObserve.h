@@ -81,7 +81,8 @@ namespace apmf::castobserve {
     // Review F4 of 91c0e792 (as moveprobe::NoteAct): noted AFTER the act with `a_denied` (a ForceFail deny left its
     // paired pop pending: the leaf did NOT run, e.g. a melee leaf the ch.8b charge guard held) and `a_atMs`, the
     // monotonic ms read BEFORE the act (the event keeps its entry time). A denied leaf is kept out of the leaf list
-    // INTERRUPT-ATTRIB / CHANNEL-END print (never named as run); those lines count it as `held=N` instead.
+    // INTERRUPT-ATTRIB / CHANNEL-END print (never named as run); those lines count it as `held=N` instead,
+    // from its own counter (review R3 of 188ad9ae), so held leaves never push a leaf that ran out of the ring.
     void NoteLeafAct(RE::FormID a_actor, std::uintptr_t a_leafVtable, bool a_denied, std::uint64_t a_atMs);
     // `a_type` must be a string literal (the census' caster type name).
     void NoteCaster(RE::FormID a_actor, const char* a_type, RE::FormID a_item, bool a_fired, bool a_answer,
