@@ -476,7 +476,7 @@ namespace apmf::equipgate {
                     default:       return "unknown";
                 }
             }
-            if (allowance::IsRuntime1_6_1179()) {   // GOG: 44868 (0x811F00) and 44899 (0x815600) are the same bodies, moved
+            if (allowance::IsRuntime1_6_1179()) {   // GOG: 44868 (0x811F00) and 44899 (0x8156F0) are the same bodies, moved
                 switch (a_rva) {
                     case 0x811f00: return "pre-loop";
                     case 0x815d22:

@@ -42,7 +42,7 @@ namespace apmf::allowance {
     // compares the id source the game actually loaded with those rows once, the first
     // time anything asks. SeatVerified() is the one gate: true only for an address a
     // passing row covers; false logs the refusal by name and the caller must not
-    // install / not call. On a build with no table (anything but the three above)
+    // install / not call. On a build with no table (anything but 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104)
     // nothing is verified. Never substitutes the expected RVA, never installs anyway.
     const REL::SelfCheck::Result& SelfCheckResult();
     void LogSelfCheck();   // the startup lines: "[selfcheck] ... N/N verified"

@@ -883,7 +883,7 @@ namespace apmf::aicastseats {
         // same order (the third adds to +0x148 on SE too).
         constexpr RetLabel kRetAE[] = { { 0x80FF35, "pre-loop" }, { 0x813AF5, "set118-pass1" }, { 0x813D3B, "set118-pass2" },
                                         { 0x814273, "set148-pass1" }, { 0x8144B5, "set148-pass2" } };
-        // 1.6.1179 (GOG): 44868 (0x811F00) and 44899 (0x815600) are the same bodies, moved.
+        // 1.6.1179 (GOG): 44868 (0x811F00) and 44899 (0x8156F0) are the same bodies, moved.
         constexpr RetLabel kRetGOG[] = { { 0x812165, "pre-loop" }, { 0x815D25, "set118-pass1" }, { 0x815F6B, "set118-pass2" },
                                          { 0x8164A3, "set148-pass1" }, { 0x8166E5, "set148-pass2" } };
         constexpr RetLabel kRetSE[] = { { 0x775F04, "pre-loop" }, { 0x779780, "set118-pass1" }, { 0x77995C, "set118-pass2" },
