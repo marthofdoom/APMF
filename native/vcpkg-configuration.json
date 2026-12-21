@@ -8,7 +8,7 @@
         {
             "kind": "git",
             "repository": "https://github.com/marthofdoom/vcpkg-registry",
-            "baseline": "c8b661248a109d061f00fd79694c936e93a3b48c",
+            "baseline": "5ff6150c7e51c77183fbbae5c1c97f6f325576d0",
             "packages": [
                 "commonlibsse-ng"
             ]

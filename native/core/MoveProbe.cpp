@@ -415,7 +415,7 @@ namespace apmf::moveprobe {
             return;
         }
         if (REL::Module::IsVR() || !allowance::RuntimeSupported()) {
-            spdlog::error("[moveprobe] REFUSED: runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104.",
+            spdlog::error("[moveprobe] REFUSED: runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104.",
                           REL::Module::get().version().string("."));
             return;
         }

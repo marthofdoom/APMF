@@ -317,8 +317,8 @@ namespace apmf::reanimateseat {
             return;
         }
         if (!allowance::RuntimeSupported()) {
-            g_whyNot.store("this runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104");
-            spdlog::error("[ch.8b reanimate] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 -- the Reanimate "
+            g_whyNot.store("this runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104");
+            spdlog::error("[ch.8b reanimate] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 -- the Reanimate "
                           "corpse seat was NOT installed (REFUSED). A kCastFlag_CorpseTarget request is refused.",
                           REL::Module::get().version().string("."));
             return;

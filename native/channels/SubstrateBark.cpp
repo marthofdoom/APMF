@@ -231,10 +231,10 @@ namespace apmf::substratebark {
             g_on.store(false, std::memory_order_release);
             return nullptr;
         }
-        const bool ae   = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170);
+        const bool ae   = apmf::allowance::IsRuntimeAE1_6();
         const bool on17 = apmf::allowance::IsRuntime1_7_104();
         if (!apmf::allowance::RuntimeSupported())
-            return "the bark deny's rows are verified on exactly 1.6.1170, 1.5.97 and 1.7.104 only";
+            return "the bark deny's rows are verified on exactly 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only";
         if (!apmf::targetpin::Layer0Installed())
             return "the bark deny rides Character::UpdateCombat (0xE4) layer 0 (channels/TargetPin.cpp), which was not "
                    "installed at plugin load ([TargetPin] bTargetPin=0, or its row refused; see the [ch.20] lines). "

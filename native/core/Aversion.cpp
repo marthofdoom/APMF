@@ -590,7 +590,7 @@ namespace apmf::aversion {
         const char*   why = nullptr;
         const RtSpec* rt  = nullptr;
         if (REL::Module::IsVR()) why = "VR runtime";
-        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         else if (GetPrivateProfileIntA("Aversion", "bAversion", 1, kIni) == 0) why = "[Aversion] bAversion=0";
         if (!why) {
             rt = apmf::allowance::IsRuntime1_7_104()               ? &k17
@@ -709,7 +709,7 @@ namespace apmf::aversion {
                      "own scorer picks again without it; that second answer stands only when it passes the scorer's own reach, "
                      "path, dead and fleeing tests (its four penalty functions, proven at their call sites); with no other "
                      "valid target the pick stands. Nothing is written to the group or the selector.",
-                     rt->name, c0 - base, rt->xIsLookup ? "scored-path handle lookup" : "validity gate", x - base, f - base,
+                     apmf::allowance::RuntimeLabel(rt->name), c0 - base, rt->xIsLookup ? "scored-path handle lookup" : "validity gate", x - base, f - base,
                      kWindowMs / 1000);
     }
 

@@ -628,11 +628,11 @@ namespace apmf::combatmove {
                 spdlog::warn("[combat-move] NOT installed -- {}. Every kIntent_CombatMove request is refused.", a_why);
         };
         if (GetPrivateProfileIntA("CombatMove", "bCombatMove", 1, kIni) == 0) return no("[CombatMove] bCombatMove=0", false);
-        if (REL::Module::IsVR()) return no("VR runtime (the action road was read on 1.6.1170 and 1.5.97 only)", false);
-        // CLAUDE.md rule 11: exactly the two builds whose StartAttack / mediator road was read. Never a family
+        if (REL::Module::IsVR()) return no("VR runtime (the action road was read on 1.6.1170, 1.6.1179 and 1.5.97 only)", false);
+        // CLAUDE.md rule 11: exactly the builds whose StartAttack / mediator road was read. Never a family
         // test, and no id of this file is resolved before this gate (1.7.104 is refused here by name).
-        if (!REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170) && !REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97))
-            return no("runtime not verified for the combat move (only 1.6.1170 and 1.5.97 are; 1.7.104 is not yet)", false);
+        if (!apmf::allowance::IsRuntimeAE1_6() && !REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97))
+            return no("runtime not verified for the combat move (only 1.6.1170, 1.6.1179 and 1.5.97 are; 1.7.104 is not yet)", false);
 
         const std::uintptr_t ctor = REL::Relocation<std::uintptr_t>{ RELOCATION_ID(15916, 41558) }.address();
         const std::uintptr_t vt   = REL::Relocation<std::uintptr_t>{ RE::VTABLE_TESActionData[0] }.address();

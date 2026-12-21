@@ -835,9 +835,9 @@ namespace apmf::moveorder {
     }
 
     void Install() {
-        if (REL::Module::IsVR()) return Refuse("VR runtime (the seats are verified on 1.6.1170, 1.5.97 and 1.7.104 only)", false);
+        if (REL::Module::IsVR()) return Refuse("VR runtime (the seats are verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)", false);
         if (!allowance::RuntimeSupported())
-            return Refuse("runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104 (the seats are verified on those three only)", false);
+            return Refuse("runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (the seats are verified on those four only)", false);
         if (GetPrivateProfileIntA("MoveOrder", "bStrictOrders", 1, kIni) == 0)
             return Refuse("[MoveOrder] bStrictOrders=0 in Data/SKSE/Plugins/APMF.ini", false);
 

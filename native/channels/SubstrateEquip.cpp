@@ -126,7 +126,7 @@ namespace apmf::substrateequip {
             g_enabled.store(runtimeOk && ini, std::memory_order_release);
             if (!runtimeOk)
                 spdlog::warn("[substrate] the spell-equip path (AcquireResource<2> \"Action\" + EquipSpell) is verified on "
-                             "exactly 1.6.1170, 1.5.97 and 1.7.104 only: it stays DENIED on this runtime.");
+                             "exactly 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only: it stays DENIED on this runtime.");
             else if (!ini)
                 spdlog::warn("[substrate] [CombatSubstrate] bSubstrateEquip=0: the spell-equip path stays DENIED, so a "
                              "substrate cast is never reached (the Action branch is cut at \"Acquire Action Resource\").");

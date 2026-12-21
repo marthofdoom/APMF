@@ -42,14 +42,14 @@ namespace apmf::allowance {
     // compares the id source the game actually loaded with those rows once, the first
     // time anything asks. SeatVerified() is the one gate: true only for an address a
     // passing row covers; false logs the refusal by name and the caller must not
-    // install / not call. On a build with no table (anything but the three above)
+    // install / not call. On a build with no table (anything but 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104)
     // nothing is verified. Never substitutes the expected RVA, never installs anyway.
     const REL::SelfCheck::Result& SelfCheckResult();
     void LogSelfCheck();   // the startup lines: "[selfcheck] ... N/N verified"
     bool SeatVerified(std::uintptr_t address, std::string_view seat);
 
     // ── EXACT-VERSION RUNTIME GATE (G1 2026-10-04, F2b 2026-10-05) ───────────
-    // True ONLY on exactly 1.6.1170.0, 1.5.97.0 or 1.7.104.0: the builds every
+    // True ONLY on exactly 1.6.1170.0, 1.6.1179.0, 1.5.97.0 or 1.7.104.0: the builds every
     // vtable slot, member offset, call site and id APMF places was read on.
     // Every runtime-dependent Install()/Engage() asks this and REFUSES, loudly and
     // by name, on anything else (VR, any other 1.6.x / 1.5.x / 1.7.x) -- it never
@@ -68,14 +68,32 @@ namespace apmf::allowance {
     [[nodiscard]] inline bool IsRuntime1_7_104() noexcept {
         return REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_7_104);
     }
-    // The builds whose seat values are the 1.6.1170 (AE) ones: exactly 1.6.1170, and
-    // exactly 1.7.104, where every AE value a caller selects with this was proven
+    // 1.6.1179.0 (2026-12-20) is the GOG build: 1.6.1170's code at moved addresses, with
+    // its own Address Library under the same ids. tools/verified_addresses/prove_1179.py
+    // compared every function and every pointer table of the two executables and nothing a
+    // seat hooks, calls or reads through differs (Docs/VERIFIED-ADDRESSES.md "1.6.1179
+    // (GOG) proof"), so every value read off 1.6.1170 holds there except a raw RVA, which
+    // carries its own 1.6.1179 value.
+    [[nodiscard]] inline bool IsRuntime1_6_1179() noexcept {
+        return REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1179);
+    }
+    // Exactly 1.6.1170 or exactly 1.6.1179: the gate for a value read on 1.6.1170 that is
+    // not proven on 1.7.104. Never a bucket.
+    [[nodiscard]] inline bool IsRuntimeAE1_6() noexcept {
+        return REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170) || IsRuntime1_6_1179();
+    }
+    // The build's name for a log line of a seat that runs its 1.6.1170 spec on 1.6.1179.
+    [[nodiscard]] inline const char* RuntimeLabel(const char* a_specName) noexcept {
+        return IsRuntime1_6_1179() ? "1.6.1179" : a_specName;
+    }
+    // The builds whose seat values are the 1.6.1170 (AE) ones: exactly 1.6.1170, exactly
+    // 1.6.1179, and exactly 1.7.104, where every AE value a caller selects with this was proven
     // identical. Never REL::Module::IsAE() (a bucket).
     [[nodiscard]] inline bool RuntimeAEColumn() noexcept {
-        return REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170) || IsRuntime1_7_104();
+        return IsRuntimeAE1_6() || IsRuntime1_7_104();
     }
     [[nodiscard]] inline bool RuntimeSupported() noexcept {
-        return REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170) ||
+        return IsRuntimeAE1_6() ||
                REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97) || IsRuntime1_7_104();
     }
 

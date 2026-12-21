@@ -31,11 +31,19 @@ block, not an acceptable pattern (INVARIANTS #1).
 `SKSEPluginLoad` → log setup + messaging listener + ONE `[runtime] <version>:
 SUPPORTED|NOT SUPPORTED ... cast-classify <open|gated>, group-C <open|gated>, equip-sink
 <open|gated>` line (2026-09-15; SUPPORTED/NOT SUPPORTED added by G1 2026-10-04): the
-exact-version predicate (`1.6.1170 || 1.5.97 || 1.7.104` since F2b, `allowance::RuntimeSupported()`) every
+exact-version predicate (`1.6.1170 || 1.6.1179 || 1.5.97 || 1.7.104`, F2b + GOG, `allowance::RuntimeSupported()`) every
 runtime-dependent seat gates on, logged once at load so a deck log states its placement
 state up front. `kDataLoaded` installs the
 hook, registers the input sink, logs the hotkey help. `kPreLoadGame` →
 `Arbiter::ReleaseAll`.
+- **1.6.1179.0, GOG (shipped in v0.20.6, 2026-12-20).** The 1.6.1170 code at moved addresses, read
+  through its own Address Library (same ids). `allowance::IsRuntimeAE1_6()` (exactly 1.6.1170 or exactly 1.6.1179) is the
+  gate for a value read on 1.6.1170 only; `RuntimeAEColumn()` and `RuntimeSupported()` include it. **What breaks:** a raw
+  1.6.1170 RVA in code is wrong there. The ones that exist (AiCastSeats, HandBlock, EquipGate call-site names) carry a
+  1.6.1179 value, listed in `spec.json` `raw_pairs_1_6_1179` and checked by `tools/verified_addresses/prove_1179.py`. To
+  add one: the literal in the source, a row there, run the script. PROOF: `Docs/VERIFIED-ADDRESSES.md`
+  "1.6.1179 (GOG) proof". Not run on a GOG install. The fork arms are registry port 3.7.0#25 = fork main `90bc1c4d`
+  (registry main `5ff6150c`). The 0.20.6 release tree is on #24, the same arms on the older fork `961e880a`.
 - **What breaks if you change this:** if `kPreLoadGame` stops calling
   `ReleaseAll`, engaged channels leak engine state across a save load (a follower
   stuck sneaking / silent / speed-halved). Keep the release on pre-load. The

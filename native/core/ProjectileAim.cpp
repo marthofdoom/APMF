@@ -611,7 +611,7 @@ namespace apmf::projectileaim {
         const char*   why = nullptr;
         const RtSpec* rt  = nullptr;
         if (REL::Module::IsVR()) why = "VR runtime";
-        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         else if (GetPrivateProfileIntA("ProjectileAim", "bProjectileAim", 1, kIni) == 0) why = "[ProjectileAim] bProjectileAim=0";
         if (!why) {
             rt = apmf::allowance::IsRuntime1_7_104()                ? &k17
@@ -715,7 +715,7 @@ namespace apmf::projectileaim {
                      "(RVA 0x{:X}); aim solve RVA 0x{:X} reads the gravity scale at RVA 0x{:X} (now {:.3f}); aim controller vtable "
                      "RVA 0x{:X}. Window {} ms. Observe-only: {}. Probe: {}. A corrected shot of a claimed actor is launched at the "
                      "engine's own unscattered solution; every other shot is untouched.",
-                     rt->name, fire - base, rt->siteOff, launch - base, solve - base, grav - base, *g_gravityScale, vt - base,
+                     apmf::allowance::RuntimeLabel(rt->name), fire - base, rt->siteOff, launch - base, solve - base, grav - base, *g_gravityScale, vt - base,
                      g_windowMs, g_iniObserve ? "yes ([ProjectileAim] bObserveOnly=1)" : "no",
                      g_iniProbe ? "on ([ProjectileAim] bProbe=1)" : "off");
     }

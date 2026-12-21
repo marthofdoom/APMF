@@ -1325,9 +1325,9 @@ namespace apmf::idle {
 
         const char* why = nullptr;
         if (REL::Module::IsVR()) {
-            why = "VR runtime (PlayIdle is verified on 1.6.1170, 1.5.97 and 1.7.104 only)";
+            why = "VR runtime (PlayIdle is verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)";
         } else if (!apmf::allowance::RuntimeSupported()) {   // F2b: 1.7.104 proven (39256/39257 + graph classes identical)
-            why = "runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104 (PlayIdle is verified on those three only)";
+            why = "runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (PlayIdle is verified on those four only)";
         } else if (GetPrivateProfileIntA("Idle", "bIdleV2", 1, kIni) == 0) {
             why = "[Idle] bIdleV2=0 in Data/SKSE/Plugins/APMF.ini";
         } else if (!apmf::allowance::SeatVerified(

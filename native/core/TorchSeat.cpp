@@ -252,7 +252,7 @@ namespace apmf::torchseat {
         if (REL::Module::IsVR()) {
             why = "VR runtime";
         } else if (!apmf::allowance::RuntimeSupported()) {
-            why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+            why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         } else if (GetPrivateProfileIntA("EquipAuthority", "bTorchDeny", 1, kIni) == 0) {
             why = "[EquipAuthority] bTorchDeny=0";
         }

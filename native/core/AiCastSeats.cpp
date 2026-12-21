@@ -381,6 +381,7 @@ namespace apmf::aicastseats {
             std::uintptr_t calcScoreRvaAE;   // 1.6.1170: this class's OWN CalculateScore RVA -- the install-time gate
             std::uintptr_t calcScoreRvaSE;   // 1.5.97: the slot-0x0C entry RVA (Shield/Torch are arg-swap thunks)
             int            category;         // engine arbitration category (informational)
+            std::uintptr_t calcScoreRvaGOG;  // 1.6.1179: the same function there (Docs/VERIFIED-ADDRESSES.md "1.6.1179 (GOG) proof")
             std::uintptr_t calcScoreRva17;   // 1.7.104: the same function there (F2b; VerifiedAddresses raw rows)
         };
         // CONFIRMED table (2026-09-15) "Group C: weapon-class CalculateScore seats",
@@ -390,10 +391,10 @@ namespace apmf::aicastseats {
             // 1.7.104 column (F2b): each 1.6.1170 body's unique signature hits exactly the
             // fork id map's RVA in the 1.7.104 executable (VerifiedAddresses raw-RVA rows
             // AiCastSeats.<class>.CalculateScore), and the function is identical there.
-            { "Melee",  RE::VTABLE_CombatInventoryItemMelee[0],  0x8183e0, 0x77e0a0, 0, 0x82d2c0 },
-            { "Ranged", RE::VTABLE_CombatInventoryItemRanged[0], 0x8188b0, 0x77e550, 0, 0x82d790 },
-            { "Shield", RE::VTABLE_CombatInventoryItemShield[0], 0x818df0, 0x77eac0, 3, 0x82dcd0 },
-            { "Torch",  RE::VTABLE_CombatInventoryItemTorch[0],  0x819480, 0x77f0e0, 3, 0x82e360 },
+            { "Melee",  RE::VTABLE_CombatInventoryItemMelee[0],  0x8183e0, 0x77e0a0, 0, 0x81a610, 0x82d2c0 },
+            { "Ranged", RE::VTABLE_CombatInventoryItemRanged[0], 0x8188b0, 0x77e550, 0, 0x81aae0, 0x82d790 },
+            { "Shield", RE::VTABLE_CombatInventoryItemShield[0], 0x818df0, 0x77eac0, 3, 0x81b020, 0x82dcd0 },
+            { "Torch",  RE::VTABLE_CombatInventoryItemTorch[0],  0x819480, 0x77f0e0, 3, 0x81b6b0, 0x82e360 },
         };
 
         // Exact-binary gate for the per-runtime literals above (CLAUDE.md rule 11).
@@ -408,6 +409,7 @@ namespace apmf::aicastseats {
         // core/CastClassify.cpp's Install() and plugin.cpp's `[runtime]` startup
         // line apply the identical two-version predicate; keep the three in step.
         bool IsRuntime1_6_1170() { return REL::Module::get().version() == REL::Version{ 1, 6, 1170, 0 }; }
+        bool IsRuntime1_6_1179() { return allowance::IsRuntime1_6_1179(); }   // GOG
         bool IsRuntime1_5_97()   { return REL::Module::get().version() == REL::Version{ 1, 5, 97, 0 }; }
         bool IsRuntime1_7_104()  { return allowance::IsRuntime1_7_104(); }   // F2b
 
@@ -863,6 +865,7 @@ namespace apmf::aicastseats {
         using RangedEquip_t = bool (*)(RE::CombatInventoryItem*, RE::CombatController*);
         constexpr std::uintptr_t    kCheckShouldEquipBaseAE = 0x817FC0;   // 1.6.1170, shared Melee/Ranged/Shield 0x0F
         constexpr std::uintptr_t    kCheckShouldEquipBaseSE = 0x77DC90;   // 1.5.97
+        constexpr std::uintptr_t    kCheckShouldEquipBaseGOG = 0x81A1F0;  // 1.6.1179, the same function
         constexpr std::uintptr_t    kCheckShouldEquipBase17 = 0x82CEA0;   // 1.7.104 (F2b; raw-RVA row, identical body)
         std::atomic<std::uintptr_t> g_rangedVtableAddr{ 0 };
         std::uintptr_t              g_rangedEquipOrig = 0;   // set ONCE at install
@@ -880,6 +883,9 @@ namespace apmf::aicastseats {
         // same order (the third adds to +0x148 on SE too).
         constexpr RetLabel kRetAE[] = { { 0x80FF35, "pre-loop" }, { 0x813AF5, "set118-pass1" }, { 0x813D3B, "set118-pass2" },
                                         { 0x814273, "set148-pass1" }, { 0x8144B5, "set148-pass2" } };
+        // 1.6.1179 (GOG): 44868 (0x811F00) and 44899 (0x8156F0) are the same bodies, moved.
+        constexpr RetLabel kRetGOG[] = { { 0x812165, "pre-loop" }, { 0x815D25, "set118-pass1" }, { 0x815F6B, "set118-pass2" },
+                                         { 0x8164A3, "set148-pass1" }, { 0x8166E5, "set148-pass2" } };
         constexpr RetLabel kRetSE[] = { { 0x775F04, "pre-loop" }, { 0x779780, "set118-pass1" }, { 0x77995C, "set118-pass2" },
                                         { 0x779EA3, "set148-pass1" }, { 0x77A07C, "set148-pass2" } };
         // 1.7.104 (F2b): 44868 (0x824BB0) and 44899 (0x8283A0) are identical there, so each
@@ -889,9 +895,11 @@ namespace apmf::aicastseats {
 
         const char* RangedCallSite(std::uintptr_t a_rva) {
             static const bool onAE = IsRuntime1_6_1170();
+            static const bool onGOG = IsRuntime1_6_1179();
             static const bool onSE = IsRuntime1_5_97();
             static const bool on17 = IsRuntime1_7_104();
             if (onAE) for (const auto& r : kRetAE) if (r.rva == a_rva) return r.name;
+            if (onGOG) for (const auto& r : kRetGOG) if (r.rva == a_rva) return r.name;
             if (onSE) for (const auto& r : kRetSE) if (r.rva == a_rva) return r.name;
             if (on17) for (const auto& r : kRet17) if (r.rva == a_rva) return r.name;
             return "unlabelled";
@@ -1185,8 +1193,8 @@ namespace apmf::aicastseats {
             return;
         }
         if (!allowance::RuntimeSupported()) {   // G1: exact build for groups A/B too (C keeps its own gate)
-            spdlog::error("[aicastseats] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 -- the CombatInventoryItem/"
-                          "CombatMagicCaster slot indices are verified on those three only; the observe-only seat "
+            spdlog::error("[aicastseats] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 -- the CombatInventoryItem/"
+                          "CombatMagicCaster slot indices are verified on those four only; the observe-only seat "
                           "probe was NOT installed (REFUSED).",
                           REL::Module::get().version().string("."));
             return;
@@ -1375,11 +1383,12 @@ namespace apmf::aicastseats {
         // "Group C" rows). See the GROUP C block comment above WeaponScoreThunk.
         if (groupC) {
             const bool onAE1170 = IsRuntime1_6_1170();
+            const bool onGOG    = IsRuntime1_6_1179();
             const bool onSE597  = IsRuntime1_5_97();
             const bool on17104  = IsRuntime1_7_104();
-            const char* const rtName = onAE1170 ? "1.6.1170" : on17104 ? "1.7.104" : "1.5.97";
-            if (!onAE1170 && !onSE597 && !on17104) {
-                spdlog::warn("[aicastseats] GROUP C (weapon-class item score) is placed on 1.6.1170, 1.5.97 and 1.7.104 "
+            const char* const rtName = onAE1170 ? "1.6.1170" : onGOG ? "1.6.1179" : on17104 ? "1.7.104" : "1.5.97";
+            if (!onAE1170 && !onGOG && !onSE597 && !on17104) {
+                spdlog::warn("[aicastseats] GROUP C (weapon-class item score) is placed on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 "
                              "only -- the slot-0x0C CalculateScore expected values its install gate compares "
                              "are per-binary literals and this build is {} (no confirmed values for it). "
                              "NOT installed on this build.",
@@ -1388,7 +1397,7 @@ namespace apmf::aicastseats {
                 for (const auto& spec : kWeaponClasses) {
                     REL::Relocation<std::uintptr_t> vt{ spec.vtable };
                     REL::Relocation<std::uintptr_t> expectedFn{
-                        REL::Offset(onAE1170 ? spec.calcScoreRvaAE : on17104 ? spec.calcScoreRva17 : spec.calcScoreRvaSE) };
+                        REL::Offset(onAE1170 ? spec.calcScoreRvaAE : onGOG ? spec.calcScoreRvaGOG : on17104 ? spec.calcScoreRva17 : spec.calcScoreRvaSE) };
                     // Belt-and-braces, UNREACHABLE by construction (Fable tier-3 on
                     // c70767c, SEV-4): in the pinned 3.7.0 a VariantID does NOT resolve
                     // to null for a missing id -- `VariantID::address()` (Relocation.h
@@ -1499,7 +1508,7 @@ namespace apmf::aicastseats {
                         const auto curEquipFn = reinterpret_cast<std::uintptr_t>(
                             RecoverLiveOriginal<RangedEquip_t>(vt.address(), kCheckShouldEquip));
                         REL::Relocation<std::uintptr_t> baseFn{
-                            REL::Offset(onAE1170 ? kCheckShouldEquipBaseAE : on17104 ? kCheckShouldEquipBase17 : kCheckShouldEquipBaseSE) };
+                            REL::Offset(onAE1170 ? kCheckShouldEquipBaseAE : onGOG ? kCheckShouldEquipBaseGOG : on17104 ? kCheckShouldEquipBase17 : kCheckShouldEquipBaseSE) };
                         if (curEquipFn == 0) {
                             spdlog::error("[ranged-probe] Ranged vtable 0x{} slot 0x0F holds a null pointer -- "
                                           "REFUSED (the Ranged selection seat is NOT observed; never a blind "

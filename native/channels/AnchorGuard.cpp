@@ -366,7 +366,7 @@ namespace apmf::anchorguard {
         // the register copies sit at the AE offset; the row AnchorGuard.StartCombat.TargetGroupRegs verifies their nine
         // bytes at 0x6C93B0 + 0x23 in the 1.7.104 table (SelfCheck re-reads them at runtime).
         if (!apmf::allowance::RuntimeSupported()) {
-            why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+            why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         } else if (!on) {
             why = "[CombatSubstrate] bSubstrateJoinGuard=0 (the null-target join into a substrate group is NOT refused; "
                   "the sweep still cleans it up)";

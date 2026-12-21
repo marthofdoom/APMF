@@ -691,9 +691,9 @@ namespace apmf::reentrydeny {
 
         const char* why = nullptr;
         if (REL::Module::IsVR()) {
-            why = "VR runtime (the seat is verified on 1.6.1170, 1.5.97 and 1.7.104 only)";
+            why = "VR runtime (the seat is verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)";
         } else if (!apmf::allowance::RuntimeSupported()) {   // F2b: 1.7.104 proven (StartCombat + slot 0x99 identical)
-            why = "runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104 (the seat is verified on those three only)";
+            why = "runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (the seat is verified on those four only)";
         } else if (GetPrivateProfileIntA("CombatReentryDeny", "bCombatReentryDeny", 1, kIni) == 0) {
             why = "[CombatReentryDeny] bCombatReentryDeny=0 in Data/SKSE/Plugins/APMF.ini";
         }
