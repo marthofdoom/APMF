@@ -2750,6 +2750,46 @@ namespace apmf {
         return false;   // controlled, but not on the cast channel
     }
 
+    std::size_t ControlMap::LiveCastClaims(RE::FormID actor, CastSeatClaim* out, std::size_t max) const {
+        // Bound-bow plan 1.3 / 2.3: every live DRIVING claim on the cast channel, copied out with its handle.
+        if (!out || max == 0) return 0;
+        if (m_anyControlled.load(std::memory_order_relaxed) == 0) return 0;
+
+        std::shared_ptr<const MapType> snap = m_published.load(std::memory_order_acquire);
+        auto it = snap->find(actor);
+        if (it == snap->end()) return 0;
+
+        const NpcCtl& npc = it->second;
+        if (!npc.handle.get()) return 0;
+
+        auto* channel = Registry::Get().ChannelForIntent(APMF_API::kIntent_Cast);
+        if (!channel) return 0;
+
+        const auto  nowMs = apmf::clock::MonotonicMs();
+        std::size_t n     = 0;
+        for (const auto& cs : npc.channels) {
+            if (cs.channel != channel) continue;
+            for (const auto& c : cs.claims) {
+                if (n >= max) break;
+                if (c.expiresMs != 0 && nowMs >= c.expiresMs) continue;                   // gone
+                if ((c.castFlags & APMF_API::kCastFlag_DenyHandOnly) != 0) continue;     // a floor drives nothing
+                if (c.param.form == 0) continue;
+                auto& o        = out[n++];
+                o              = CastSeatClaim{};
+                o.spell        = c.param.form;
+                o.proxy        = c.castProxy;
+                o.target       = c.castTarget;
+                o.targetHandle = c.castTargetHandle;
+                o.flags        = c.castFlags;
+                o.expiresMs    = c.expiresMs;
+                o.carrier      = c.castCarrier;
+                o.handle       = c.handle;
+            }
+            return n;
+        }
+        return n;   // controlled, but not on the cast channel
+    }
+
     RE::FormID ControlMap::GetCastProxy(Handle handle) const {
         // ABI v6 observability (APMF_API_v6::GetCastProxy). Keyed by HANDLE ALONE
         // (the client may not have the actor FormID at every call site) -- scans

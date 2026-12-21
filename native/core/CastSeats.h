@@ -89,6 +89,8 @@
 //     gets its own switch AND a runtime vtable-identity check before any write.
 //     See the .cpp's guard. The other four seats have no flag: they are pure
 //     vfunc answers on pinned, RTTI-verified symbols.
+//   EnableChargeGuard=0|1 (default 1, bound-bow plan 2.3) -- the ch.8b charge guard
+//     (a claimed charge of a guarded shape holds the actor's own melee leaves).
 // ============================================================================
 
 #include "core/ControlMap.h"   // CastSeatClaim (ClaimMatch)
@@ -148,5 +150,22 @@ namespace apmf::castseats {
     };
     bool MatchClaim(RE::CombatMagicCaster* a_this, RE::CombatController* a_cc, std::uintptr_t a_prevFn, bool a_count,
                     ClaimMatch& a_out, bool a_needTarget = true);
+
+    // ---- ch.8b CHARGE GUARD (bound-bow plan 2.3; the banner is in CastSeats.cpp) ----
+    // Armed at Install ([CastSeats] EnableChargeGuard, default 1, and a covered caster row). Any thread.
+    bool ChargeGuardArmed();
+    struct ChargeGuardHold {
+        APMF_API::Handle handle = APMF_API::kInvalidHandle;   // the cast claim (ranked against the Engine's tree)
+        RE::FormID       spell  = 0;
+        RE::FormID       driven = 0;                          // the claim's proxy, else its spell
+        int              hand   = -1;                         // 0 left, 1 right: the hand casting it
+        const char*      shape  = nullptr;                    // the kChargeGuardShapes row (a string literal)
+    };
+    // True when a hand of `a_actor` is casting (currentSpell) the driven form of a LIVE, DRIVING kIntent_Cast claim whose
+    // spell is in an ON row of kChargeGuardShapes (never a concentration claim or spell). COMBAT THREAD (the act thunk):
+    // one RCU copy-out, the actor's own caster slots, the cached spell facts. Never throws.
+    bool ChargeGuardHolds(RE::Actor* a_actor, ChargeGuardHold& a_out);
+    // Count a leaf the guard held (`a_held`) or that the ranking let run, and log the first held leaf per (actor, claim).
+    void ChargeGuardNote(RE::FormID a_actor, const ChargeGuardHold& a_hold, const char* a_leaf, bool a_held);
 
 }

@@ -8,6 +8,7 @@
 #include "core/CastGuard.h"      // ch.25 kCastGuard_Bystanders: HoldWeaponAttack at the attack leaves
 #include "core/CastLeafNature.h" // ch.7 hostile offense (ABI v40): the nature of the spell a cast leaf is about to cast
 #include "core/CombatMove.h"     // ch.31 block hold (ABI v43): BlockHeld at the Offense / Block / BlockAttack leaves
+#include "core/CastSeats.h"      // ch.8b charge guard (bound-bow plan 2.3): ChargeGuardHolds at the melee attack leaves
 #include "core/ActionGate.h"
 #include "core/AiCastSeats.h"   // RangedGateProbeCounts (the [Probe] bRangedSelect heartbeat)
 #include "core/EquipSink.h"     // Categorize / CategoryNames (the probe mirrors the sink verdict)
@@ -156,6 +157,17 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // classified category. Arm = the claim's Drain publish, disarm = its release
 // publish; no separate flag to race, and never an implicit deny inferred from
 // another intent.
+// AMENDED 2026-12-15 (bound-bow plan 2.3, marth Q2 = A): that sentence is the ch.7
+// CATEGORY deny's scope. Beside it, scoped sources deny their own leaf sets by the same
+// ForceFail pair: ch.25 (bystander holds), ch.31 (the block hold), the strict order, and
+// now the ch.8b CHARGE GUARD. While a hand charges the driven form of a live, driving
+// kIntent_Cast claim whose spell is a guarded shape (bound weapon or both hands,
+// core/ChargeGuardLogic.h), the actor's own MELEE attack leaves fail at entry: the
+// competing source that ends the claim's "charge and fire S" facet (Docs/DENY-
+// COMPLETENESS-AUDIT.md #18 row "ch.8b charge"). It denies MELEE leaves only, never a
+// cast leaf, so it cannot silence the claim's own cast (the reason the 2026-09-05
+// implicit Cast deny was retired), and it lasts at most one charge (no timer: the
+// caster's currentSpell clears when the cast fires or is interrupted).
 //
 // PER-HAND (feat/deny-perhand): this gate is PER-ACTOR, not per-hand -- neither
 // the tree node (CombatBehaviorTreeNode's fixed 10-vfunc layout, no per-instance
@@ -1247,8 +1259,8 @@ namespace apmf::actiongate {
             // below adds it back when it holds again.
             if (vt == g_parallelVt && g_holdCount.load(std::memory_order_relaxed) != 0) HoldLookup(a_control, a_this, true);
 
-            // castobs interrupt attribution (2026-10-06): the leaf a WATCHED actor's tree enters. Observe only.
-            if (apmf::castobserve::AnyWatched()) apmf::castobserve::NoteLeafAct(ResolveDeliberatingActor(a_control), vt);
+            // castobs interrupt attribution (2026-10-06): the leaf a WATCHED actor's tree enters is noted by ActThunk
+            // AFTER this body, with whether a deny held it (review F4 of 91c0e792). Observe only.
 
             // [Probe] bRangedSelect -- OBSERVE ONLY, before the leaf's own act() and before any
             // deny below (a denied leaf is still reported as chosen). Never alters the call.
@@ -1314,6 +1326,40 @@ namespace apmf::actiongate {
                         t_pending = PendingPop{ a_this, a_control };
                         reinterpret_cast<apmf::cbt::Act_t>(ff)(a_this, a_control);
                         return a_control;   // do NOT call orig -- this IS the hold
+                    }
+                }
+            }
+
+            // ch.8b CHARGE GUARD (bound-bow plan 2.3, marth 2026-12-15; the SCOPE amendment in the file header): while a
+            // hand charges the driven form of a live, driving cast claim of a guarded shape (castseats::ChargeGuardHolds),
+            // the actor's own MELEE attack leaves fail at entry: the melee kinds of g_weaponLeaf (Attack, AttackLow,
+            // Bash, SpecialAttack, AttackFromCover) and BlockAttack, PAIRED leaves only, by the same ForceFail
+            // act()/pop() pair (t_pending for PopThunk; BlockAttack's own pop() lowers a guard, so it is paired as STRICT
+            // ORDER pairs it). AttackFromCover is held whole: its ranged half needs a bow or crossbow drawn, which fills
+            // both hands, so it cannot run while a hand charges a spell. Never a cast leaf, so the claim's own cast is
+            // never silenced. Ranked: the hold stands only while the cast claim outranks the Engine's tree. Idle cost:
+            // one acquire load (armed) and the relaxed ControlledCount, then the g_weaponLeaf lookup ch.25 already pays.
+            if (apmf::castseats::ChargeGuardArmed() && apmf::ControlMap::Get().ControlledCount() != 0) {
+                const auto wit   = g_weaponLeaf.find(vt);
+                const bool melee = (wit != g_weaponLeaf.end() && (wit->second & apmf::castguard::kWeaponMelee) != 0) ||
+                                   (g_blockAttackVt != 0 && vt == g_blockAttackVt);
+                const auto ff    = g_forceFailAct.load(std::memory_order_relaxed);
+                if (melee && ff) {
+                    RE::NiPointer<RE::Actor>         ga;
+                    apmf::castseats::ChargeGuardHold cg{};
+                    if (ResolveController(a_control, ga) && ga && apmf::castseats::ChargeGuardHolds(ga.get(), cg)) {
+                        const RE::FormID gf   = ga->GetFormID();
+                        const auto       li   = g_leafIdx.find(vt);
+                        const char*      leaf = (li != g_leafIdx.end() && li->second < apmf::cbt::kLeaves.size())
+                                                    ? apmf::cbt::kLeaves[li->second].name
+                                                    : (vt == g_blockAttackVt ? "CombatBehaviorBlockAttack" : "?");
+                        if (ClaimOutranksTree(cg.handle, gf, "ch.8b guard", 0x8Bu << 8)) {
+                            apmf::castseats::ChargeGuardNote(gf, cg, leaf, /*held*/ true);
+                            t_pending = PendingPop{ a_this, a_control };
+                            reinterpret_cast<apmf::cbt::Act_t>(ff)(a_this, a_control);
+                            return a_control;   // do NOT call orig -- this IS the guard's deny
+                        }
+                        apmf::castseats::ChargeGuardNote(gf, cg, leaf, /*held*/ false);
                     }
                 }
             }
@@ -1435,12 +1481,21 @@ namespace apmf::actiongate {
 
         // [Probe] bMoveProbe P1 / P3 -- OBSERVE ONLY (core/MoveProbe.h): after the act, when a force-fail is known (the
         // pending pop above). Who and which are read before it. One relaxed load while nothing is watched.
+        // castobs interrupt attribution (2026-10-06), OBSERVE ONLY, moved here by review F4 of 91c0e792: the leaf a
+        // WATCHED actor's tree enters, noted after the act with the same `denied` read as moveprobe::NoteAct (a ForceFail
+        // deny left its paired pop pending), so a leaf a deny held (the ch.8b charge guard's Attack) is never attributed
+        // as run. The entry time is read before the act. One relaxed load each while nothing is watched.
         void* ActThunk(void* a_this, void* a_control) {
-            if (!apmf::moveprobe::Watching()) [[likely]] return ActThunkProbed(a_this, a_control);
-            const auto  vt  = *reinterpret_cast<std::uintptr_t*>(a_this);
-            const auto  fid = g_orig.contains(vt) ? ResolveDeliberatingActor(a_control) : 0;
-            void* const ret = ActThunkProbed(a_this, a_control);
-            apmf::moveprobe::NoteAct(vt, fid, t_pending.node == a_this && t_pending.control == a_control);
+            const bool moveWatch = apmf::moveprobe::Watching();
+            const bool castWatch = apmf::castobserve::AnyWatched();
+            if (!moveWatch && !castWatch) [[likely]] return ActThunkProbed(a_this, a_control);
+            const auto          vt   = *reinterpret_cast<std::uintptr_t*>(a_this);
+            const auto          fid  = g_orig.contains(vt) ? ResolveDeliberatingActor(a_control) : 0;
+            const std::uint64_t atMs = castWatch ? apmf::clock::MonotonicMs() : 0;
+            void* const         ret  = ActThunkProbed(a_this, a_control);
+            const bool          denied = t_pending.node == a_this && t_pending.control == a_control;
+            if (moveWatch) apmf::moveprobe::NoteAct(vt, fid, denied);
+            if (castWatch && fid != 0) apmf::castobserve::NoteLeafAct(fid, vt, denied, atMs);
             return ret;
         }
 

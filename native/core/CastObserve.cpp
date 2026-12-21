@@ -68,7 +68,7 @@ namespace apmf::castobserve {
             const char*    s2     = nullptr;   // literal: verdict
             std::uint32_t  u      = 0;     // CheckCast reason
             std::int8_t    source = -1;    // CheckCast caster source
-            bool           b1     = false; // caster: fired / CheckCast: by APMF
+            bool           b1     = false; // caster: fired / CheckCast: by APMF / leaf: denied (held, not run: goes to Recent::held, never to a ring)
             bool           b2     = false; // caster: CheckStartCast answer
             char           tag[28]{};      // anim tag (copied)
         };
@@ -78,8 +78,34 @@ namespace apmf::castobserve {
             std::uint32_t        next = 0;
             void push(const Event& a_ev) { e[next++ % N] = a_ev; }
         };
+        // Review R3 of 188ad9ae: HELD leaves (a deny left them not run, e.g. the ch.8b charge guard, which holds one at
+        // every tree pass of a charge) are only ever counted, so they get their own counter and never take a slot of the
+        // leaf ring, where the leaf that really ran must stay. A count per kSliceMs of time, so "held in the last N ms"
+        // needs no cap; it is right to one slice. An event older than its slice's current owner is dropped.
+        struct HeldCount {
+            static constexpr std::uint64_t kSliceMs = 50;
+            static constexpr std::size_t   kSlices  = 64;   // 3.2 s back
+            struct Slice { std::uint64_t id = 0; std::uint32_t n = 0; };
+            std::array<Slice, kSlices> s{};
+            void add(std::uint64_t a_ms) {
+                const std::uint64_t id = a_ms / kSliceMs;
+                auto&               v  = s[id % kSlices];
+                if (id < v.id) return;
+                if (id > v.id) v = Slice{ id, 0 };
+                ++v.n;
+            }
+            std::uint64_t in(std::uint64_t a_now, std::uint64_t a_windowMs) const {
+                const std::uint64_t hi = a_now / kSliceMs;
+                const std::uint64_t lo = (a_now > a_windowMs ? a_now - a_windowMs : 0) / kSliceMs;
+                std::uint64_t       n  = 0;
+                for (const auto& v : s)
+                    if (v.id >= lo && v.id <= hi) n += v.n;
+                return n;
+            }
+        };
         struct Recent {
-            Ring<8> equip, leaf, caster, check, stop, anim;
+            Ring<8>   equip, leaf, caster, check, stop, anim;
+            HeldCount held;   // denied leaves (Ev::kLeaf with b1)
             std::uint64_t lastMs = 0;
         };
         std::mutex                             g_recMx;
@@ -100,12 +126,13 @@ namespace apmf::castobserve {
         // diagnosis fact, never an unwind into the engine.
         void Record(RE::FormID a_actor, Ev a_kind, Event a_ev) noexcept {
             try {
-                a_ev.ms = apmf::clock::MonotonicMs();
+                if (a_ev.ms == 0) a_ev.ms = apmf::clock::MonotonicMs();   // a leaf carries its pre-act time (review F4)
                 std::scoped_lock lk(g_recMx);
                 if (g_recent.size() >= 4 * kMaxWatched && g_recent.find(a_actor) == g_recent.end()) return;   // bounded
                 auto& r = g_recent[a_actor];
                 r.lastMs = a_ev.ms;
-                RingFor(r, a_kind)->push(a_ev);
+                if (a_kind == Ev::kLeaf && a_ev.b1) r.held.add(a_ev.ms);   // review R3: never into the leaf ring
+                else RingFor(r, a_kind)->push(a_ev);
             } catch (...) {
             }
         }
@@ -382,6 +409,16 @@ namespace apmf::castobserve {
             return out.empty() ? std::string("none") : out;
         }
 
+        // The leaves that RAN in the window, by name, then how many were held (review F4 of 91c0e792: a held leaf is
+        // counted, never named; review R3 of 188ad9ae: the count is not capped by the ring).
+        std::string FormatLeaves(const Recent& a_r, std::uint64_t a_now, std::uint64_t a_windowMs) {
+            static_assert(HeldCount::kSliceMs * HeldCount::kSlices >= 3 * kLeafWindowMs);   // the poll reads a little late
+            std::string         out  = FormatRing(a_r.leaf, Ev::kLeaf, a_now, a_windowMs);
+            const std::uint64_t held = a_r.held.in(a_now, a_windowMs);
+            if (held != 0) out = out == "none" ? fmt::format("held={}", held) : fmt::format("{}, held={}", out, held);
+            return out;
+        }
+
         bool SnapshotRecent(RE::FormID a_actor, Recent& a_out) {
             std::scoped_lock lk(g_recMx);
             const auto it = g_recent.find(a_actor);
@@ -442,7 +479,7 @@ namespace apmf::castobserve {
                              ClaimDesc(p.actor, apmf::CastHand::kLeft), ClaimDesc(p.actor, apmf::CastHand::kRight),
                              CasterDesc(actor, 0), CasterDesc(actor, 1), CasterDesc(actor, 3),
                              rd.combatController ? "yes" : "none",
-                             kLeafWindowMs, FormatRing(snap.leaf, Ev::kLeaf, p.ms, kLeafWindowMs),
+                             kLeafWindowMs, FormatLeaves(snap, p.ms, kLeafWindowMs),
                              kCasterWindowMs, FormatRing(snap.caster, Ev::kCaster, p.ms, kCasterWindowMs),
                              kCheckWindowMs, FormatRing(snap.check, Ev::kCheckCast, p.ms, kCheckWindowMs),
                              kEquipWindowMs, FormatRing(snap.equip, Ev::kEquip, p.ms, kEquipWindowMs),
@@ -514,7 +551,7 @@ namespace apmf::castobserve {
                          kChannelWindowMs, FormatRing(snap.anim, Ev::kAnim, a_now, kChannelWindowMs),
                          // The same behaviour-tree leaf ring INTERRUPT-ATTRIB prints (the AI's
                          // current ACTION around the end of the channel), same window.
-                         kLeafWindowMs, FormatRing(snap.leaf, Ev::kLeaf, a_now, kLeafWindowMs),
+                         kLeafWindowMs, FormatLeaves(snap, a_now, kLeafWindowMs),
                          sameClaim ? "still stands" : claimHere ? "replaced on this hand" : "gone (released or lapsed)",
                          pct < 0.0f ? std::string("?") : fmt::format("{:.0f}%", pct), los,
                          dropped ? fmt::format(" ({} castobs line(s) dropped by the rate cap before this one)", dropped)
@@ -678,11 +715,13 @@ namespace apmf::castobserve {
         Record(a_actor, Ev::kEquip, e);
     }
 
-    void NoteLeafAct(RE::FormID a_actor, std::uintptr_t a_leafVtable) {
+    void NoteLeafAct(RE::FormID a_actor, std::uintptr_t a_leafVtable, bool a_denied, std::uint64_t a_atMs) {
         if (!Watching(a_actor)) return;
         apmf::carrierprobe::NoteLeaf(a_actor, a_leafVtable);   // P3 dual road (no-op when the probe is off)
         Event e{};
         e.vt = a_leafVtable;
+        e.b1 = a_denied;   // review F4: held by a deny, did not run (never named by INTERRUPT-ATTRIB)
+        e.ms = a_atMs;     // the entry time (0 = stamp now)
         Record(a_actor, Ev::kLeaf, e);
     }
 

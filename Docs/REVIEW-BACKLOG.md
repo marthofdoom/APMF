@@ -1620,3 +1620,18 @@ Raised against 3277ad1c (fix/anchor-selectable, Opus review 2026-12-13, F2, verb
 
 ### APMF-B329 (SEV-5) -- anchor not-playable: other readers of bit 2 on a reference not fully enumerated
 Raised against 3277ad1c (fix/anchor-selectable, Opus review 2026-12-13, F3, verbatim): "The scan can't prove there are no other readers of bit 2 on a reference, because some ways of calling or reading it were not enumerated. This is low risk. Keep the research doc's "other readers unknown" line. If the substrate ever fails to start combat against the anchor, check this flag first."
+
+### APMF-B330 (SEV-5, OPEN) -- bound-bow: ChargeGuardHolds / ProductAdmission take the first matching live claim, not BetterClaim-best (F7 of review-bound-bow)
+Raised against 91c0e792 (feat/bound-bow, Opus tier-3 review 2026-12-15, `_agentlogs/apmf/review-bound-bow.md`, F7, verbatim): "ChargeGuardHolds and ProductAdmission take the first live claim whose driven form / product matches; TryGetCastSeatClaimForForm uses BetterClaim (APMF-B49). Only matters with two live claims on the same form (ranking handle/log attribution)." Reasoning: SEV-5, only with two live claims on the same form on one actor, and only the ranking handle / log attribution differs. Closure: pick the BetterClaim-best match in both loops (`core/CastSeats.cpp` ChargeGuardHolds, `core/EquipGate.cpp` ProductAdmission).
+
+### APMF-B331 (SEV-5, OPEN) -- bound-bow: a product refused for ANOTHER client's ch.17 set counts Overruled on the cast client with no Hit (R4 of review-bound-bow-r2)
+Raised against 188ad9ae (feat/bound-bow, Opus tier-3 re-review 2026-12-20, `_agentlogs/apmf/review-bound-bow-r2.md`, R4, verbatim): "R4 SEV-5 -- counters: a product refused for ANOTHER client's ch.17 set counts Overruled on the cast client with no Hit
+noteSrcHit counted the Hit on Engine (eqSrc), denyV.src is ch17Src. Menu numbers only. Backlog."
+
+## feat/bound-bow fix round 2, Opus re-review of c5c9d734 (_agentlogs/apmf/review-bound-bow-r3.md)
+
+### APMF-B332 (SEV-4) -- a new bound weapon conjured while the old one is still held keeps the old grant (review N1)
+Raised against c5c9d734. Reviewer's text: "Location: `NoteProductEquip` in `native/core/EquipGate.cpp`, called at `native/core/EquipSink.cpp:588`. It affects only actors the sink does not govern (no claim, or ch.15 only). [...] **Instant or scripted cast** of a spell with the same bound weapon while the bow is held. The ch.15 0x0F seat then says \"ADMIT ... held grant\" for a bow the client never asked for. The player sees the bow stay up until the first cast's timer ends. [...] **A one-handed bound weapon conjured in the other hand** while the first is held, because `heldNow` means \"either hand\". The follower could keep the second weapon until its own timer ends, so the ordered weapon comes back late. [...] There is no crash or save risk. Fix idea: each `BoundItemEffect` equips only once, so any non-live equip on the BoundItem path is a new instance. Recognise that caller before the early return, and only when a grant for that actor and item exists."
+
+### APMF-B333 (SEV-5) -- "still held = a repeat equip" comment text is false for the B332 roads (review N2)
+Raised against c5c9d734. `ProductGrant.h` banner, `EquipGate.h` and `MAP.md`. Reviewer's text: "Fix it together with N1."

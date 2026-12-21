@@ -5,6 +5,8 @@
 #include "core/ControlMap.h"
 #include "core/EquipSink.h"
 #include "core/HandBlock.h"     // the hand-claim block step (marth 2026-10-06)
+#include "core/EquipGate.h"     // bound-bow plan 1.3: ProductAdmission / RecordProductGrant (the cast claim's product)
+#include "core/ProductGrant.h"  // productgrant::SinkEntry (the thunk's entry order, host-tested)
 #include "core/CastObserve.h"   // NoteEquip: castobs interrupt attribution (passive)
 #include "core/Sources.h"       // Harbinger 1a: equip sources, the degrade rule, the census
 #include "core/FacetAttribution.h"   // D2 (2026-10-12): every deny here is ranked by the Equip facet priority
@@ -153,7 +155,7 @@ namespace apmf::equipsink {
             { 37510,  "AiCommand",         PathKind::kEngine },   // +0x226 -> sibling; every LIVE caller is the 39108 family (39223, 39653 <- 39637, 39654); 40087/40088 are orphans
             { 37520,  "DropObject",        PathKind::kEngine },   // +0x345 -> sibling; Actor vtable slot 0xCB (RTTI-read), Actor::DropObject in the pinned header
             { 37521,  "PickUpObject",      PathKind::kEngine },   // +0x437 -> sibling; Actor vtable slot 0xCC, Actor::PickUpObject
-            { 38898,  "BoundItem",         PathKind::kEngine },   // +0x25F -> EquipObject; from BoundItemEffect vtable slot 4 (34229, ActiveEffect::Update): a conjured bound weapon equipping itself
+            { 38898,  "BoundItem",         PathKind::kEngine },   // +0x25F -> EquipObject; a conjured bound weapon equipping itself. Two E8 callers on 1.6.1170: 0x5B4F7E in BoundItemEffect vtable slot 4 (34229, ActiveEffect::Update) and 0x5B52DE; two on 1.7.104 (0x5C3ABE, 0x5C3E1E); one on 1.5.97 (0x54603A, of the SE twin 37942)
             { 28422,  "ProcedureEat",      PathKind::kEngine },   // +0x17E -> sibling; from BGSProcedureEat vtable slot 0xC (28411) + 28417: the Eat package procedure equipping food (ALCH, ungoverned under v8)
             { 41244,  "InventoryReequip",  PathKind::kEngine },   // +0x150 -> EquipObject (+0x257 UnequipObject); from PlayerCharacter::UseAmmo (41243, slot 0xD2), PlayerCharacter::PickUpObject (40533, slot 0xCC) and InventoryChanges 16066
             { 38561,  "StartCombat",       PathKind::kEngine },   // +0x2BD -> sibling; Actor::StartCombat (alandtse binding 37608/38561, cross-checked: called from Actor vfunc 0x96 (37289), the 39652 executor, 37496/39695/40079/40814/41407)
@@ -580,8 +582,14 @@ namespace apmf::equipsink {
             // too (core/EquipPreference.h). One relaxed load when no preference is declared anywhere.
             apmf::equippref::ForceView force{};
             const bool forced = apmf::equippref::AnyDeclared() && apmf::equippref::ForcedFor(actorId, force);
+            // Review R1 of 188ad9ae: the bound-bow product grant's instance check runs for EVERY actor, before the early
+            // return below (a ch.15 claim does not govern here, so a ch.15-only actor leaves at it). The order is the
+            // host-tested productgrant::SinkEntry; one relaxed load while no grant exists.
+            const bool governed = apmf::productgrant::SinkEntry(
+                equipClaimed, forced, [&] { apmf::equipgate::NoteProductEquip(actor, obj); },
+                [&] { return apmf::handblock::AnyHandHeld(actorId); });
             if (!equipClaimed) {
-                if (!forced && !apmf::handblock::AnyHandHeld(actorId)) { g_worker(mgr, actor, obj, data); return; }
+                if (!governed) { g_worker(mgr, actor, obj, data); return; }
                 set       = EquipSetView{};
                 set.owned = 0;
             }
@@ -825,7 +833,49 @@ namespace apmf::equipsink {
                                                            apmf::handblock::SpellLike(obj), hold);
             // ch.26 force: the preferred hands this item competes for without being preferred there.
             const std::uint32_t forceMask = forced ? apmf::equippref::ForceRefusal(force, itemId, competes) : 0u;
-            if (!equipClaimed && !handHeld && !forceMask) { g_worker(mgr, actor, obj, data); recordIfQueued(); return; }
+
+            // BOUND-BOW PLAN 1.3 (2026-12-15): THE PRODUCT OF A LIVE CAST CLAIM. On the engine's BoundItem path ONLY
+            // (a conjured bound weapon equipping itself, AE 38898 / SE 37942; 38898 is MAPPED on 1.7.104), an item
+            // that is the product of a LIVE driving ch.8b claim's spell on this actor (equipgate::ProductAdmission,
+            // live case only here) is that client's own declared outcome. The ch.17 declared set of the SAME client
+            // does not refuse it (step 5 below, never a denied category or item: `blacked` stands). Another client's
+            // product is attributed to THAT client (the source that caused it), not Engine, and ranked as usual, at the
+            // ch.17 step ONLY (`ch17Src`, review F2 of 91c0e792): the hand-claim block and the ch.26 force step keep
+            // ranking the equip's own source (`eqSrc`) exactly as before the batch (plan 1.3 scope).
+            // Every let-through of a live product on this path records the grant the 0x0F seats and the enforce
+            // pass read while the item stays in a hand, the pass-through just below included (an actor with a ch.15
+            // claim and no ch.17 claim: the hand-claim block already lets the product through).
+            // `!queuedLeg` loses nothing (review F6 of 91c0e792, disassembly 2026-12-15): the BoundItem caller passes
+            // queue = 0 on every runtime, so its equip never has a QueuedApply leg. 1.6.1170 38898+0x25F (0x6C9D7F ->
+            // EquipObject 38894 0x6C9820), 1.5.97 37942+0x20A (0x637EEA -> 37938 0x637A80) and 1.7.104 0x6DC610+0x25F
+            // (0x6DC86F -> 0x6DC310) all set [rsp+0x30] (a_queueEquip) = 0, [rsp+0x38] force = 1, [rsp+0x40] sounds = 1,
+            // [rsp+0x48] applyNow = 1, count 1, extra null; EquipObject copies a_queueEquip into EquipData+0x20 verbatim
+            // (1.6.1170 0x6C9820: movzx [rsp+0xb0] -> [rsp+0x48] of the EquipData at rsp+0x28), so `data->queue` is 0 and
+            // recordIfQueued records nothing for it.
+            apmf::equipgate::ProductWhy product{};
+            apmf::sources::SourceId     ch17Src = eqSrc;   // the source the ch.17 declared-set step is ranked against
+            const bool boundPath = attributed && !selfPath && !queuedLeg && caller.known && !caller.external &&
+                                   std::strcmp(caller.name, "BoundItem") == 0;
+            if (boundPath) {
+                product = apmf::equipgate::ProductAdmission(actorId, itemId, equipClaimed ? set.handle : APMF_API::kInvalidHandle,
+                                                            dv.blacked, /*allowGrant*/ false, /*heldNow*/ false);
+                // Review F1 of 91c0e792: a conjure here that is NOT a live claim's product (the AI's own cast of the same
+                // base WEAP, or the claim already gone) ends any grant for (actor, item) from an earlier instance. An
+                // actor nothing here governs never reaches this line: NoteProductEquip at the thunk's entry covers it
+                // (review R1 of 188ad9ae). A live let-through below records its own grant. Never throws.
+                if (!product.live) apmf::equipgate::ForgetProductGrant(actorId, itemId);
+                if (product.product && !product.admit && product.client != apmf::sources::kNoSource)
+                    ch17Src = product.client;   // the source that caused this equip, ranked like any other (ch.17 step only)
+            }
+
+            if (!equipClaimed && !handHeld && !forceMask) {
+                // Recorded before AND after the worker, as on the claimed path below (review R2 of 188ad9ae).
+                if (product.live) apmf::equipgate::RecordProductGrant(actorId, itemId, product);   // never throws
+                g_worker(mgr, actor, obj, data);
+                recordIfQueued();
+                if (product.live) apmf::equipgate::RecordProductGrant(actorId, itemId, product);   // never throws
+                return;
+            }
 
             const bool observe    = dv.observe;   // every category alike (no armor-only carve-out since 2026-10-13)
             // ClickUp 86e3q082a STEP 2 (marth 2026-10-27 ruling 3): no script exemption. A Papyrus equip ranks as
@@ -879,18 +929,22 @@ namespace apmf::equipsink {
             bool               ownClient  = false;   // F1: the forced preference's own client made this equip
             bool               ownerBound = false;   // ch.17: the claim's own client's equip, refused (binds its owner)
             bool               deniedRoute = false;  // review F1: a denied-category refusal on a route that is otherwise exempt
+            bool               productAdmit = false; // bound-bow plan 1.3: step 5 overridden for the client's own product
             apmf::facetattr::Verdict lastV{};          // the verdict of the most recent ranking
             const char*        standsWhat = nullptr;   // the deny the sliders did not allow (log + counters)
             apmf::facetattr::Verdict standsV{};
             APMF_API::Handle   standsH    = APMF_API::kInvalidHandle;
             apmf::facetattr::Verdict denyV{};          // the verdict of the deny that is applied (counters)
             const bool unknownRanked = !attributed && apmf::sources::OverrideUnknown(eqFacet);
-            auto ranked = [&](APMF_API::Handle a_h, const char* a_what, bool a_bindsOwner = false, bool a_rankUnknown = false) {
+            // `a_src`: the source ranked against the claim. Every step passes `eqSrc` except the ch.17 declared-set step,
+            // which passes `ch17Src` (a cast claim's product attributed to its client, bound-bow plan 1.3 / review F2).
+            auto ranked = [&](APMF_API::Handle a_h, const char* a_what, apmf::sources::SourceId a_src, bool a_bindsOwner = false,
+                              bool a_rankUnknown = false) {
                 if (selfPath) return true;   // APMF's own equip: unranked, exactly as before
                 apmf::facetattr::Verdict v{};
                 bool                     bound = false;
                 try {
-                    v = RankEquipDeny(eqFacet, a_h, eqSrc, a_bindsOwner, bound, a_rankUnknown);
+                    v = RankEquipDeny(eqFacet, a_h, a_src, a_bindsOwner, bound, a_rankUnknown);
                 } catch (...) {
                     v     = apmf::facetattr::Verdict{};   // a registry throw never denies (the degrade direction)
                     bound = false;
@@ -921,13 +975,15 @@ namespace apmf::equipsink {
                 // keep the exemption that would have applied, only the ch.17 denied-category step runs.
                 const bool onlyForDenied = degradeAllow || playerAgency;   // implies dv.blacked here
                 if (handHeld && !onlyForDenied)
-                    handBlock = ranked(apmf::facetattr::CastClaimHandle(actorId), "the hand-claim block");
-                if (!handBlock && dv.refuse) {
-                    refuse = ranked(set.handle, "the ch.17 declared set", /*bindsOwner*/ true, /*rankUnknown*/ dv.blacked);
+                    handBlock = ranked(apmf::facetattr::CastClaimHandle(actorId), "the hand-claim block", eqSrc);
+                if (!handBlock && dv.refuse && product.admit && !dv.blacked) {
+                    productAdmit = true;   // bound-bow plan 1.3: the client's own cast's product, no ranking
+                } else if (!handBlock && dv.refuse) {
+                    refuse = ranked(set.handle, "the ch.17 declared set", ch17Src, /*bindsOwner*/ true, /*rankUnknown*/ dv.blacked);
                     deniedRoute = refuse && dv.blacked && onlyForDenied;
                 }
                 if (!handBlock && !refuse && forceMask && !selfPath && !onlyForDenied) {
-                    forceDeny = ranked(force.handle, "the FORCED equip preference");
+                    forceDeny = ranked(force.handle, "the FORCED equip preference", eqSrc);
                     // F1 (review of 7cda290): the claim's OWN client equipping into its own forced hand ties
                     // with its claim and stands by the facet rule. That is not a slider violation: a separate
                     // verdict, counted apart and logged at info, never a FORCE ANOMALY.
@@ -935,9 +991,10 @@ namespace apmf::equipsink {
                     anomaly   = !forceDeny && !ownClient;
                 }
                 if (!handBlock && !refuse && !forceDeny)
-                    verdict = anomaly    ? "allow (FORCE ANOMALY: the source outranks the forced preference)"
-                            : ownClient  ? "allow (own client: the forced preference's own client equipped it)"
-                            : standsWhat ? "allow (the source outranks the claim: its equip stands)"
+                    verdict = anomaly      ? "allow (FORCE ANOMALY: the source outranks the forced preference)"
+                            : ownClient    ? "allow (own client: the forced preference's own client equipped it)"
+                            : productAdmit ? "allow (the product of the client's own cast claim)"
+                            : standsWhat   ? "allow (the source outranks the claim: its equip stands)"
                                          : "allow";   // owned=0 / in-set: nothing the claims hold is at stake
             }
             if (forceDeny) {
@@ -986,11 +1043,32 @@ namespace apmf::equipsink {
             try {
                 if (equipClaimed && dv.blacked && !selfPath) {
                     if (callWorker && !refuse)
-                        RecordStood(actorId, itemId, eqSrc != apmf::sources::kNoSource ? eqSrc : apmf::sources::kUnattributedSource,
+                        RecordStood(actorId, itemId, ch17Src != apmf::sources::kNoSource ? ch17Src : apmf::sources::kUnattributedSource,
                                     set.handle);
                     else if (!callWorker)
                         ForgetStood(actorId, itemId);
                 }
+            } catch (...) {
+            }
+            // Bound-bow plan 1.3: a live product let through on the BoundItem path is granted while it stays in a hand,
+            // whatever let it through. One line per (actor, item, site) with the claim and spell. Wrapped.
+            // This first record covers a combat-thread 0x0F read that sees the item in the hand before the record after
+            // the worker (end of this function) when the claim ends in that window: the live case is gone there and
+            // without a grant the held bow would be refused. A read before the worker placed the item answers no and
+            // erases nothing (review R2 of 188ad9ae).
+            try {
+                if (product.live && callWorker) apmf::equipgate::RecordProductGrant(actorId, itemId, product);
+                if (product.product && apmf::equipgate::ProductSiteFirst(actorId, itemId, 0x17u))
+                    spdlog::info("[apmf][equip-obs] actor={} item={} path=BoundItem: the product of the live cast claim h={} "
+                                 "(spell 0x{}, client {}) -> {}{}. Logged once per (actor, item).",
+                                 apmf::log::Hex(actorId), apmf::log::Hex(itemId), product.castHandle,
+                                 apmf::log::Hex(product.spell), apmf::facetattr::NameOr(product.client, "none"), verdict,
+                                 productAdmit           ? " (the ch.17 declared set of the same client admits it)"
+                                 : product.blackedSame  ? " (the client DENIES a category or item its own cast's product "
+                                                          "needs: an explicit deny is not overridden)"
+                                 : product.client != apmf::sources::kNoSource && equipClaimed && !product.admit
+                                     ? " (another client's claim: attributed to the cast claim's client and ranked)"
+                                     : "");
             } catch (...) {
             }
             // D2 counters + the STANDS / FORCE ANOMALY lines. Wrapped: nothing may unwind into the
@@ -1141,7 +1219,13 @@ namespace apmf::equipsink {
             } catch (...) {
             }
 
-            if (callWorker) { g_worker(mgr, actor, obj, data); recordIfQueued(); }
+            if (callWorker) {
+                g_worker(mgr, actor, obj, data);
+                recordIfQueued();
+                // Review R2 of 188ad9ae: THE record, made with the item equipped, whatever another equip of the same
+                // (actor, item) did to the grant while the worker ran. Never throws.
+                if (product.live) apmf::equipgate::RecordProductGrant(actorId, itemId, product);
+            }
             // deny: return without calling -- nothing queued, no re-entry, and the
             // caller's own lock/epilogue runs exactly as if the worker had returned.
         }

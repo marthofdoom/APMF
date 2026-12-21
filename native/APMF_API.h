@@ -3150,6 +3150,19 @@ namespace APMF_API {
     // APMF_AttackMix::flags. APPEND-ONLY.
     enum AttackMixFlags : std::uint32_t {
         kAtkMix_ObserveOnly = 1u << 0,   // count and log what WOULD be denied; deny nothing
+        // PROSPECTIVE SHARE RULE (2026-12-15; a new bit in a frozen word, no ABI bump, Docs/INVARIANTS.md #14b).
+        // Replaces the full-window share test of powerShareMax / powerShareMin with a sliding-window budget:
+        // of any `window` (W) consecutive Power-or-Normal starts, at most floor(powerShareMax x W) are Power and
+        // at most W - ceil(powerShareMin x W) are Normal. It is checked BEFORE each roll against the last
+        // min(recorded, W - 1) starts and ENGAGES FROM THE FIRST RECORDED START: a partial window is checked the
+        // same way and an empty one is the most permissive state (a power opener is allowed when the budget is
+        // at least 1). The rule is the pure header core/AttackMixRule.h (Harbinger's repo; MFO's sim copies it
+        // byte for byte). With this bit, a declared ceiling and floor whose budgets cover fewer than W starts
+        // (ceil(powerShareMin x W) > floor(powerShareMax x W)) ignore BOTH shares (logged), as a floor above the
+        // ceiling does: the pair would deny both classes. The stamina rule and the floor rule below still apply
+        // after it. An older Harbinger masks this bit off with its "unknown flag bits masked off" warning and
+        // keeps the full-window rule.
+        kAtkMix_Prospective = 1u << 1,
     };
 
     // The declaration. BYTE-SHARED with clients, static_assert-pinned below. Zero-initialise it, set `size` to
@@ -3168,7 +3181,9 @@ namespace APMF_API {
     //                  power attacks).
     //                  Requires Normal in governed, else ignored (logged). A floor above the ceiling ignores
     //                  BOTH (logged).
-    //                  Neither share deny engages before the window is full (`window` recorded starts).
+    //                  Neither share deny engages before the window is full (`window` recorded starts),
+    //                  unless the declaration carries kAtkMix_Prospective (its budget engages from the first
+    //                  recorded start).
     //   window         how many started Power-or-Normal attacks the share is measured over. 0 = 8; clamped to
     //                  [4, 32] (logged).
     //   flags          AttackMixFlags.

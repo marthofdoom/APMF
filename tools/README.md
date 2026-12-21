@@ -10,3 +10,6 @@
 - `itemless_rebuild/itemless_rebuild_test.cpp` is the host test of the pure parts of `native/core/EquipGate.h` (card 1dfcuabcr7c): the itemless rebuild ask's retry floor and the claim's product match. Build line in the file.
 - `row_equip/row_equip_test.cpp` is the host test of the row equip admission's decision (`native/core/RowEquipLogic.h`) and of `native/core/LogDedupe.h`. Build line in the file.
 - `self_blast/self_blast_test.cpp` is the host test of the ch.25 self blast party hold (`native/core/SelfBlast.h`). Build line in the file.
+- `attack_mix/attack_mix_test.cpp` is the host test of the ch.18 prospective share rule (`native/core/AttackMixRule.h`, `kAtkMix_Prospective`). Its vector table is the one MFO's sim check copies verbatim. Build line in the file.
+- `product_grant/product_grant_test.cpp` is the host test of a ch.8b claim's product as the client's own declared item (`native/core/ProductGrant.h`): the grant table and the same-client rule. Build line in the file.
+- `charge_guard/charge_guard_test.cpp` is the host test of the ch.8b charge guard's shape table and its concentration exclusion (`native/core/ChargeGuardLogic.h`). Build line in the file.

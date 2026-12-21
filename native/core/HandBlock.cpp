@@ -269,6 +269,31 @@ namespace apmf::handblock {
                 if (hands) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);   // review F2: this hand has a candidate
                 return a_engine;
             }
+            // BOUND-BOW PLAN 1.3: the product of the SAME client's cast claim (live, or a grant while it is in one of his
+            // hands, the plain actor-local read above) is that client's own declared item. A denied category or item
+            // (`blacked`) is never overridden; another client's product keeps the refusal below (ranked as before).
+            if (a_actor) {
+                const bool heldNow = a_actor->GetEquippedObject(/*left*/ false) == a_item ||
+                                     a_actor->GetEquippedObject(/*left*/ true) == a_item;
+                const auto pw = apmf::equipgate::ProductAdmission(a_fid, a_itemId, set.handle, dv.blacked,
+                                                                  /*allowGrant*/ true, heldNow);
+                if (pw.product && (pw.admit || pw.blackedSame) && apmf::equipgate::ProductSiteFirst(a_fid, a_itemId, 0x0F17u)) {
+                    try {
+                        spdlog::info("[equipauth 0x0F] 0x{} CheckShouldEquip {} item=0x{} '{}' -> {} (the product of the "
+                                     "client's own cast claim h={}, spell 0x{}, {}). Logged once per (actor, item).",
+                                     apmf::log::Hex(a_fid), a_tag, apmf::log::Hex(a_itemId),
+                                     a_item->GetName() ? a_item->GetName() : "?",
+                                     pw.admit ? "YES" : "NO stands: the client DENIES a category or item its own cast's "
+                                                        "product needs",
+                                     pw.castHandle, apmf::log::Hex(pw.spell), pw.live ? "live" : "held grant");
+                    } catch (...) {
+                    }
+                }
+                if (pw.admit) {
+                    if (hands) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);
+                    return a_engine;
+                }
+            }
             char cats[48];
             if (dv.observe) {
                 try {
@@ -599,6 +624,34 @@ namespace apmf::handblock {
                 return false;
             }
 
+            // BOUND-BOW PLAN 1.3: the product of a cast claim (live, or a grant while it is in one of his hands). The SAME
+            // client as the ch.15 claim: admitted (its own cast's outcome). ANOTHER client: ranked below with the cast
+            // claim's client as the source (the source that caused it), instead of the seat's inside source.
+            apmf::sources::SourceId productSrc = apmf::sources::kNoSource;
+            {
+                const bool heldNow = a_actor && (a_actor->GetEquippedObject(/*left*/ false) == a_item ||
+                                                 a_actor->GetEquippedObject(/*left*/ true) == a_item);
+                const auto pw = apmf::equipgate::ProductAdmission(a_fid, a_itemId, h15, /*blacked*/ false,
+                                                                  /*allowGrant*/ true, heldNow);
+                if (pw.admit) {
+                    NoteCh15Answer(a_fid, competes & claimed, /*yes*/ true, h15, weapon);
+                    try {
+                        if (LineDue(a_fid, key, dropped) || apmf::equipgate::ProductSiteFirst(a_fid, a_itemId, 0x0F15u))
+                            spdlog::info("[ch.15 0x0F] 0x{} {} item=0x{} '{}' competes={} claimed=0x{} hands={} ({}) -> ADMIT "
+                                         "(the product of the client's own cast claim 0x{}, h={}, {}). h15={} site={}",
+                                         apmf::log::Hex(a_fid), a_tag, apmf::log::Hex(a_itemId),
+                                         a_item->GetName() ? a_item->GetName() : "?",
+                                         apmf::equipsink::CategoryNames(competes, comp, sizeof(comp)), apmf::log::Hex(weapon),
+                                         apmf::equipsink::CategoryNames(claimed, hands, sizeof(hands)), how,
+                                         apmf::log::Hex(pw.spell), pw.castHandle, pw.live ? "live" : "held grant", h15,
+                                         SiteName(a_retRva));
+                    } catch (...) {
+                    }
+                    return false;
+                }
+                if (pw.product) productSrc = pw.client;
+            }
+
             // A competitor for a claimed hand.
             // APMF-B177: is W carried? Scanned at the evaluate's own sites only; every state CHANGE for a claim is
             // logged once (stand-down loud), so the lines are once per claim per change, never per call.
@@ -652,7 +705,9 @@ namespace apmf::handblock {
             }
             try {
                 const auto v = apmf::facetattr::Decide(apmf::sources::FacetForEquipCats(a_cats), h15,
-                                                       apmf::facetattr::InsideSource(reinterpret_cast<std::uintptr_t>(a_orig)),
+                                                       productSrc != apmf::sources::kNoSource
+                                                           ? productSrc   // bound-bow plan 1.3: another client's product
+                                                           : apmf::facetattr::InsideSource(reinterpret_cast<std::uintptr_t>(a_orig)),
                                                        a_fid, "CheckShouldEquip (0x0F) ch.15 weapon admission: the answer "
                                                               "came through a hook inside the seat that is in no module");
                 if (!v.enforce) {
