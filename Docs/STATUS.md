@@ -15,7 +15,7 @@ change. Proven by comparing the two executables (`tools/verified_addresses/prove
 
 ## HEAD OF WORK 2026-12-15 -- BOUND BOW BATCH: CLAIM PRODUCT ADMISSION, CHARGE GUARD, PROSPECTIVE ATTACK MIX (0.21.0, ABI unchanged), branch `feat/bound-bow`, merged as 0030f0d, NOT field run
 Plan MFO `origin/plan/bound-bow:Docs/research/2026-12/bound-bow-plan.md` (62f4b1a9), marth rulings 2026-12-15 Q1 = A (MFO side), Q2 = A, Q3 = A (W = 20).
-Agentlog `_agentlogs/apmf/bound-bow.md`. Opus author; an Opus tier-3 review is next.
+Agentlog `_agentlogs/apmf/bound-bow.md`. Opus author; the Opus tier-3 reviews are done (nothing above SEV-4 at merge).
 - **H1 the claim's product** (`equipgate::ProductAdmission`, `core/ProductGrant.h`, `ControlMap::LiveCastClaims`): the bound weapon a live ch.8b
   claim conjures is the same client's declared item at the ch.17 sink (BoundItem path only), the ch.17 and ch.15 0x0F answers (live or a held grant),
   and the ch.17 enforce pass skips that hand. Never a `blacked` refusal. Host test `tools/product_grant`.

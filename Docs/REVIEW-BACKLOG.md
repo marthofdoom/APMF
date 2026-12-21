@@ -1635,3 +1635,16 @@ Raised against c5c9d734. Reviewer's text: "Location: `NoteProductEquip` in `nati
 
 ### APMF-B333 (SEV-5) -- "still held = a repeat equip" comment text is false for the B332 roads (review N2)
 Raised against c5c9d734. `ProductGrant.h` banner, `EquipGate.h` and `MAP.md`. Reviewer's text: "Fix it together with N1."
+
+## int/gog-main (GOG 1.6.1179 on main), Opus review of 408a3ae0 (MFO _agentlogs/mfo/review-gog-mains.md)
+
+### APMF-B334 (SEV-5) -- prove_1179.py value_diff stops at the next Address Library id (review M2)
+Reviewer's text: "For 382289 (`kClassifyTable`, `CastClassify.cpp:134`) that is 16 bytes, but the code reads row 10 at +0x1E0. [...] I compared all 23 rows by hand, following 89 pointers, and they are equal." Same file in MFO.
+
+### APMF-B335 (SEV-5) -- prove_1179.py silently skips a bare number whose id exists on 1.6.1170 but not on 1.6.1179 (review M3)
+Reviewer's text: "10,362 such ids [...] Our sources have two hits, both harmless". Same file in MFO.
+
+### APMF-B336 (SEV-5) -- prove_1179.py se_twin ignores the sub-object offset (review M4)
+Reviewer's text: "the wrong vtable of the right class would pass. This only concerns the 1.5.97 column and cannot affect GOG." Same file in MFO.
+
+### APMF-B337 (SEV-5, pre-existing) -- Docs/INTEGRATION.md has no table row for ABI 46 (review M1)

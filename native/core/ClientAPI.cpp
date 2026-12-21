@@ -586,11 +586,11 @@ namespace {
         case 43: return "0.20.0";   // ch.31 kCombatMove_Block: the same release (confirm at the cut)
         case 44: return "0.20.0";   // ch.31 kCombatMove_PowerAttack: the same release (confirm at the cut)
         case 45: return "0.20.0";   // ch.33 combat style: the same release (confirm at the cut)
-        case 46: return "the release after 0.20.5";   // cast seat coverage (name it at the cut)
-        case 47: return "the release after 0.20.5";   // ch.8b kCastFlag_FireOnce: the same release (confirm at the cut)
-        case 48: return "the release after 0.20.5";   // ch.24 strict movement order: the same release (confirm at the cut)
+        case 46: return "0.21.0";   // cast seat coverage (name it at the cut)
+        case 47: return "0.21.0";   // ch.8b kCastFlag_FireOnce: the same release (confirm at the cut)
+        case 48: return "0.21.0";   // ch.24 strict movement order: the same release (confirm at the cut)
         case 49: return "a later release (reserved: the placed plan's point seat)";   // not implemented, nothing gates on 49
-        case 50: return "the release after 0.20.5";   // ch.8b kCastFlag_CarrierRow (confirm at the cut)
+        case 50: return "0.21.0";   // ch.8b kCastFlag_CarrierRow (confirm at the cut)
         default: return "a release newer than this one";
         }
     }
