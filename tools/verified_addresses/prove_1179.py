@@ -16,8 +16,14 @@ reference out of them.
 4. OUR USE. Every AE id the CommonLib fork names, every row of the spec files, and every id, RVA or function
    the native sources mention is looked up in the results of 1-3. An id passes only when it is a function that
    compared equal, a table whose every slot compared equal, a TypeDescriptor with the same name, or a data
-   address that at least one equal function (or equal pointer) references at exactly that address in both.
+   address that at least one equal function (or equal pointer) references at exactly that address in both AND whose
+   initial VALUE is the same there (value_diff(): a game setting's default, a float constant, a static table). Data with
+   no bytes in the file starts as zero on both and is set by the compared code.
    Hard-coded raw 1.6.1170 RVAs get their 1.6.1179 value from the containing function.
+
+5. THE 1.5.97 COLUMN. Our sources also hold 1.5.97 ids. A bare integer that is not an equal 1.6 id is accepted only when it
+   is a 1.5.97 id our sources (a VariantID / RELOCATION_ID pair, a kSE{} column beside its kAE{} one) or a spec row
+   pair with a 1.6.1170 id, and the 1.5.97 executable agrees that both name the same thing (see se_twin()).
 
 corr(a, b): `a` (1.6.1170) and `b` (1.6.1179) are the same place when the nearest shared id at or below `a`,
 moved to 1.6.1179, plus the same distance, gives `b`; or the nearest shared id above, minus the distance; or
@@ -26,6 +32,7 @@ constant. Each kind is counted apart.
 
   prove_1179.py --bin-a <1.6.1170 unpacked> --al-a <versionlib-1-6-1170-0.bin> \\
                 --bin-b <1.6.1179 exe> --al-b <versionlib-1-6-1179-0.bin> \\
+                --bin-se <1.5.97 unpacked> --al-se <version-1-5-97-0.bin> \\
                 --fork <CommonLib fork checkout> --native <native dir> [--native ...] \\
                 [--spec spec.json ...] [--map-rva 0x... ...] [--report out.txt]
 
@@ -132,6 +139,8 @@ def setup(a):
     for r, nm in ib.items():
         bn[nm].add(r)
     G['iat'] = {r: bn.get(nm, set()) for r, nm in ia.items()}
+    G['S'], G['ls'] = Img(a.bin_se), load_addrlib(a.al_se, 1, (1, 5, 97, 0))
+    G['keys_b'] = sorted({lb[i] for i in shared})
     G.update(A=A, B=B, la=la, lb=lb, shared=shared, pairs=pairs, keys=sorted(pairs))
 
 
@@ -322,15 +331,74 @@ def functions():
     return jobs
 
 
-# Files whose tables hold a 1.5.97 id column as plain integers.
-SE_COLUMNS = ('core/BehaviorTreeCatalog', 'core/ProjectileAim')
+def value_diff(ra, rb):
+    """The initial value of the data object at ra (1.6.1170) against the one at rb (1.6.1179): up to 64 bytes, ending
+    at the next id of either library. A pointer must go to the same place, every other byte must be equal. Returns
+    (None or the first difference, 'value' / 'zero' = no file bytes on either side)."""
+    A, B = G['A'], G['B']
+    n = 64
+    for keys, r in ((G['keys'], ra), (G['keys_b'], rb)):
+        k = bisect.bisect_right(keys, r)
+        if k < len(keys):
+            n = min(n, keys[k] - r)
+
+    def byte(img, p):
+        return img.bytes_at(p, 1)
+    x, y = [byte(A, ra + o) for o in range(n)], [byte(B, rb + o) for o in range(n)]
+    if not any(x) and not any(y):                      # not file-backed on either build
+        return None, 'zero'
+    o = 0
+    while o < n:
+        pa, pb = ra + o in A.relocs, rb + o in B.relocs
+        if pa or pb:
+            if pa and pb and corr(A.u64(ra + o) - BASE, B.u64(rb + o) - BASE):
+                o += 8
+                continue
+            return '+0x%X: the pointer there goes to another place' % o, 'value'
+        if (x[o] or b'\0') != (y[o] or b'\0'):
+            return '+0x%X: the value there differs (%s / %s)' % (
+                o, *(b''.join(v or b'\0' for v in z[o & ~3:(o & ~3) + 4]).hex() for z in (x, y))), 'value'
+        o += 1
+    return None, 'value'
+
+
+def rtti_name(img, rva):
+    """(mangled class name, sub-object offset) of the vtable or the TypeDescriptor at rva, else None"""
+    try:
+        s = img.r(rva + 0x10, 200)
+        if s.startswith(b'.?A'):
+            return s.split(b'\0')[0].decode(), None
+        if rva - 8 not in img.relocs:
+            return None
+        col = img.u64(rva - 8) - BASE
+        _sig, off, _cd, td = struct.unpack('<IIII', img.r(col, 16))
+        s = img.r(td + 0x10, 200)
+        return (s.split(b'\0')[0].decode(), off) if s.startswith(b'.?A') else None
+    except (ValueError, UnicodeDecodeError, struct.error):
+        return None
+
+
+def se_twin(se, ae, spec_pairs):
+    """Is 1.5.97 id `se` the twin of 1.6.1170 id `ae`? -> None (yes) or the reason it is not"""
+    A, S, la, ls = G['A'], G['S'], G['la'], G['ls']
+    if se not in ls:
+        return 'not in the 1.5.97 library'
+    if ae not in la:
+        return 'its 1.6 partner %d is not in the 1.6.1170 library' % ae
+    x, y = rtti_name(S, ls[se]), rtti_name(A, la[ae])
+    if x or y:
+        return None if x and y and x[0] == y[0] else 'RTTI names differ: 1.5.97 %s, 1.6.1170 id %d %s' % (x, ae, y)
+    # Not RTTI: gen_verified_addresses.py proves a spec row's 1.5.97 column on the executable.
+    return None if (se, ae) in spec_pairs else 'neither an RTTI name nor a spec row proves it (partner %d)' % ae
+
+
 # Integers in our sources that happen to be a shared id but are constants.
 NOT_IDS = {262144}
 
 
 def main():
     ap = argparse.ArgumentParser()
-    for o in ('--bin-a', '--al-a', '--bin-b', '--al-b', '--fork'):
+    for o in ('--bin-a', '--al-a', '--bin-b', '--al-b', '--bin-se', '--al-se', '--fork'):
         ap.add_argument(o, required=True)
     ap.add_argument('--native', action='append', required=True)
     ap.add_argument('--spec', action='append', default=[])
@@ -443,7 +511,8 @@ def main():
                 return 'table', False, 'RTTI locator differs'
             return 'table', True, '%d slots' % n
         if ra in data_ok:
-            return 'data (referenced)', True, ''
+            d, how = value_diff(ra, rb)
+            return 'data (referenced), ' + how, d is None, d or ''
         return 'data (no equal reference found)', None, ''
 
     # ---- 4. what we use
@@ -457,11 +526,17 @@ def main():
     fork_ids.pop(0, None)
     use = {}
     specs = [json.load(open(sp)) for sp in a.spec]
-    se_ids = set()                                     # ids our sources use on 1.5.97: the integer scan below also reads those columns
+    spec_pairs = set()                                 # (1.5.97 id, 1.6.1170 id) of the spec rows
     for d in specs:
         for row in d['rows']:
             for f in ('ids', 'target', 'global'):
-                se_ids.add((row.get(f) or {}).get('1.5.97'))
+                v = row.get(f) or {}
+                if v.get('1.5.97') and v.get('1.6.1170'):
+                    spec_pairs.add((v['1.5.97'], v['1.6.1170']))
+    se_pairs = collections.defaultdict(set)            # 1.5.97 id -> its 1.6.1170 partners: the integer scan below reads those columns too
+    se_files = collections.defaultdict(set)            # 1.5.97 id -> the source files that hold it as one
+    for x, y in spec_pairs:
+        se_pairs[x].add(y)
     for d in specs:
         for row in d['rows']:
             for f in ('ids', 'target', 'global'):
@@ -478,7 +553,16 @@ def main():
         for m in re.finditer(r'(?:RELOCATION_ID|RelocationID|VariantID|\bID)\b[^\n;(){]{0,40}[({]\s*(\d{4,6})(?:\s*,\s*(\d{4,6}))?', code):
             use.setdefault(int(m.group(2) or m.group(1)), name)
             if m.group(2):
-                se_ids.add(int(m.group(1)))
+                se_pairs[int(m.group(1))].add(int(m.group(2)))
+                se_files[int(m.group(1))].add(name)
+        cols = {m.group(1): m.group(2) for m in re.finditer(r'\bconstexpr\s+\w+\s+k(AE|SE)\s*\{([^{}]*)\}', code)}
+        if len(cols) == 2:                             # one value list per runtime (ProjectileAim RtSpec): paired by place
+            x, y = ([v.strip() for v in cols[k].split(',')] for k in ('SE', 'AE'))
+            if len(x) == len(y):
+                for u, v in zip(x, y):
+                    if re.fullmatch(r'\d{4,6}', u) and re.fullmatch(r'\d{4,6}', v):
+                        se_pairs[int(u)].add(int(v))
+                        se_files[int(u)].add(name)
         for m in re.finditer(r'\bk\w*AE\w*\s*[={]+\s*(\d{4,6})\b', code):
             use.setdefault(int(m.group(1)), name)
         for m in re.finditer(r'(?<![\w.])(\d{5,6})(?![\w.])', code):   # id tables ({ 38606, "AiCommand" }): any integer that is an id
@@ -505,12 +589,20 @@ def main():
     fail = False
     se_only, budget = [], []
     for i, k, ok, why, where in f1:
-        if ok is None and where.endswith('(bare integer)'):
-            (se_only if i in se_ids or where.startswith(SE_COLUMNS) else budget).append((i, where))
+        bare = where.endswith(' (bare integer)')       # not named as a 1.6 id anywhere (those carry no such label)
+        if bare and (ok is None or where[:-len(' (bare integer)')] in se_files[i]):
+            (se_only if i in se_pairs else budget).append((i, where))
             continue
         say('  OURS  id %d (%s): %s %s  <-- FAIL' % (i, where, k, why))
         fail = True
-    say('  integers that are 1.5.97 ids in our sources, not 1.6 ones (no verdict needed): %d' % len(se_only))
+    ns = 0
+    for i, where in se_only:
+        why = [w for w in (se_twin(i, ae, spec_pairs) for ae in sorted(se_pairs[i])) if w]
+        if why:
+            ns += 1
+            fail = True
+            say('  SE    id %d (%s): %s  <-- FAIL' % (i, where, '; '.join(why)))
+    say('  integers of the 1.5.97 column (not used as 1.6 ids): %d, the 1.5.97 twin of the 1.6.1170 id beside them: %d' % (len(se_only), len(se_only) - ns))
     for i, where in budget:
         ok = i in NOT_IDS
         say('  integer %d (%s): %s' % (i, where, 'a plain constant, not an id' if ok else 'UNEXPLAINED  <-- FAIL'))
@@ -560,11 +652,15 @@ def main():
             np_ += 1
             x, y = int(row['rva'], 0), int(row['rva_1_6_1179'], 0)
             to, how = map_rva(x)
+            if how == 'data' and to == {y}:            # the value there too
+                diff = value_diff(x, y)[0]
+                if diff:
+                    to, how = set(), diff
             text = src.get(row['file'], '')
             have = all(re.search(r'0x0*%X\b' % v, text, re.I) for v in (x, y))
             if to != {y} or not have:
                 pf += 1
-                say('  PAIR  %s 0x%X -> 0x%X: engine says %s, both in %s: %s  <-- FAIL' % (row['source'], x, y, [hex(t) for t in to], row['file'], have))
+                say('  PAIR  %s 0x%X -> 0x%X: engine says %s (%s), both in %s: %s  <-- FAIL' % (row['source'], x, y, [hex(t) for t in to], how, row['file'], have))
     say('raw pairs our sources carry (1.6.1170 -> 1.6.1179): %d, each the mapped address and present in its source: %d' % (np_, np_ - pf))
     fail |= pf > 0
     say('')

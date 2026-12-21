@@ -905,6 +905,12 @@ target, jump target and data reference goes to the same place: the same id, the 
 the same id. It does the same for every absolute pointer in the image (the relocation table), which covers every vtable
 slot and every RTTI locator.
 
+Two more checks (2026-12-20, the review's F4). A data object our sources name must also hold the same VALUE in both files
+(up to 64 bytes, ending at the next id, pointers followed). And a bare number in our sources that is not an equal 1.6 id
+must be the 1.5.97 twin of the 1.6.1170 id beside it, by the RTTI name in the 1.5.97 executable.
+For Harbinger that is seven data objects (two with a value in the file, both equal, five zero on both builds)
+and 104 numbers of the 1.5.97 column, all 104 the right twin.
+
 | what | result |
 |---|---|
 | ids in both libraries | 418,099 |
@@ -939,5 +945,6 @@ version of the executable, which is 1.6.1179.0.
 python3 tools/verified_addresses/prove_1179.py \
     --bin-a <binaries/1.6.1170/SkyrimSE.unpacked.exe> --al-a <versionlib-1-6-1170-0.bin> \
     --bin-b <the GOG 1.6.1179 SkyrimSE.exe> --al-b <versionlib-1-6-1179-0.bin> \
+    --bin-se <binaries/1.5.97/SkyrimSE.unpacked.exe> --al-se <version-1-5-97-0.bin> \
     --fork <CommonLibSSE-NG fork checkout> --native native --spec tools/verified_addresses/spec.json --report <out.txt>
 ```
