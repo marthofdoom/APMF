@@ -338,9 +338,9 @@ namespace apmf::spectatorgate {
         const int mode = static_cast<int>(GetPrivateProfileIntA("PackageGate", "iSpectatorSeat", kEnforce, kIni));
         const char* why = nullptr;
         if (REL::Module::IsVR()) {
-            why = "VR runtime (slot 0xDC is verified on 1.6.1170, 1.5.97 and 1.7.104 only; VR's is 0xDE)";
+            why = "VR runtime (slot 0xDC is verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only; VR's is 0xDE)";
         } else if (!apmf::allowance::RuntimeSupported()) {
-            why = "runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104 (the seat is verified on those three only)";
+            why = "runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (the seat is verified on those four only)";
         } else if (mode == kOff) {
             why = "[PackageGate] iSpectatorSeat=0 in Data/SKSE/Plugins/APMF.ini";
         } else if (mode != kObserve && mode != kEnforce) {

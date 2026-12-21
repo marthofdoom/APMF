@@ -462,7 +462,7 @@ namespace apmf::potionallowance {
         else if (apmf::allowance::IsRuntime1_7_104())
             why = "1.7.104: the fork's id table does not carry DrinkPotion (38746), the DrinkPotion leaf (49928) or the "
                   "equip apply step (38001), so the drink seat's sites are not placed there";
-        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170 or 1.5.97";
+        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.6.1179 or 1.5.97";
         else if (GetPrivateProfileIntA("PotionAllowance", "bPotionAllowance", 1, kIni) == 0)
             why = "[PotionAllowance] bPotionAllowance=0";
         if (why) {
@@ -470,7 +470,7 @@ namespace apmf::potionallowance {
             spdlog::warn("[ch.30] potion allowance seats NOT installed -- {}. kIntent_PotionAllowance claims are REFUSED.", why);
             return;
         }
-        const bool ae = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170);   // else exactly 1.5.97 (gated above)
+        const bool ae = apmf::allowance::IsRuntimeAE1_6();   // else exactly 1.5.97 (gated above)
 
         // VERIFY EVERYTHING BEFORE WRITING ANYTHING: a selection deny without the drink deny (or the reverse) is
         // not a complete deny, so the seat set is installed whole or not at all.
@@ -609,7 +609,7 @@ namespace apmf::potionallowance {
         spdlog::info("[ch.30] potion allowance seats installed on {}: slot 0x0F on {} potion inventory-item vtables (the "
                      "combat AI's selection) and Character slot 0x10F (every drink; DrinkPotion 0x{}). Drink sources: leaf "
                      "ret 0x{}, equip apply ret 0x{} (worker 0x{}, EquipObject 0x{} / list 0x{}). observe-only {}, probe {}.",
-                     ae ? "1.6.1170" : "1.5.97", std::size(kVtables),
+                     ae ? apmf::allowance::RuntimeLabel("1.6.1170") : "1.5.97", std::size(kVtables),
                      apmf::log::Hex(drinkFn - REL::Module::get().base(), 0),
                      apmf::log::Hex(g_leafRet - REL::Module::get().base(), 0),
                      apmf::log::Hex(g_applyRet - REL::Module::get().base(), 0),

@@ -1012,9 +1012,9 @@ namespace apmf::combatapproach {
 
         const char* why = nullptr;
         if (REL::Module::IsVR()) {
-            why = "VR runtime (the seats are verified on 1.6.1170, 1.5.97 and 1.7.104 only)";
+            why = "VR runtime (the seats are verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)";
         } else if (!apmf::allowance::RuntimeSupported()) {
-            why = "runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104 (the seats are verified on those three only)";
+            why = "runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (the seats are verified on those four only)";
         } else if (GetPrivateProfileIntA("CombatApproach", "bCombatApproach", 1, kIni) == 0) {
             why = "[CombatApproach] bCombatApproach=0 in Data/SKSE/Plugins/APMF.ini";
         }

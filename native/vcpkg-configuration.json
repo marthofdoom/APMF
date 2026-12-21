@@ -8,7 +8,8 @@
         {
             "kind": "git",
             "repository": "https://github.com/marthofdoom/vcpkg-registry",
-            "baseline": "c8b661248a109d061f00fd79694c936e93a3b48c",
+            "reference": "feat/gog-1179",
+            "baseline": "7aca579b13a4260d017b49c4f13e26e94bd47b7a",
             "packages": [
                 "commonlibsse-ng"
             ]

@@ -203,8 +203,8 @@ namespace apmf::hook {
             return;
         }
         if (!allowance::RuntimeSupported()) {   // G1: exact build, never the 1.6 path by bucket
-            spdlog::error("[hook] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 -- the 0xAD arbiter seat is "
-                          "verified on those three only; hooks NOT installed (REFUSED).",
+            spdlog::error("[hook] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 -- the 0xAD arbiter seat is "
+                          "verified on those four only; hooks NOT installed (REFUSED).",
                           REL::Module::get().version().string("."));
             g_refusedReason.store("unsupported runtime (the 0xAD arbiter seat is not installed)", std::memory_order_release);
             return;

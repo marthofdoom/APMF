@@ -88,7 +88,7 @@ namespace apmf::substrateaggressor {
             return nullptr;
         }
         if (!apmf::allowance::RuntimeSupported())
-            return "the aggressor clear's rows are verified on exactly 1.6.1170, 1.5.97 and 1.7.104 only";
+            return "the aggressor clear's rows are verified on exactly 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only";
         std::uintptr_t get = 0, set = 0;
         bool           ok  = true;
         if (apmf::allowance::IsRuntime1_7_104()) {

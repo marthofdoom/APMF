@@ -482,7 +482,7 @@ namespace apmf::papyruscaller {
                 return false;
             };
             if (REL::Module::IsVR()) return refuse("VR runtime");
-            if (!apmf::allowance::RuntimeSupported()) return refuse("runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104");
+            if (!apmf::allowance::RuntimeSupported()) return refuse("runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104");
             g_rank.store(GetPrivateProfileIntA("Harbinger", "bPapyrusAttribution", 1, kIni) != 0);
             g_probe.store(GetPrivateProfileIntA("Probe", "bPapyrusCaller", 0, kIni) != 0);
             g_ownerDefining.store(GetPrivateProfileIntA("Harbinger", "iPapyrusOwnerFile", 0, kIni) == 1);

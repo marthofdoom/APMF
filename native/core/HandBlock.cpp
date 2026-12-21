@@ -58,20 +58,21 @@ namespace apmf::handblock {
             const char*    tag;
             REL::VariantID vtable;
             std::uintptr_t equipAE;   // 1.6.1170
+            std::uintptr_t equipGOG;  // 1.6.1179: the same function there
             std::uintptr_t equipSE;   // 1.5.97
             std::uintptr_t equip17;   // 1.7.104
         };
         constexpr ClassSpec kClasses[] = {
-            { "Melee",  RE::VTABLE_CombatInventoryItemMelee[0],  0x817FC0, 0x77DC90, 0x82CEA0 },
-            { "Ranged", RE::VTABLE_CombatInventoryItemRanged[0], 0x817FC0, 0x77DC90, 0x82CEA0 },
-            { "Shield", RE::VTABLE_CombatInventoryItemShield[0], 0x817FC0, 0x77DC90, 0x82CEA0 },
-            { "Torch",  RE::VTABLE_CombatInventoryItemTorch[0],  0x819760, 0x77F350, 0x82E640 },
+            { "Melee",  RE::VTABLE_CombatInventoryItemMelee[0],  0x817FC0, 0x81A1F0, 0x77DC90, 0x82CEA0 },
+            { "Ranged", RE::VTABLE_CombatInventoryItemRanged[0], 0x817FC0, 0x81A1F0, 0x77DC90, 0x82CEA0 },
+            { "Shield", RE::VTABLE_CombatInventoryItemShield[0], 0x817FC0, 0x81A1F0, 0x77DC90, 0x82CEA0 },
+            { "Torch",  RE::VTABLE_CombatInventoryItemTorch[0],  0x819760, 0x81B990, 0x77F350, 0x82E640 },
             // Review F1 (1cc0bc9): the unarmed "block with a free off-hand" item. CombatInventory
             // builds it over the unarmed weapon global with slot kLeftHandEquip (AE 0x80F2C5..
             // 0x80F2F5), and it OVERRIDES 0x0F: AE 0x819300 (id 45056) / SE 0x77EF60 (43837) /
             // 1.7.104 0x82E1E0, the same `bool(this, controller)` shape (rdx = controller,
             // IsFleeing first). Without it the left hand had no admission gate for that item.
-            { "OneHandedBlock", RE::VTABLE_CombatInventoryItemOneHandedBlock[0], 0x819300, 0x77EF60, 0x82E1E0 },
+            { "OneHandedBlock", RE::VTABLE_CombatInventoryItemOneHandedBlock[0], 0x819300, 0x81B530, 0x77EF60, 0x82E1E0 },
         };
         constexpr std::size_t kNumClasses = std::size(kClasses);
 
@@ -135,15 +136,19 @@ namespace apmf::handblock {
         struct RetLabel { std::uintptr_t rva; const char* name; };
         constexpr RetLabel kRetAE[] = { { 0x80FF35, "pre-loop" }, { 0x813AF5, "evaluate" }, { 0x813D3B, "evaluate" },
                                         { 0x814273, "evaluate" }, { 0x8144B5, "evaluate" } };
+        constexpr RetLabel kRetGOG[] = { { 0x812165, "pre-loop" }, { 0x815D25, "evaluate" }, { 0x815F6B, "evaluate" },
+                                         { 0x8164A3, "evaluate" }, { 0x8166E5, "evaluate" } };   // 1.6.1179: the same two functions, moved
         constexpr RetLabel kRetSE[] = { { 0x775F04, "pre-loop" }, { 0x779780, "evaluate" }, { 0x77995C, "evaluate" },
                                         { 0x779EA3, "evaluate" }, { 0x77A07C, "evaluate" } };
         constexpr RetLabel kRet17[] = { { 0x824E15, "pre-loop" }, { 0x8289D5, "evaluate" }, { 0x828C1B, "evaluate" },
                                         { 0x829153, "evaluate" }, { 0x829395, "evaluate" } };
         const char* SiteName(std::uintptr_t a_rva) {
             static const bool onAE = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170);
+            static const bool onGOG = allowance::IsRuntime1_6_1179();
             static const bool onSE = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97);
             static const bool on17 = allowance::IsRuntime1_7_104();
             if (onAE) for (const auto& r : kRetAE) if (r.rva == a_rva) return r.name;
+            if (onGOG) for (const auto& r : kRetGOG) if (r.rva == a_rva) return r.name;
             if (onSE) for (const auto& r : kRetSE) if (r.rva == a_rva) return r.name;
             if (on17) for (const auto& r : kRet17) if (r.rva == a_rva) return r.name;
             return "unlabelled";
@@ -964,18 +969,19 @@ namespace apmf::handblock {
         }
         if (REL::Module::IsVR()) {
             WarnItemlessAbsent("VR runtime");
-            spdlog::warn("[handblock] VR runtime -- the weapon-class 0x0F seat is verified on 1.6.1170, 1.5.97 and "
+            spdlog::warn("[handblock] VR runtime -- the weapon-class 0x0F seat is verified on 1.6.1170, 1.6.1179, 1.5.97 and "
                          "1.7.104 only; NOT installed (the equip-sink step still applies wherever that seat runs).");
             return;
         }
         if (!allowance::RuntimeSupported()) {   // G1: the exact build, never a family bucket
-            spdlog::error("[handblock] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 -- the weapon-class "
+            spdlog::error("[handblock] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 -- the weapon-class "
                           "CheckShouldEquip (0x0F) seat is NOT installed (REFUSED).",
                           REL::Module::get().version().string("."));
             WarnItemlessAbsent("runtime not verified");
             return;
         }
         const bool onAE = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170);
+        const bool onGOG = allowance::IsRuntime1_6_1179();
         const bool on17 = allowance::IsRuntime1_7_104();
 
         int         n = 0;
@@ -992,7 +998,7 @@ namespace apmf::handblock {
             // live slot must hold the disassembled engine function for THIS exact build; a
             // prior hook (another DLL) or a null slot refuses this class, loudly. The
             // equip-sink step still covers the hand on every path, the combat one included.
-            REL::Relocation<std::uintptr_t> expected{ REL::Offset(onAE ? spec.equipAE : on17 ? spec.equip17 : spec.equipSE) };
+            REL::Relocation<std::uintptr_t> expected{ REL::Offset(onAE ? spec.equipAE : onGOG ? spec.equipGOG : on17 ? spec.equip17 : spec.equipSE) };
             // 1.7.104 has no Address Library: its three slot functions are raw-RVA rows of that
             // build's table (AiCastSeats.kCheckShouldEquipBaseAE 0x82CEA0, HandBlock.Torch.
             // CheckShouldEquip 0x82E640, HandBlock.OneHandedBlock.CheckShouldEquip 0x82E1E0), so

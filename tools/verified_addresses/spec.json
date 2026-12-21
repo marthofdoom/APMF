@@ -6406,5 +6406,32 @@
    "rva": "0x7F7EE6",
    "source": "core/ProjectileAim.cpp k17 solveRva + gravityOff: the gravity-scale reader; the code decodes its displacement (1.7.104 raw 0x80CC26 = 0x80C980+0x2A6; AE id 44396 / global 405286 have no MIT-table row)"
   }
+ ],
+ "raw_pairs_1_6_1179": [
+  {"source": "AiCastSeats Melee calcScore slot 0x0C", "file": "core/AiCastSeats.cpp", "rva": "0x8183E0", "rva_1_6_1179": "0x81A610"},
+  {"source": "AiCastSeats Ranged calcScore slot 0x0C", "file": "core/AiCastSeats.cpp", "rva": "0x8188B0", "rva_1_6_1179": "0x81AAE0"},
+  {"source": "AiCastSeats Shield calcScore slot 0x0C", "file": "core/AiCastSeats.cpp", "rva": "0x818DF0", "rva_1_6_1179": "0x81B020"},
+  {"source": "AiCastSeats Torch calcScore slot 0x0C", "file": "core/AiCastSeats.cpp", "rva": "0x819480", "rva_1_6_1179": "0x81B6B0"},
+  {"source": "AiCastSeats kCheckShouldEquipBase", "file": "core/AiCastSeats.cpp", "rva": "0x817FC0", "rva_1_6_1179": "0x81A1F0"},
+  {"source": "HandBlock kClasses Melee / Ranged / Shield slot 0x0F", "file": "core/HandBlock.cpp", "rva": "0x817FC0", "rva_1_6_1179": "0x81A1F0"},
+  {"source": "HandBlock kClasses Torch slot 0x0F", "file": "core/HandBlock.cpp", "rva": "0x819760", "rva_1_6_1179": "0x81B990"},
+  {"source": "HandBlock kClasses OneHandedBlock slot 0x0F", "file": "core/HandBlock.cpp", "rva": "0x819300", "rva_1_6_1179": "0x81B530"},
+  {"source": "AiCastSeats kRet return address", "file": "core/AiCastSeats.cpp", "rva": "0x80FF35", "rva_1_6_1179": "0x812165"},
+  {"source": "AiCastSeats kRet return address", "file": "core/AiCastSeats.cpp", "rva": "0x813AF5", "rva_1_6_1179": "0x815D25"},
+  {"source": "AiCastSeats kRet return address", "file": "core/AiCastSeats.cpp", "rva": "0x813D3B", "rva_1_6_1179": "0x815F6B"},
+  {"source": "AiCastSeats kRet return address", "file": "core/AiCastSeats.cpp", "rva": "0x814273", "rva_1_6_1179": "0x8164A3"},
+  {"source": "AiCastSeats kRet return address", "file": "core/AiCastSeats.cpp", "rva": "0x8144B5", "rva_1_6_1179": "0x8166E5"},
+  {"source": "HandBlock kRet return address", "file": "core/HandBlock.cpp", "rva": "0x80FF35", "rva_1_6_1179": "0x812165"},
+  {"source": "HandBlock kRet return address", "file": "core/HandBlock.cpp", "rva": "0x813AF5", "rva_1_6_1179": "0x815D25"},
+  {"source": "HandBlock kRet return address", "file": "core/HandBlock.cpp", "rva": "0x813D3B", "rva_1_6_1179": "0x815F6B"},
+  {"source": "HandBlock kRet return address", "file": "core/HandBlock.cpp", "rva": "0x814273", "rva_1_6_1179": "0x8164A3"},
+  {"source": "HandBlock kRet return address", "file": "core/HandBlock.cpp", "rva": "0x8144B5", "rva_1_6_1179": "0x8166E5"},
+  {"source": "EquipGate CallSiteName", "file": "core/EquipGate.cpp", "rva": "0x80FCD0", "rva_1_6_1179": "0x811F00"},
+  {"source": "EquipGate CallSiteName", "file": "core/EquipGate.cpp", "rva": "0x813AF2", "rva_1_6_1179": "0x815D22"},
+  {"source": "EquipGate CallSiteName", "file": "core/EquipGate.cpp", "rva": "0x813D38", "rva_1_6_1179": "0x815F68"},
+  {"source": "EquipGate CallSiteName", "file": "core/EquipGate.cpp", "rva": "0x814270", "rva_1_6_1179": "0x8164A0"},
+  {"source": "EquipGate CallSiteName", "file": "core/EquipGate.cpp", "rva": "0x8144B2", "rva_1_6_1179": "0x8166E2"},
+  {"source": "CarrierProbe Script NotifyStopCast slot 0x0C", "file": "core/CarrierProbe.cpp", "rva": "0x823080", "rva_1_6_1179": "0x825300"},
+  {"source": "CarrierProbe AI clock global", "file": "core/CarrierProbe.cpp", "rva": "0x319B05C", "rva_1_6_1179": "0x319C47C"}
  ]
 }

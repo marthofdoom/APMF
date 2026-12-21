@@ -155,7 +155,7 @@ namespace apmf::packagesources {
         static std::atomic<bool> s_once{ false };
         if (s_once.exchange(true)) return;
         if (REL::Module::IsVR() || !apmf::allowance::RuntimeSupported()) {
-            spdlog::warn("[scene-probe] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 (VR included) -- the 0x4A "
+            spdlog::warn("[scene-probe] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (VR included) -- the 0x4A "
                          "scene probe is NOT installed. The package capture poll still runs.",
                          REL::Module::get().version().string("."));
             return;

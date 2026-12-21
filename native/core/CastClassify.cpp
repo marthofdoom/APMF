@@ -1383,7 +1383,7 @@ namespace apmf::castclassify {
         if (!(ver == REL::Version{ 1, 6, 1170, 0 }) && !(ver == REL::Version{ 1, 5, 97, 0 }) &&
             !allowance::IsRuntime1_7_104()) {
             spdlog::warn("[ch.8b skill gate] runtime {} -- the CombatMagicItemSkillChecker layout (+0x10 / +0x18 / +0x20) "
-                         "is read on 1.6.1170, 1.5.97 and 1.7.104 only. NOT installed: a claimed spell above the NPC's "
+                         "is read on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only. NOT installed: a claimed spell above the NPC's "
                          "minimum skill gets no combat item on this runtime.",
                          ver.string("."));
             return;
@@ -1446,12 +1446,12 @@ namespace apmf::castclassify {
         // for-instruction identical with every displacement, and the classify table (382289)
         // holds the same 23 rows (Docs/VERIFIED-ADDRESSES.md "1.7.104 proof").
         const auto ver       = REL::Module::get().version();
-        const bool onAE1170  = ver == REL::Version{ 1, 6, 1170, 0 };
+        const bool onAE1170  = allowance::IsRuntimeAE1_6();   // 1.6.1170 or 1.6.1179
         const bool onSE597   = ver == REL::Version{ 1, 5, 97, 0 };
         const bool on17104   = allowance::IsRuntime1_7_104();
         if (!onAE1170 && !onSE597 && !on17104) {
             spdlog::warn("[ch.8b seat 0] runtime {} -- the +0x10/+0x18/+0x4c CombatMagicItemData offsets "
-                         "this seat reads are disassembly-CONFIRMED on 1.6.1170, 1.5.97 and 1.7.104 only. "
+                         "this seat reads are disassembly-CONFIRMED on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only. "
                          "Refusing to install rather than guess a struct layout carries across runtimes "
                          "unchanged (CLAUDE.md rule 11). Heal-OTHER stays absent on this runtime; the "
                          "direct-force degrade path is unaffected.",

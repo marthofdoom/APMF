@@ -4,6 +4,13 @@ Updated 2026-12-08 (bound bow branch `fix/boundbow-skill-gate` first; 2026-11-24
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## FEATURE 2026-12-20 -- Skyrim 1.6.1179.0 (GOG), branch `feat/gog-1179`, NOT merged, NOT run on a GOG install
+
+The port of `release/0.20.6` to main. Every seat that opens on 1.6.1170 opens on exactly 1.6.1179.0, with its own 322-row self-check table. No ABI, seat or INI
+change. Proven by comparing the two executables (`tools/verified_addresses/prove_1179.py`, `Docs/VERIFIED-ADDRESSES.md`
+"1.6.1179 (GOG) proof"). The tables for 1.6.1170, 1.5.97 and 1.7.104 are byte-identical. Field observable on GOG:
+`[runtime] 1.6.1179.0: SUPPORTED` and `[selfcheck] ... 322/322 verified`.
+
 ## HEAD OF WORK 2026-12-08 -- H-M1 P-C: SetMoveOrder FOR FREE, STAND, GOTO, KITE (ABI v48, no header change), branch `feat/hm1-pc`, NOT merged, NOT field run
 Spec MFO `Docs/research/2026-11/hm1-seat-brief.md` (4.2 step 4, 7.2 "A new order on a live claim", 8.1, 9, 12 P-C). Agentlogs `_agentlogs/apmf/hm1-pc.md`,
 review `_agentlogs/apmf/review-hm1-pc.md` (Opus tier 3 of 214285c: no SEV-1/2), closing round `_agentlogs/apmf/hm1-pc-fix.md`.

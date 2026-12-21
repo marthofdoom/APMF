@@ -47,10 +47,19 @@ check above gets NO 1.7.104 entry: the header omits it (listed in a comment), so
 is false for it and the seat is refused. A 1.7.104 failure never fails the generation; a 1.6.1170 or
 1.5.97 failure still does.
 
+1.6.1179.0 (added 2026-12-20, the GOG build) HAS an Address Library, with the 1.6.1170 ids, and is checked like
+1.6.1170 and 1.5.97 (a failure stops the generation). It takes the 1.6.1170 row inputs (`same_as`): the
+same id, signature, offset and bytes must hold in the 1.6.1179 executable, at the RVA its own library gives.
+A ripref row's instruction bytes are the 1.6.1170 ones with the RIP displacement wildcarded (the executable's
+own displacement is emitted), and it must still reach the global's id in the 1.6.1179 library. A per-runtime
+"1.6.1179" entry in ids / sig / offset / bytes / target / global overrides the 1.6.1170 one. That every
+function, vtable slot and layout behind these rows is the 1.6.1170 one is proven by prove_1179.py.
+
 Usage:
   gen_verified_addresses.py --spec tools/verified_addresses/spec.json \
       --bin-1.6.1170 <SkyrimSE.unpacked.exe> --al-1.6.1170 <versionlib-1-6-1170-0.bin> \
       --bin-1.5.97   <SkyrimSE.unpacked.exe> --al-1.5.97   <version-1-5-97-0.bin> \
+      --bin-1.6.1179 <binaries/gog/.../SkyrimSE.exe> --al-1.6.1179 <versionlib-1-6-1179-0.bin> \
       --bin-1.7.104  <binaries/1.7.104/SkyrimSE.exe> --idtable <fork data/mit-idtable-v1-1-7-104-0.bin> \
       --idmap <fork data/idmap-1.7.104-fork-full.csv> --idmap <...-sync.csv> --idmap <...-fixes.csv> \
       --se-seats <se-seats-1.7.104.csv> \
@@ -77,6 +86,9 @@ RUNTIMES = {
     '1.5.97': {'version': (1, 5, 97, 0), 'sanity': (37020, 0x60F240), 'fmt': 1},
     # no Address Library: resolved from our own idmap (see the docstring), keyed by the 1.6.1170 id
     '1.7.104': {'version': (1, 7, 104, 0), 'idmap': True, 'md5': '113faeb71fd8f62b26d0c8627299ab40'},
+    # the GOG build: its own Address Library, the 1.6.1170 row inputs (see the docstring)
+    '1.6.1179': {'version': (1, 6, 1179, 0), 'sanity': (38048, 0x6A5820), 'fmt': 2, 'same_as': '1.6.1170',
+                 'md5': 'd1b373cfbf8abd6ea05c90cd5f72334c'},
 }
 AL_RUNTIMES = [rt for rt, m in RUNTIMES.items() if not m.get('idmap')]
 IDMAP_RT = '1.7.104'
@@ -283,6 +295,13 @@ def hexs(v):
     return '0x%X' % v
 
 
+def per_rt(d, rt):
+    """A spec row's per-runtime value; a `same_as` runtime falls back to its twin's."""
+    if not d:
+        return None
+    return d[rt] if rt in d else d.get(RUNTIMES[rt].get('same_as'))
+
+
 def derive(spec, imgs, libs):
     """returns rows_by_rt {rt: [ {label, id, rva, bytesOffset, bytes, method, slots, row} ]}, errors"""
     errors = []
@@ -290,10 +309,9 @@ def derive(spec, imgs, libs):
     derived = {rt: {} for rt in AL_RUNTIMES}   # (id) -> rva, for callsite targets
     for row in spec['rows']:
         for rt in AL_RUNTIMES:
-            ids = row.get('ids', {})
-            if rt not in ids:
+            rid = per_rt(row.get('ids'), rt)
+            if rid is None:
                 continue
-            rid = ids[rt]
             img = imgs[rt]
             kind = row['kind']
             ent = {'label': row['seat'], 'id': rid, 'bytesOffset': 0, 'bytes': '', 'row': row, 'slots': []}
@@ -317,7 +335,7 @@ def derive(spec, imgs, libs):
                 ent['rva'] = t[0]
                 ent['method'] = 'TypeDescriptor %s' % row['rtti']
             elif kind in ('function', 'callsite'):
-                sig = row['sig'][rt]
+                sig = per_rt(row['sig'], rt)
                 hits = sig_scan(img, sig)
                 if len(hits) != 1:
                     errors.append('%s %s: signature matches %d places %s' % (rt, row['seat'], len(hits), [hexs(x) for x in hits[:5]]))
@@ -325,7 +343,7 @@ def derive(spec, imgs, libs):
                 ent['rva'] = hits[0]
                 ent['method'] = 'signature (%d bytes, unique in .text)' % len(sig.split())
                 if kind == 'callsite':
-                    off = int(row['offset'][rt], 0)
+                    off = int(per_rt(row['offset'], rt), 0)
                     want = bytes.fromhex(row['bytes'])
                     have = img.r(hits[0] + off, len(want))
                     if have != want:
@@ -334,9 +352,9 @@ def derive(spec, imgs, libs):
                     ent['bytesOffset'] = off
                     ent['bytes'] = row['bytes']
                     ent['method'] += '; +0x%X = %s' % (off, row['bytes'].upper())
-                    if row.get('target') and rt in row['target']:
+                    if per_rt(row.get('target'), rt) is not None:
                         tgt_rva = hits[0] + off + 5 + struct.unpack('<i', img.r(hits[0] + off + 1, 4))[0]
-                        ent['target'] = (row['target'][rt], tgt_rva)
+                        ent['target'] = (per_rt(row['target'], rt), tgt_rva)
             elif kind == 'ripref':
                 # A DATA GLOBAL, proven through the engine code that reads it: the function
                 # (unique signature, its own id) must hold, at a fixed offset, exactly `bytes`
@@ -344,15 +362,20 @@ def derive(spec, imgs, libs):
                 # use-site bytes after it), and that instruction's RIP-relative target must be
                 # the RVA the Address Library gives the global's id. Emits two runtime rows:
                 # the function (id + byte check) and the global (id only).
-                sig = row['sig'][rt]
+                sig = per_rt(row['sig'], rt)
                 hits = sig_scan(img, sig)
                 if len(hits) != 1:
                     errors.append('%s %s: signature matches %d places %s' % (rt, row['seat'], len(hits), [hexs(x) for x in hits[:5]]))
                     continue
                 ent['rva'] = hits[0]
-                off = int(row['offset'][rt], 0)
-                want = bytes.fromhex(row['bytes'][rt])
+                off = int(per_rt(row['offset'], rt), 0)
+                want = bytes.fromhex(per_rt(row['bytes'], rt))
                 have = img.r(hits[0] + off, len(want))
+                if rt not in row['bytes']:   # same_as: the twin's bytes, RIP displacement wildcarded
+                    tins = next(_md.disasm(want, 0), None)
+                    if tins and tins.disp_size:
+                        dlo, dhi = tins.disp_offset, tins.disp_offset + tins.disp_size
+                        want = want[:dlo] + have[dlo:dhi] + want[dhi:]
                 if have != want:
                     errors.append('%s %s: bytes at +0x%X are %s, spec says %s' % (rt, row['seat'], off, have.hex(), want.hex()))
                     continue
@@ -363,16 +386,16 @@ def derive(spec, imgs, libs):
                     errors.append('%s %s: +0x%X is not a single RIP-relative memory operand' % (rt, row['seat'], off))
                     continue
                 gtgt = ins.address + ins.size + ripmem[0].mem.disp
-                gid = row['global'][rt]
+                gid = per_rt(row['global'], rt)
                 glib = libs[rt].get(gid)
                 if glib is None or glib != gtgt:
                     errors.append('%s %s: +0x%X references 0x%X, global id %d is %s' % (
                         rt, row['seat'], off, gtgt, gid, hexs(glib) if glib is not None else 'NOT in the library'))
                     continue
                 ent['bytesOffset'] = off
-                ent['bytes'] = row['bytes'][rt]
+                ent['bytes'] = row['bytes'][rt] if rt in row['bytes'] else hx(have)
                 ent['method'] = 'signature (%d bytes, unique in .text); +0x%X = %s -> global 0x%X' % (
-                    len(sig.split()), off, row['bytes'][rt].upper(), gtgt)
+                    len(sig.split()), off, ent['bytes'].upper(), gtgt)
                 grow = dict(row)
                 grow['kind'] = 'ripref global'
                 ent['global'] = {'label': row['global_seat'], 'id': gid, 'rva': gtgt, 'bytesOffset': 0,
@@ -678,6 +701,9 @@ def write_header(spec, rows, unver, path):
     L.append('// generator refuses to write this file if they disagree. REL::SelfCheck::Run() compares the')
     L.append('// library in use at runtime against these rows. See REL/SelfCheck.h.')
     L.append('//')
+    L.append('// 1.6.1179.0 (GOG) carries the 1.6.1170 ids in its own Address Library; its rows are the same seats,')
+    L.append('// each derived again from the 1.6.1179 executable.')
+    L.append('//')
     L.append('// 1.7.104.0 has no Address Library: its rows are the ids of OUR OWN id map (keyed by the 1.6.1170')
     L.append('// id), each re-verified against the 1.7.104 executable. A seat that did not verify has NO row in')
     L.append('// that table (listed in a comment there), so IsVerifiedAddress() is false for it and the seat is')
@@ -732,6 +758,11 @@ def write_doc(spec, rows, unver, path, args):
     L.append('')
     L.append('Offline result of this generation: ' + ', '.join('%s.0 %d/%d verified, 0 refused' % (rt, len(rows[rt]), len(rows[rt])) for rt in AL_RUNTIMES) + '.')
     L.append('')
+    L.append('1.6.1179.0 is the GOG build. Its rows are the 1.6.1170 seats (same ids), each derived again from the 1.6.1179')
+    L.append('executable. That everything behind them (call targets, vtable slots, data references, layouts) is the 1.6.1170')
+    L.append('one is proven by `tools/verified_addresses/prove_1179.py`: see "1.6.1179 (GOG) proof" below. It has not been')
+    L.append('run on a GOG install.')
+    L.append('')
     t = args.idtable_info
     L.append('1.7.104.0 has NO Address Library. Its column is OUR OWN id map: the MIT id table of the CommonLibSSE-NG fork')
     L.append('(`data/mit-idtable-v1-1-7-104-0.bin`, revision %d, %d records, %s TimeDateStamp 0x%X; built into every plugin, it is' % (
@@ -750,8 +781,8 @@ def write_doc(spec, rows, unver, path, args):
     L.append('')
     L.append('## Rows')
     L.append('')
-    L.append('| seat | kind | id 1.6.1170 | RVA 1.6.1170 | id 1.5.97 | RVA 1.5.97 | id 1.7.104 | RVA 1.7.104 | derived by | hooked slots -> engine function (1.6.1170 / 1.5.97 / 1.7.104) | code | doc |')
-    L.append('|---|---|---|---|---|---|---|---|---|---|---|---|')
+    L.append('| seat | kind | id 1.6.1170 | RVA 1.6.1170 | id 1.5.97 | RVA 1.5.97 | id 1.7.104 | RVA 1.7.104 | id 1.6.1179 | RVA 1.6.1179 | derived by | hooked slots -> engine function (1.6.1170 / 1.5.97 / 1.7.104 / 1.6.1179) | code | doc |')
+    L.append('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|')
     by = {}
     for rt in RUNTIMES:
         for e in rows[rt]:
@@ -771,12 +802,14 @@ def write_doc(spec, rows, unver, path, args):
             a = d.get('1.6.1170', {}).get('slots', [])
             s = d.get('1.5.97', {}).get('slots', [])
             n = d.get('1.7.104', {}).get('slots', [])
-            for i in range(max(len(a), len(s), len(n))):
+            g = d.get('1.6.1179', {}).get('slots', [])
+            for i in range(max(len(a), len(s), len(n), len(g))):
                 sa = a[i] if i < len(a) else None
                 ss = s[i] if i < len(s) else None
                 sn = n[i] if i < len(n) else None
-                idx = (sa or ss or sn)[0]
-                slots.append('0x%02X: %s / %s / %s' % (idx, hexs(sa[1]) if sa else '-', hexs(ss[1]) if ss else '-', hexs(sn[1]) if sn else '-'))
+                sg = g[i] if i < len(g) else None
+                idx = (sa or ss or sn or sg)[0]
+                slots.append('0x%02X: %s / %s / %s / %s' % (idx, hexs(sa[1]) if sa else '-', hexs(ss[1]) if ss else '-', hexs(sn[1]) if sn else '-', hexs(sg[1]) if sg else '-'))
         cells.append('<br>'.join(slots) if slots else '')
         cells.append(row.get('source', ''))
         cells.append(row.get('doc', ''))
@@ -813,6 +846,7 @@ def write_doc(spec, rows, unver, path, args):
     L.append('python3 tools/verified_addresses/gen_verified_addresses.py --spec tools/verified_addresses/spec.json \\')
     L.append('    --bin-1.6.1170 <binaries/1.6.1170/SkyrimSE.unpacked.exe> --al-1.6.1170 <versionlib-1-6-1170-0.bin> \\')
     L.append('    --bin-1.5.97 <binaries/1.5.97/SkyrimSE.unpacked.exe> --al-1.5.97 <version-1-5-97-0.bin> \\')
+    L.append('    --bin-1.6.1179 <binaries/gog/.../SkyrimSE.exe> --al-1.6.1179 <versionlib-1-6-1179-0.bin> \\')
     L.append('    --bin-1.7.104 <binaries/1.7.104/SkyrimSE.exe> --idtable <fork data/mit-idtable-v1-1-7-104-0.bin> \\')
     L.append('    --idmap <fork data/idmap-1.7.104-fork-full.csv> --idmap <fork data/idmap-1.7.104-sync.csv> --idmap <fork data/idmap-1.7.104-fixes.csv> \\')
     L.append('    --se-seats <_research/1.7.104-idmap/se-seats-1.7.104.csv> \\')
@@ -871,9 +905,9 @@ def main():
     for rt, meta in RUNTIMES.items():
         k = rt.replace('.', '_')
         imgs[rt] = Image(getattr(a, 'bin_' + k))
+        if meta.get('md5') and hashlib.md5(imgs[rt].d).hexdigest() != meta['md5']:
+            sys.exit('%s: executable md5 is not %s (wrong %s build?)' % (rt, meta['md5'], rt))
         if meta.get('idmap'):
-            if hashlib.md5(imgs[rt].d).hexdigest() != meta['md5']:
-                sys.exit('%s: executable md5 is not %s (wrong 1.7.104 build?)' % (rt, meta['md5']))
             continue
         libs[rt] = load_addrlib(getattr(a, 'al_' + k), meta['fmt'], meta['version'])
         sid, srva = meta['sanity']

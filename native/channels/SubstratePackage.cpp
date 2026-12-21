@@ -167,10 +167,10 @@ namespace apmf::substratepackage {
 
         const char*    why  = nullptr;
         const bool     on17 = apmf::allowance::IsRuntime1_7_104();
-        const bool     ae   = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170);
+        const bool     ae   = apmf::allowance::IsRuntimeAE1_6();
         std::uintptr_t site = 0, fn = 0;
         if (!apmf::allowance::RuntimeSupported()) {
-            why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+            why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         } else if (!IniOn("bSubstrateOverrideDeny", "1")) {
             g_iniOff = true;
             why      = "[CombatSubstrate] bSubstrateOverrideDeny=0";

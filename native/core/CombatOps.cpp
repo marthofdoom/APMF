@@ -195,7 +195,7 @@ namespace apmf::combatops {
         s_tried = true;
         const char* why = nullptr;
         if (REL::Module::IsVR() || !apmf::allowance::RuntimeSupported()) {
-            why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+            why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         } else {
             const REL::Relocation<std::uintptr_t> vtChar{ RE::VTABLE_Character[0] };
             if (!apmf::allowance::SeatVerified(vtChar.address(), "CombatOps.Character.StopCombat(0xE5)"))
