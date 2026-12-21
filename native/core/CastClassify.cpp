@@ -1380,8 +1380,7 @@ namespace apmf::castclassify {
     void InstallSkillGate() {
         if (REL::Module::IsVR()) return;
         const auto ver = REL::Module::get().version();
-        if (!(ver == REL::Version{ 1, 6, 1170, 0 }) && !(ver == REL::Version{ 1, 5, 97, 0 }) &&
-            !allowance::IsRuntime1_7_104()) {
+        if (!allowance::RuntimeSupported()) {
             spdlog::warn("[ch.8b skill gate] runtime {} -- the CombatMagicItemSkillChecker layout (+0x10 / +0x18 / +0x20) "
                          "is read on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only. NOT installed: a claimed spell above the NPC's "
                          "minimum skill gets no combat item on this runtime.",
