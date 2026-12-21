@@ -1616,8 +1616,8 @@ namespace apmf::actiongate {
             return;
         }
         if (!allowance::RuntimeSupported()) {   // G1: exact build, never the 1.6 path by bucket
-            spdlog::error("[ch.7] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 -- the 70 leaf vtables and the "
-                          "act()/pop() slots are verified on those three only; combat-action allowance NOT "
+            spdlog::error("[ch.7] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 -- the 70 leaf vtables and the "
+                          "act()/pop() slots are verified on those four only; combat-action allowance NOT "
                           "installed (REFUSED).",
                           REL::Module::get().version().string("."));
             return;

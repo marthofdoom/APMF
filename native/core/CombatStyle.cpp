@@ -366,7 +366,7 @@ namespace apmf::combatstyle {
         const char*   why = nullptr;
         const RtSpec* rt  = nullptr;
         if (REL::Module::IsVR()) why = "VR runtime";
-        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         else if (GetPrivateProfileIntA("CombatStyle", "bCombatStyle", 1, kIni) == 0) why = "[CombatStyle] bCombatStyle=0";
         std::uintptr_t actorGet = 0, extraGet = 0, update = 0, siteA = 0, siteB = 0;
         if (!why) {
@@ -423,7 +423,7 @@ namespace apmf::combatstyle {
                      "claimed actor reads the client's combat style; an equip-choice-only claim reaches the controller's cache "
                      "alone. The engine's own UpdateCombatStyle (RVA 0x{:X}) refreshes that cache at engage and release. "
                      "Nothing is written to a controller, a reference or a base record. Up to {} claims.",
-                     rt->name, siteB - base, siteA - base, update - base, kMaxSlots);
+                     apmf::allowance::RuntimeLabel(rt->name), siteB - base, siteA - base, update - base, kMaxSlots);
     }
 
     const char* RefuseReason(RE::FormID a_actor, const APMF_API::APMF_Param* a_param) {

@@ -1,3 +1,11 @@
+## v0.20.6 -- Skyrim 1.6.1179 (GOG) support
+
+This is a small release on top of v0.20.5. The ABI is unchanged, so every mod built on v0.20.5 keeps working.
+
+- **Harbinger now runs on the GOG version of Skyrim, 1.6.1179.** You need the Address Library for that version (`versionlib-1-6-1179-0.bin`) and the GOG build of SKSE 2.2.6. It is the same Harbinger file for every version, there is no separate GOG download.
+- **How this was checked.** The GOG and Steam executables were compared function by function. Everything Harbinger hooks, calls or reads is the same code at a new address, so each address got its own checked entry for GOG and every hook that opens on 1.6.1170 opens there. It has not been run on a GOG install yet. If something is off there, send me APMF.log.
+- The other supported versions (1.6.1170, 1.5.97 and 1.7.104) use the same addresses as before. Any other build is still refused by name.
+
 ## v0.20.5 -- Ending combat on the game's own road, and class combat styles that always land
 
 - **Harbinger now ends a follower's combat the way the game ends its own fights.** It hands the game its own end-combat message, and the game runs it at its own safe point in the frame. Nothing in Harbinger ends combat from a combat update any more, and that is now a written rule.

@@ -400,7 +400,7 @@ namespace {
                 apmf::input::Register();
                 apmf::input::LogHelp();          // no-op unless the surface actually armed
             } else {
-                spdlog::warn("[input] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 (VR included) -- hooks "
+                spdlog::warn("[input] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (VR included) -- hooks "
                              "refused, input test surface NOT armed.",
                              REL::Module::get().version().string("."));
             }
@@ -605,13 +605,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
         const auto game     = REL::Module::get().version();
         const bool placed   = apmf::allowance::RuntimeSupported();
         if (placed) {
-            spdlog::info("[runtime] {}: SUPPORTED (exactly 1.6.1170, 1.5.97 or 1.7.104) -- cast-classify open, "
+            spdlog::info("[runtime] {}: SUPPORTED (exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104) -- cast-classify open, "
                          "group-C open, equip-sink open{}",
                          game.string("."),
                          apmf::allowance::IsRuntime1_7_104() ? " (1.7.104: AE ids through the CommonLibSSE-NG fork's MIT id "
                                                                "table, each seat proven on this build)" : "");
         } else {
-            spdlog::error("[runtime] {}: NOT SUPPORTED (only exactly 1.6.1170, 1.5.97 and 1.7.104 are) -- every "
+            spdlog::error("[runtime] {}: NOT SUPPORTED (only exactly 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 are) -- every "
                           "runtime-dependent seat is REFUSED; cast-classify gated, group-C gated, equip-sink gated",
                           game.string("."));
         }

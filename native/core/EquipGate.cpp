@@ -251,13 +251,13 @@ namespace apmf::equipgate {
             const char* why = nullptr;
             REL::Relocation<std::uintptr_t> lv{
                 RE::VTABLE_CombatInventoryItemMagicT_CombatInventoryItemMagic_CombatMagicCasterLight_[0] };
-            const bool ae = REL::Module::get().version() == REL::Version{ 1, 6, 1170, 0 };
+            const bool ae = allowance::IsRuntimeAE1_6();
             const bool se = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97);
             if (!ae && !se) {
                 why = allowance::IsRuntime1_7_104()
                           ? "1.7.104: the Light check and the darkness test have no row in the fork's MIT id table (refused "
                             "by design, the call site is known: 0x836750 +0xC6)"
-                          : "the runtime is not exactly 1.6.1170 or 1.5.97";
+                          : "the runtime is not exactly 1.6.1170, 1.6.1179 or 1.5.97";
             } else if (GetPrivateProfileIntA("AiCastSeats", "EnableScoreSteer", 1, "Data/SKSE/Plugins/APMF.ini") == 0) {
                 why = "[AiCastSeats] EnableScoreSteer=0 (the switch of the claimed-spell lift this completes)";
             } else if (!g_orig.contains(lv.address())) {
@@ -350,7 +350,17 @@ namespace apmf::equipgate {
                     default:       return "unknown";
                 }
             }
-            if (!onAE1170) return "unlabelled (call-site table is 1.6.1170 / 1.7.104 only)";
+            if (allowance::IsRuntime1_6_1179()) {   // GOG: 44868 (0x811F00) and 44899 (0x815600) are the same bodies, moved
+                switch (a_rva) {
+                    case 0x811f00: return "pre-loop";
+                    case 0x815d22:
+                    case 0x815f68:
+                    case 0x8164a0:
+                    case 0x8166e2: return "selector";
+                    default:       return "unknown";
+                }
+            }
+            if (!onAE1170) return "unlabelled (call-site table is 1.6.1170 / 1.6.1179 / 1.7.104 only)";
             switch (a_rva) {
                 case 0x80fcd0: return "pre-loop";
                 case 0x813af2:
@@ -893,8 +903,8 @@ namespace apmf::equipgate {
             return;
         }
         if (!allowance::RuntimeSupported()) {   // G1: exact build, never the 1.6 path by bucket
-            spdlog::error("[t2a] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 -- the CombatInventoryItem "
-                          "CheckShouldEquip slot and the objects[] read are verified on those three only; "
+            spdlog::error("[t2a] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 -- the CombatInventoryItem "
+                          "CheckShouldEquip slot and the objects[] read are verified on those four only; "
                           "CheckShouldEquip allowance NOT installed (REFUSED).",
                           REL::Module::get().version().string("."));
             return;

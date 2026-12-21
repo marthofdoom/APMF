@@ -835,7 +835,7 @@ namespace {
         if (!g_gaitVerified) {
             if (want != 0xFFFFFFFFu) {
                 spdlog::error("[travel-gait] 0x{} declared gait {} NOT applied -- the running build ({}) is not one the "
-                              "package speed path was read on (1.6.1170 / 1.5.97 / 1.7.104). The leg walks at the record's "
+                              "package speed path was read on (1.6.1170 / 1.6.1179 / 1.5.97 / 1.7.104). The leg walks at the record's "
                               "authored speed, and GetTravelLegState reports speed = none.",
                               Hex(a_id), SpeedName(want), REL::Module::get().version().string("."));
             }
@@ -2635,7 +2635,7 @@ namespace apmf::travel {
             return;
         }
         if (!apmf::allowance::RuntimeSupported()) {   // G1: ch.9's 0x49 seat refuses off the exact pair
-            g_notInstalledReason.store("runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104 (ch.9's 0x49 seat is "
+            g_notInstalledReason.store("runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (ch.9's 0x49 seat is "
                                        "refused there, so travel has no delivery mechanism)",
                                        std::memory_order_release);
             spdlog::error("[travel] NOT installed -- {} (running {}).",
@@ -2696,20 +2696,18 @@ namespace apmf::travel {
         // (0x491340), the movement reader (0x482800) and the running-ActorPackage pick
         // (0x70F590) are identical there, as are the gate probe's three calls.
         const auto game  = REL::Module::get().version();
-        const bool exact = game == REL::Version{ 1, 6, 1170, 0 } || game == REL::Version{ 1, 5, 97, 0 } ||
-                           apmf::allowance::IsRuntime1_7_104();
+        const bool exact = apmf::allowance::RuntimeSupported();
         g_gaitVerified   = exact;
         spdlog::info("[travel-gait] {} -- authored record speed {} (flag 0x2000 {}). A leg with kTravel_SpeedSet "
                      "writes its own gait into its record before the package is offered.",
-                     exact ? "gait ARMED" : "gait NOT armed (this build is not 1.6.1170 / 1.5.97 / 1.7.104; a declared gait is "
+                     exact ? "gait ARMED" : "gait NOT armed (this build is not 1.6.1170 / 1.6.1179 / 1.5.97 / 1.7.104; a declared gait is "
                                             "refused by name per leg)",
                      g_pkg[0] ? SpeedName(g_authoredSpeed[0]) : "?", g_pkg[0] && g_authoredPrefSpeed[0] ? "set" : "clear");
 
         // PASSIVE OnPackageEnd SINK (DONE-WHILE-WALKING): the payload layout was verified on 1.6.1170,
         // 1.5.97 and 1.7.104 (see TESPackageEvent above), so it arms on exactly those, with the holder's
         // GetSingleton verified by the mit-3.7 self-check. Never changes behaviour.
-        if (game == REL::Version{ 1, 6, 1170, 0 } || game == REL::Version{ 1, 5, 97, 0 } ||
-            apmf::allowance::IsRuntime1_7_104()) {
+        if (exact) {
             const bool holderOk = apmf::allowance::SeatVerified(
                 REL::Relocation<std::uintptr_t>{ RELOCATION_ID(14108, 14298) }.address(),
                 "Travel.ScriptEventSourceHolder.GetSingleton");
@@ -2725,13 +2723,13 @@ namespace apmf::travel {
                                       : "the mit-3.7 self-check refused ScriptEventSourceHolder::GetSingleton");
             }
         } else {
-            spdlog::info("[travel-leg] OnPackageEnd sink NOT armed -- the event layout was verified on 1.6.1170, 1.5.97 and 1.7.104 only.");
+            spdlog::info("[travel-leg] OnPackageEnd sink NOT armed -- the event layout was verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only.");
         }
 
         // ABI v12 PASSIVE GATE PROBE: arms only when every engine address it calls verifies
         // on an exact build. A refusal leaves travel itself untouched.
         if (!exact) {
-            spdlog::warn("[travel-gate] probe NOT armed -- runtime {} is not verified (only 1.6.1170, 1.5.97 and 1.7.104 are).",
+            spdlog::warn("[travel-gate] probe NOT armed -- runtime {} is not verified (only 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 are).",
                          game.string("."));
         } else {
             bool verified = apmf::allowance::SeatVerified(

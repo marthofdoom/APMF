@@ -517,7 +517,7 @@ namespace apmf::attackselect {
         const char* why = nullptr;
         const RtSpec* rt = nullptr;
         if (REL::Module::IsVR()) why = "VR runtime";
-        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         else if (GetPrivateProfileIntA("AttackSelect", "bAttackSelect", 1, kIni) == 0) why = "[AttackSelect] bAttackSelect=0";
         if (!why) {
             rt = apmf::allowance::IsRuntime1_7_104()                       ? &k17
@@ -596,7 +596,7 @@ namespace apmf::attackselect {
         spdlog::info("[ch.18] attack-selection seat installed on {}: StartAttack (RVA 0x{:X}) +0x{:X} -> the weight "
                      "function (RVA 0x{:X}), context in {}. Observe-only: {}. A denied attack class of a claimed actor "
                      "gets weight 0 in the engine's own draw; every other candidate and actor is untouched.",
-                     rt->name, fn - base, rt->siteOff, wfn - base, rt == &kSE ? "r12" : "r13",
+                     apmf::allowance::RuntimeLabel(rt->name), fn - base, rt->siteOff, wfn - base, rt == &kSE ? "r12" : "r13",
                      g_iniObserve ? "yes ([AttackSelect] bObserveOnly=1)" : "no");
     }
 

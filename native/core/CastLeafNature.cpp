@@ -481,7 +481,7 @@ namespace apmf::castleafnature {
         if (g_installed.exchange(true)) return;
         const char* why = nullptr;
         if (REL::Module::IsVR()) why = "VR runtime";
-        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+        else if (!apmf::allowance::RuntimeSupported()) why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         else if (GetPrivateProfileIntA("CombatAction", "bHostileOnlyOffense", 1, kIni) == 0)
             why = "[CombatAction] bHostileOnlyOffense=0";
         if (why) {

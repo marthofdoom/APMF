@@ -4,6 +4,13 @@ Updated 2026-11-17 (ch.33 owed refresh branch `fix/ch33-refresh-retry` first, th
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## FEATURE 2026-12-20 -- Skyrim 1.6.1179.0 (GOG), branch `release/0.20.6`, NOT merged, NOT run on a GOG install
+
+Cut from v0.20.5. Every seat that opens on 1.6.1170 opens on exactly 1.6.1179.0, with its own 312-row self-check table. No ABI, seat or INI
+change. Proven by comparing the two executables (`tools/verified_addresses/prove_1179.py`, `Docs/VERIFIED-ADDRESSES.md`
+"1.6.1179 (GOG) proof"). The tables for 1.6.1170, 1.5.97 and 1.7.104 are byte-identical. Field observable on GOG:
+`[runtime] 1.6.1179.0: SUPPORTED` and `[selfcheck] ... 312/312 verified`.
+
 ## FIX 2026-11-17 -- ch.33: THE ENGINE REFRESH IS OWED UNTIL IT LANDS, branch `fix/ch33-refresh-retry`, NOT merged, NOT field run
 
 **Field failure (Deck, 1.6.1170, MFO `_evidence/deck-run-1117d/APMF.log` 15:30:56 to 15:31:40, again in `deck-run-1117b-full`

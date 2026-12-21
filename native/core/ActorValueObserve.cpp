@@ -238,9 +238,9 @@ namespace apmf::avobserve {
         const int   mode = static_cast<int>(GetPrivateProfileIntA("ActorValueObserve", "iActorValueSeat", 1, kIni));
         const char* why  = nullptr;
         if (REL::Module::IsVR()) {
-            why = "VR runtime (the ActorValueOwner vtable row is verified on 1.6.1170, 1.5.97 and 1.7.104 only)";
+            why = "VR runtime (the ActorValueOwner vtable row is verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)";
         } else if (!apmf::allowance::RuntimeSupported()) {
-            why = "runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+            why = "runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         } else if (mode == 0) {
             why = "[ActorValueObserve] iActorValueSeat=0 in Data/SKSE/Plugins/APMF.ini";
         } else if (mode != 1) {

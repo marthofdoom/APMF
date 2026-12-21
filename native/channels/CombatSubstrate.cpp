@@ -2969,7 +2969,7 @@ namespace apmf::combatsubstrate {
         if (IniInt("CombatSubstrate", "bCombatSubstrate", 1) == 0) {
             why = "[CombatSubstrate] bCombatSubstrate=0 (set in APMF.ini: the substrate is switched off)";
         } else if (REL::Module::IsVR() || !apmf::allowance::RuntimeSupported()) {
-            why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+            why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         } else if (!apmf::reentrydeny::Installed()) {
             why = "the ch.22 slot-0x99 seat is not installed (the anchor refusal rides it; [CombatReentryDeny] "
                   "bCombatReentryDeny=0 refuses the substrate too)";
@@ -2977,7 +2977,7 @@ namespace apmf::combatsubstrate {
             why = "the anchor-target refusal is not installed on ch.22's seat (its call-site row or the rdi stub)";
         } else if (!apmf::combatentry::hold::StopCombatAvailable()) {
             why = "the held engagement's ranked StopCombat is not available ([EngagementHold] bEngagementHold=0, a "
-                  "runtime other than exactly 1.6.1170 / 1.5.97 / 1.7.104, its Character vtable row refused, or the "
+                  "runtime other than exactly 1.6.1170 / 1.6.1179 / 1.5.97 / 1.7.104, its Character vtable row refused, or the "
                   "StopCombat ops are unavailable, see the [combatops] line): the real-combat drop ends an EMPTY "
                   "fight through it (marth 2026-10-13) and every close's StopCombat goes through them (H1), so "
                   "the substrate needs it";
@@ -3023,7 +3023,7 @@ namespace apmf::combatsubstrate {
                 g_musicDeny    = false;
                 g_musicDenyOff = "[CombatSubstrate] bSubstrateMusicDeny=0 in APMF.ini";
             } else if (!apmf::allowance::RuntimeSupported()) {
-                why = "the music deny's engine functions are verified on exactly 1.6.1170, 1.5.97 and 1.7.104 only";
+                why = "the music deny's engine functions are verified on exactly 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only";
             } else {
                 const auto lockW = REL::Relocation<std::uintptr_t>{ RE::Offset::BSReadWriteLock::LockForWrite }.address();
                 bool       ok    = apmf::allowance::SeatVerified(lockW, "CommonLib.BSReadWriteLock.LockForWrite");
@@ -3047,7 +3047,7 @@ namespace apmf::combatsubstrate {
                     ok = apmf::allowance::SeatVerified(pt, "Substrate.CombatManager.MusicPlayTest.1_7_104") &&
                          BytesAt17(pt, kPlayTest, "Substrate.CombatManager.MusicPlayTest.1_7_104") && ok;
                 } else {
-                    const bool ae  = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170);
+                    const bool ae  = apmf::allowance::IsRuntimeAE1_6();
                     const auto upd = REL::Relocation<std::uintptr_t>{ RELOCATION_ID(43481, 44703) }.address();
                     const auto spt = REL::Relocation<std::uintptr_t>{ RELOCATION_ID(45588, 46888) }.address();
                     ok = apmf::allowance::SeatVerified(upd + (ae ? 0x30 : 0x2B), "Substrate.CombatGroup.MusicWriteLock") && ok;
