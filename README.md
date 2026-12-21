@@ -1,7 +1,7 @@
 # AI Package Management Framework (APMF)
 
 APMF ("Harbinger") is an SKSE framework for Skyrim on Windows. Its cast seats
-open on **Anniversary Edition 1.6.1170**, **Special Edition 1.5.97** and **1.7.104** (Steam), behind
+open on **Anniversary Edition 1.6.1170**, **1.6.1179** (GOG), **Special Edition 1.5.97** and **1.7.104** (Steam), behind
 exact-version gates that refuse any other build by name, and VR is refused
 outright. (This line said AE only until v0.9.5, which placed the verified 1.5.97
 values.) It's a scalpel, not a takeover. A mod claims exactly the facet of an
@@ -154,11 +154,14 @@ Full design is in [design.md](design.md).
 
 ## Requirements
 
-- Skyrim on **Windows**: Anniversary Edition **1.6.1170**, Special Edition **1.5.97**, or
-  **1.7.104** (Steam). Every hook and every engine value Harbinger uses was checked on
-  each of these three builds, and each opens on all three. Any other build is refused
-  by name, including a 1.6.x that isn't 1170, so nothing runs unverified. VR is refused
+- Skyrim on **Windows**: Anniversary Edition **1.6.1170**, the GOG build **1.6.1179**,
+  Special Edition **1.5.97**, or **1.7.104** (Steam). Every hook and every engine value
+  Harbinger uses was checked on each of these builds. Any other build is refused
+  by name, including a 1.6.x that isn't 1170 or 1179, so nothing runs unverified. VR is refused
   at install throughout.
+- **1.6.1179 (GOG)** needs the Address Library for that version
+  (`versionlib-1-6-1179-0.bin`) and the GOG build of SKSE 2.2.6. Support was proven by
+  comparing the GOG executable with the 1.6.1170 one. It has not been run on a GOG install.
 - On **1.7.104** there is no Address Library, and none is needed. The id table for
   1.7.104 is built into Harbinger's DLL by the CommonLibSSE-NG fork it is built on,
   so there is nothing extra to download or install.

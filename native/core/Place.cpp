@@ -292,7 +292,7 @@ namespace apmf::place {
     void Install() {
         if (g_installed.load(std::memory_order_relaxed)) return;
         if (REL::Module::IsVR()) {
-            g_reason.store("VR runtime (MoveTo_Impl was read on 1.6.1170, 1.5.97 and 1.7.104 only)");
+            g_reason.store("VR runtime (MoveTo_Impl was read on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)");
             spdlog::warn("[place] NOT installed -- {}.", g_reason.load());
             return;
         }
@@ -300,7 +300,7 @@ namespace apmf::place {
         // three: StopInteractingQuick then the actor relocation; the handle read on the player branch only).
         // Never a family test.
         if (!apmf::allowance::RuntimeSupported()) {
-            g_reason.store("runtime not verified for placement (only 1.6.1170, 1.5.97 and 1.7.104 are)");
+            g_reason.store("runtime not verified for placement (only 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 are)");
             spdlog::warn("[place] NOT installed -- {} (running {}).", g_reason.load(),
                          REL::Module::get().version().string("."));
             return;

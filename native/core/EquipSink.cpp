@@ -1460,13 +1460,13 @@ namespace apmf::equipsink {
         // callers (AE 16104 / 52410 twins, absent from that table) classify to a different
         // Unknown(<id>) than on 1.6.1170 -- a log id only, kEngine either way.
         const auto ver      = REL::Module::get().version();
-        const bool onAE1170 = ver == REL::Version{ 1, 6, 1170, 0 };
+        const bool onAE1170 = allowance::IsRuntimeAE1_6();   // 1.6.1170 or 1.6.1179
         const bool onSE597  = ver == REL::Version{ 1, 5, 97, 0 };
         const bool on17104  = allowance::IsRuntime1_7_104();
         if (!onAE1170 && !onSE597 && !on17104) {
-            g_notInstalledReason.store("runtime gated (not 1.6.1170 / 1.5.97 / 1.7.104)", std::memory_order_release);
+            g_notInstalledReason.store("runtime gated (not 1.6.1170 / 1.6.1179 / 1.5.97 / 1.7.104)", std::memory_order_release);
             spdlog::warn("[apmf][equip-sink] runtime {} gated -- the two worker call sites and their frame "
-                         "depths are disassembly-verified on 1.6.1170, 1.5.97 and 1.7.104 only; seat NOT installed "
+                         "depths are disassembly-verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only; seat NOT installed "
                          "(kIntent_EquipAuthority claims are REFUSED on this runtime: seat not installed).",
                          ver.string("."));
             return;

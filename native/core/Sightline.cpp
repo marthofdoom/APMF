@@ -922,9 +922,9 @@ namespace apmf::sightline {
         if (g_installTried.exchange(true)) return;
         const char* why = nullptr;
         if (REL::Module::IsVR()) {
-            why = "VR runtime (the ray's calls are verified on 1.6.1170, 1.5.97 and 1.7.104 only)";
+            why = "VR runtime (the ray's calls are verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)";
         } else if (!apmf::allowance::RuntimeSupported()) {
-            why = "runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+            why = "runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         } else if (GetPrivateProfileIntA("Sightline", "bOwnLineOfSight", 1, kIni) == 0) {
             why = "[Sightline] bOwnLineOfSight=0 in Data/SKSE/Plugins/APMF.ini";
         } else {

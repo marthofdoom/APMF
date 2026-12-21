@@ -1125,7 +1125,7 @@ namespace apmf::castproxy {
                 } else {
                     spdlog::error("[castproxy] save sweep: 0x{} \"{}\" STILL references a pool form after DeselectSpell + "
                                   "RemoveSpell ({}), and the direct repair is refused on this runtime (offsets proven on "
-                                  "1.6.1170 / 1.5.97 / 1.7.104 only) -- THE SAVE WILL HOLD A RUNTIME FORM.",
+                                  "1.6.1170 / 1.6.1179 / 1.5.97 / 1.7.104 only) -- THE SAVE WILL HOLD A RUNTIME FORM.",
                                   apmf::log::Hex(actor->GetFormID()), name ? name : "", left.Text());
                 }
             }
@@ -1279,7 +1279,7 @@ namespace apmf::castproxy {
             if (!s_said) {
                 s_said = true;
                 spdlog::warn("[castproxy] load repair REFUSED on this runtime: the actor / process member offsets are proven "
-                             "on 1.6.1170, 1.5.97 and 1.7.104 only. A save holding a runtime form in a hand is not "
+                             "on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only. A save holding a runtime form in a hand is not "
                              "repaired here.");
             }
             return;

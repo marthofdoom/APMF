@@ -458,7 +458,7 @@ namespace apmf::castseats {
         apmf::fireonce::Ledger   g_fo;     // guarded by g_foMx
         std::atomic<bool>        g_foArmed{ false };
         std::atomic<const char*> g_foWhyNot{ "the ch.8b cast seats are not installed (before kDataLoaded, VR, or not "
-                                             "exactly 1.6.1170, 1.5.97 or 1.7.104)" };
+                                             "exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104)" };
         constexpr std::size_t    kFoPruneAt = 64;
         // An ENDED claim's record counts as the fire only this long after its last YES: the longest window plus the
         // cast that YES began.
@@ -1023,8 +1023,8 @@ namespace apmf::castseats {
             return;
         }
         if (!allowance::RuntimeSupported()) {   // G1: exact build, never the 1.6 path by bucket
-            spdlog::error("[ch.8b seats] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 -- the CombatMagicCaster "
-                          "slot indices and the aim +0x30 override are verified on those three only; the engine "
+            spdlog::error("[ch.8b seats] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 -- the CombatMagicCaster "
+                          "slot indices and the aim +0x30 override are verified on those four only; the engine "
                           "cast seats were NOT installed (REFUSED). A kIntent_Cast claim stays a pure "
                           "arbitration+deny claim (the AI casts its own choice).",
                           REL::Module::get().version().string("."));

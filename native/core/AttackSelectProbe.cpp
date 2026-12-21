@@ -509,7 +509,7 @@ namespace apmf::atkprobe {
             return;
         }
         if (!allowance::RuntimeSupported()) {
-            spdlog::error("[atk-sel] runtime {} is not exactly 1.6.1170, 1.5.97 or 1.7.104 -- NOT armed (REFUSED).",
+            spdlog::error("[atk-sel] runtime {} is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 -- NOT armed (REFUSED).",
                           REL::Module::get().version().string("."));
             return;
         }

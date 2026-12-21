@@ -538,9 +538,9 @@ namespace apmf::combatentry {
 
         const char* why = nullptr;
         if (REL::Module::IsVR()) {
-            why = "VR runtime (StartCombat is verified on 1.6.1170, 1.5.97 and 1.7.104 only)";
+            why = "VR runtime (StartCombat is verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)";
         } else if (!apmf::allowance::RuntimeSupported()) {   // F2b: 1.7.104 proven (StartCombat 38561 identical)
-            why = "runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104 (StartCombat is verified on those three only)";
+            why = "runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (StartCombat is verified on those four only)";
         } else if (GetPrivateProfileIntA("CombatEntry", "bCombatEntry", 1, kIni) == 0) {
             why = "[CombatEntry] bCombatEntry=0 in Data/SKSE/Plugins/APMF.ini";
         } else if (!apmf::allowance::SeatVerified(
@@ -1395,7 +1395,7 @@ namespace apmf::combatentry::hold {
         if (REL::Module::IsVR()) {
             why = "VR runtime";
         } else if (!exact) {
-            why = "the runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104";
+            why = "the runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104";
         } else if (GetPrivateProfileIntA("EngagementHold", "bTargetKnowledge", 1, kIni) == 0) {
             why = "[EngagementHold] bTargetKnowledge=0";
         }

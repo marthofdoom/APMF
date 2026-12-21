@@ -157,7 +157,7 @@ namespace apmf {
     // Any thread (an atomic read and an exact-version compare).
     static const char* NoDrainReason() {
         if (!apmf::allowance::RuntimeSupported())
-            return "unsupported runtime (only exactly 1.6.1170, 1.5.97 and 1.7.104 are)";
+            return "unsupported runtime (only exactly 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 are)";
         return apmf::hook::RefusedReason();
     }
     static Handle RefuseNoDrain(RE::FormID actor, const char* what, const char* why) {
@@ -253,7 +253,7 @@ namespace apmf {
                 const char*   why     = nullptr;
                 std::uint32_t whyCode = APMF_API::kServeRefusal_BadRequest;   // ABI v35 (CanServe)
                 if (!apmf::poscast::MarkersSupported()) {
-                    why = "XMarker placement is not available (VR, a runtime other than 1.6.1170 / 1.5.97 / 1.7.104, or "
+                    why = "XMarker placement is not available (VR, a runtime other than 1.6.1170 / 1.6.1179 / 1.5.97 / 1.7.104, or "
                           "before kDataLoaded)";
                     whyCode = APMF_API::kServeRefusal_NotInstalled;
                 } else if (param->form != 0)

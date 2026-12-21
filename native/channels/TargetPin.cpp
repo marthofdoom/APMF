@@ -984,9 +984,9 @@ namespace apmf::targetpin {
 
     // The gates shared by both install steps; nullptr = open.
     const char* RefusedWhy() {
-        if (REL::Module::IsVR()) return "VR runtime (the seats are verified on 1.6.1170, 1.5.97 and 1.7.104 only)";
+        if (REL::Module::IsVR()) return "VR runtime (the seats are verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)";
         if (!apmf::allowance::RuntimeSupported())   // F2b: 1.7.104 proven (selectors, 0xE4, CombatGroup)
-            return "runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104 (the seats are verified on those three only)";
+            return "runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104 (the seats are verified on those four only)";
         if (GetPrivateProfileIntA("TargetPin", "bTargetPin", 1, kIni) == 0)
             return "[TargetPin] bTargetPin=0 in Data/SKSE/Plugins/APMF.ini";
         return nullptr;

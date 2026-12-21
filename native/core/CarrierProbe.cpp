@@ -611,7 +611,7 @@ namespace apmf::carrierprobe {
 
     namespace {
         // F1: the AI clock's address from the Script caster's own NotifyStopCast body (movss xmm0, [rip+disp] at fn+0x0D),
-        // cross-checked against the address read per runtime (1.6.1170 0x319B05C, 1.5.97 0x2F3A644, 1.7.104 0x324430C).
+        // cross-checked against the address read per runtime (1.6.1170 0x319B05C, 1.6.1179 0x319C47C, 1.5.97 0x2F3A644, 1.7.104 0x324430C).
         // 0 = refused (logged by name).
         std::uintptr_t ReadStopCastClock(std::uintptr_t a_fn) {
             const auto     base   = REL::Module::get().base();
@@ -620,6 +620,7 @@ namespace apmf::carrierprobe {
             std::memcpy(b, reinterpret_cast<const void*>(insn), sizeof(b));
             const auto     clock  = static_cast<std::uintptr_t>(DecodeRipMovssLoad(b, insn));
             const std::uintptr_t want = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170) ? 0x319B05C :
+                                        allowance::IsRuntime1_6_1179()                     ? 0x319C47C :
                                         REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97)   ? 0x2F3A644 :
                                         allowance::IsRuntime1_7_104()                      ? 0x324430C : 0;
             if (clock == 0) {
@@ -644,7 +645,7 @@ namespace apmf::carrierprobe {
             return;
         }
         if (REL::Module::IsVR() || !allowance::RuntimeSupported()) {
-            spdlog::warn("[carrier probe] runtime {} -- read on 1.6.1170, 1.5.97 and 1.7.104 only; probe REFUSED.",
+            spdlog::warn("[carrier probe] runtime {} -- read on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only; probe REFUSED.",
                          REL::Module::get().version().string("."));
             return;
         }
@@ -684,6 +685,7 @@ namespace apmf::carrierprobe {
         // (read for package P: blackboard(controller+0x18).Set(timer key, {AI clock now, the item effect's aiDelayTimer})).
         // Anything else in the slot (another module, a different layout) refuses the timer seat by name.
         const std::uintptr_t want = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_6_1170) ? 0x823080 :
+                                    allowance::IsRuntime1_6_1179()                     ? 0x825300 :
                                     REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97)   ? 0x786C30 :
                                     allowance::IsRuntime1_7_104()                      ? 0x838570 : 0;
         REL::Relocation<std::uintptr_t> casterVt{ RE::VTABLE_CombatMagicCasterScript[0] };

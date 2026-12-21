@@ -4,6 +4,13 @@ Updated 2026-12-08 (bound bow branch `fix/boundbow-skill-gate` first; 2026-11-24
 shipped, what's probe-gated, what's next. Keep this current in the SAME change as any
 build/finding/workflow change.
 
+## FEATURE 2026-12-20 -- Skyrim 1.6.1179.0 (GOG), branch `feat/gog-1179`, NOT merged, NOT run on a GOG install
+
+The port of `release/0.20.6` to main. Every seat that opens on 1.6.1170 opens on exactly 1.6.1179.0, with its own 322-row self-check table. No ABI, seat or INI
+change. Proven by comparing the two executables (`tools/verified_addresses/prove_1179.py`, `Docs/VERIFIED-ADDRESSES.md`
+"1.6.1179 (GOG) proof"). The tables for 1.6.1170, 1.5.97 and 1.7.104 are byte-identical. Field observable on GOG:
+`[runtime] 1.6.1179.0: SUPPORTED` and `[selfcheck] ... 322/322 verified`.
+
 ## HEAD OF WORK 2026-12-15 -- BOUND BOW BATCH: CLAIM PRODUCT ADMISSION, CHARGE GUARD, PROSPECTIVE ATTACK MIX (0.21.0, ABI unchanged), branch `feat/bound-bow`, NOT merged, NOT field run
 Plan MFO `origin/plan/bound-bow:Docs/research/2026-12/bound-bow-plan.md` (62f4b1a9), marth rulings 2026-12-15 Q1 = A (MFO side), Q2 = A, Q3 = A (W = 20).
 Agentlog `_agentlogs/apmf/bound-bow.md`. Opus author; an Opus tier-3 review is next.

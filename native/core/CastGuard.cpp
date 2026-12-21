@@ -643,9 +643,9 @@ namespace apmf::castguard {
         if (const char* why = selfblast::Install())
             spdlog::warn("[ch.25] self blast party hold NOT armed -- {}. kCastGuard_SelfBlastParty claims are REFUSED.", why);
         if (REL::Module::IsVR()) {
-            g_notArmedReason.store("VR runtime (the hostility call is verified on 1.6.1170, 1.5.97 and 1.7.104 only)");
+            g_notArmedReason.store("VR runtime (the hostility call is verified on 1.6.1170, 1.6.1179, 1.5.97 and 1.7.104 only)");
         } else if (!allowance::RuntimeSupported()) {
-            g_notArmedReason.store("this runtime is not exactly 1.6.1170, 1.5.97 or 1.7.104");
+            g_notArmedReason.store("this runtime is not exactly 1.6.1170, 1.6.1179, 1.5.97 or 1.7.104");
         } else if (!allowance::SeatVerified(
                        REL::Relocation<std::uintptr_t>{ RELOCATION_ID(36537, 37537) }.address(),
                        "CastGuard.IsHostileToActor (the SpaceQuery.IsHostileToActor row)")) {
