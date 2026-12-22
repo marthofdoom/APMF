@@ -13,6 +13,21 @@ change. Proven by comparing the two executables (`tools/verified_addresses/prove
 "1.6.1179 (GOG) proof"). The tables for 1.6.1170, 1.5.97 and 1.7.104 are byte-identical. Field observable on GOG:
 `[runtime] 1.6.1179.0: SUPPORTED` and `[selfcheck] ... 322/322 verified`.
 
+## HEAD OF WORK 2026-12-22 -- THE BOW THAT STOPS (S1) AND THE REFUSED STAFF (S2), branch `fix/bow-ammo-and-denied-staff`, NOT field run
+Plan `Docs/research/2026-12/deny-sneak-bow-plan.md`, slice S1. Agentlog `_agentlogs/apmf/bow-ammo-denied-staff.md` (the disassembly on
+1.6.1170, 1.5.97, 1.7.104 and 1.6.1179, and the self-test spec for MFO). Field 12-22: an archer shot once and then stood with a drawn
+bow, twice, for 48 and 57 s. The ch.17 pass equipped the declared arrows with count 1. `equipsink::EquipCountFor` now gives the carried stack at
+every Harbinger equip call. **Look for in a field log:** the arrow's `[apmf][equip-auth] ... -> equip 0x... count=N` with N > 1, and more
+than one shot after it. **Wrong if** N > 1 and he still fires once: then the plan's passive probe (1.4, not built) is the next step. An
+arrow stack an old save already wears as ONE still fires once (the pass skips a worn item) until the next declaration puts the rest on.
+**S2.** Field 12-22: a staff on the item deny list was chosen by the combat AI and refused at the sink 399 times, every 2.04 s, while the
+follower stood still. The 15 staff item classes sit on EquipGate's seat, which never asked ch.17. It asks now, first
+(`handblock::SelectionDenied`, `[HandBlock] bStaffAsksEquipDeny=1`). **Look for:** `[handblock] the staff deny at selection is ON` at
+start, `[equipauth 0x0F] ... CheckShouldEquip Staff ... -> NO (... on the item deny list)`, no `path=CombatNode ... verdict=deny` for that
+staff beyond one per change of the list, and no `[equip sink] LOOP`. **Wrong if** the sink still denies it with the seat answering NO (a
+sixth call site), or he still idles with no deny at all (then the staff was not why). Which item classes ask: `Docs/HOOK-SITE-COVERAGE.md`
+1b, checked by `tools/item_road_census.py`. Scrolls and ammo are open: APMF-B344, APMF-B345.
+
 ## HEAD OF WORK 2026-12-21 -- MOVEMENT PROBES P4 / P5 / P6 (passive, `[Probe] bMoveProbe`), branch `feat/move-probes-1221`, merged to main 2026-12-22, NOT field run
 Agentlog `_agentlogs/apmf/move-probes-1221.md`. No seat, no ABI, no INI key. Questions for the next field run (Deck INI has the switch on):
 why is a path to the ordered point refused (`[moveprobe P5] ... TRAVEL REFUSED`: the controller's answer before the update), is a refused path

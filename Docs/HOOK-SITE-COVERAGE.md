@@ -164,6 +164,30 @@ Not a hook site (checked and ruled out): `native/core/NativeBitProbe.cpp` only t
 mention is a comment documenting what `TESObjectREFR::HasLineOfSight` (an ordinary already-bound
 CommonLib member call) resolves to internally — MFO never hooks it, just calls it.
 
+### 1b. Combat item roads: which combat items ask the ch.17 deny at selection (2026-12-22)
+
+The combat AI picks what goes in a hand from its `CombatInventoryItem` objects. `CheckShouldEquip` (slot 0x0F) is
+the selection gate: a NO there and the item is never planned. A class without a seat at 0x0F, or whose seat does
+not ask, is a road on which a denied item is still chosen and only the equip sink refuses it. 80 concrete classes
+on each of 1.6.1170, 1.5.97, 1.7.104 and 1.6.1179. This table is the one place for that answer.
+`tools/item_road_census.py` reads it, walks the RTTI of each executable and fails when a class has no row, a count
+is off, a seat does not register the class, a seat that should ask the reader does not, or a runtime refuses a seat.
+
+<!-- ITEM-ROADS BEGIN (read by tools/item_road_census.py) -->
+| Item class | Classes | 0x0F seat | Asks ch.17 | State |
+|---|---|---|---|---|
+| Melee | 1 | `HandBlock.cpp` | yes | weapons and the unarmed item |
+| Ranged | 1 | `HandBlock.cpp` | yes | bows and crossbows. The ammo rides on this item (+0x30) and is not asked: backlog APMF-B345 |
+| Shield | 1 | `HandBlock.cpp` | yes | |
+| OneHandedBlock | 1 | `HandBlock.cpp` | yes | |
+| Torch | 1 | `HandBlock.cpp` | yes | |
+| Staff | 15 | `EquipGate.cpp` | yes | since 2026-12-22 (`handblock::SelectionDenied`, `[HandBlock] bStaffAsksEquipDeny`) |
+| Magic | 15 | `EquipGate.cpp` | no | a spell in a hand. Not a ch.17 form: ch.8, ch.8b, ch.15 and the skill gate answer it |
+| Scroll | 15 | none | no | not a ch.17 form, but the sink's held hand rule can refuse one after it was chosen: backlog APMF-B344 |
+| Potion | 15 | `PotionAllowance.cpp` | no | not a ch.17 form: ch.30 answers it |
+| Shout | 15 | none | no | no item deny exists for a shout or a power (ch.14 arbitrates) |
+<!-- ITEM-ROADS END -->
+
 ---
 
 ## 2. CommonLib binding requests (stream 1 — file at `CharmedBaryon/CommonLibSSE-NG`)

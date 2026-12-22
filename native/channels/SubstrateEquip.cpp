@@ -611,8 +611,8 @@ namespace apmf::substrateequip {
                 }
                 {
                     apmf::equipsink::ApmfEquipScope scope;   // the sink logs it as APMF's own (not a bypass)
-                    mgr->EquipObject(actor, obj, xl, 1, slot, /*queue*/ true, /*force*/ false, /*sounds*/ true,
-                                     /*applyNow*/ false);
+                    mgr->EquipObject(actor, obj, xl, apmf::equipsink::EquipCountFor(actor, obj), slot, /*queue*/ true,
+                                     /*force*/ false, /*sounds*/ true, /*applyNow*/ false);
                 }
                 h.st       = ItemSt::kIssued;
                 h.issuedMs = a_now;

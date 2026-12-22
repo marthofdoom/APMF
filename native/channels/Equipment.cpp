@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/Log.h"
 #include "core/Registry.h"
+#include "core/EquipSink.h"   // EquipCountFor: the one count rule for every equip call
 #include "core/HandBlock.h"   // ch.15 weapon admission: the claimed form's hand shape (2026-10-20)
 
 // ============================================================================
@@ -96,7 +97,7 @@ namespace {
             if (auto it = m_prev.find(id); it != m_prev.end()) {
                 if (actor && it->second) {   // engine write only when the actor is live
                     if (auto* eqm = RE::ActorEquipManager::GetSingleton()) {
-                        eqm->EquipObject(actor, it->second);
+                        eqm->EquipObject(actor, it->second, nullptr, apmf::equipsink::EquipCountFor(actor, it->second));
                         spdlog::info("[ch.15] 0x{} re-equipped weapon 0x{}.", apmf::log::Hex(id), apmf::log::Hex(it->second->GetFormID()));
                     }
                 }

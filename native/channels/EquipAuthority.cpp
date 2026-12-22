@@ -611,6 +611,7 @@ namespace {
             // The hand EQUP for the equip call: resolved and null-checked above
             // for a handed entry (never degraded to slot-less); nullptr for Default.
             const RE::BGSEquipSlot* equipSlot = declaredSlot;
+            const std::uint32_t     count     = apmf::equipsink::EquipCountFor(actor, obj);   // ammo: the carried stack
 
             {
                 // The bracket is what the seat recognises as "APMF-issued": this
@@ -618,16 +619,16 @@ namespace {
                 apmf::equipsink::ApmfEquipScope scope;
                 // ABI v25: xList names the declared instance (nullptr for an entry naming none,
                 // the v8 call). The seat sees it as EquipData's extra and admits that copy only.
-                mgr->EquipObject(actor, obj, xList, 1, equipSlot, /*queue*/ true, /*force*/ false,
+                mgr->EquipObject(actor, obj, xList, count, equipSlot, /*queue*/ true, /*force*/ false,
                                  /*sounds*/ true, /*applyNow*/ false);
             }
             ++equipped;
             ++(apmf::sources::FacetForEquipCats(competes) == apmf::sources::Facet::kEquipArmor ? equippedArmor : equippedWeapon);
             issuedNow.push_back(Issued{ form, slot, nowMs, uid });
             if (slot != APMF_API::kEquipSlot_Default) PostReadback(id, form, slot, nowMs);
-            spdlog::info("[apmf][equip-auth] actor=0x{} set={} items -> equip 0x{} '{}' hand={}{}",
+            spdlog::info("[apmf][equip-auth] actor=0x{} set={} items -> equip 0x{} '{}' hand={} count={}{}",
                          apmf::log::Hex(id), set.count, apmf::log::Hex(form), obj->GetName() ? obj->GetName() : "",
-                         SlotName(slot), uid ? " instance uid 0x" + apmf::log::Hex(uid, 4) : std::string());
+                         SlotName(slot), count, uid ? " instance uid 0x" + apmf::log::Hex(uid, 4) : std::string());
         }
         mem.lastPassMs = nowMs;
         mem.lastSig    = sig;

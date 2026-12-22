@@ -15,6 +15,7 @@
 
 #include <intrin.h>      // _ReturnAddress / _AddressOfReturnAddress (core/EquipGate.cpp precedent)
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <iterator>
@@ -274,6 +275,54 @@ namespace apmf::equipsink {
             }
             g_lastLogMs[key] = nowMs;
             return true;
+        }
+
+        // ---- LOOP TRIPWIRE (D1, 2026-12-22): the combat AI asking again and again for an item this seat refuses.
+        // The refusal must land at SELECTION (CheckShouldEquip, 0x0F). When it does not, the AI plans around the item,
+        // is refused here, and plans it again every 2 s: a follower who stands still (field 12-22, a denied staff, 399
+        // refusals). Log only: no verdict reads it. A deny that changes in the middle of a plan refuses once, below the
+        // threshold. Leaf lock, taken only for a refusal from the CombatNode path; bounded.
+        constexpr std::uint64_t kLoopWindowMs = 10000;   // more than 3 refusals inside this window is a loop
+        constexpr std::uint64_t kLoopLineMs   = 60000;   // one line per (actor, item) in this long
+        constexpr std::size_t   kLoopMax      = 256;
+        struct LoopWatch {
+            std::array<std::uint64_t, 4> at{};           // the last four refusals (ring)
+            std::uint32_t                n      = 0;     // refusals since the last line
+            std::uint32_t                next   = 0;
+            std::uint64_t                lineMs = 0;     // the last line (0 = none)
+        };
+        std::mutex                                   g_loopMx;
+        std::unordered_map<std::uint64_t, LoopWatch> g_loops;
+
+        // One more refusal. 0 = no line due, else the refusals since the last line.
+        std::uint32_t NoteLoop(RE::FormID a_actor, RE::FormID a_item, std::uint64_t a_nowMs) {
+            std::scoped_lock lk(g_loopMx);
+            if (g_loops.size() > kLoopMax) g_loops.clear();   // bounded; a restarted count beats growth
+            auto& w = g_loops[(static_cast<std::uint64_t>(a_actor) << 32) | a_item];
+            w.at[w.next] = a_nowMs;
+            w.next       = (w.next + 1) % static_cast<std::uint32_t>(w.at.size());
+            ++w.n;
+            const std::uint64_t first = w.at[w.next];         // the oldest of the last four, this one included (0 = fewer)
+            if (first == 0 || a_nowMs - first > kLoopWindowMs) return 0;
+            if (w.lineMs != 0 && a_nowMs - w.lineMs < kLoopLineMs) return 0;
+            w.lineMs = a_nowMs;
+            return std::exchange(w.n, 0u);
+        }
+
+        // The CombatInventoryItem class whose equip leaf brings this form here (Docs/HOOK-SITE-COVERAGE.md 1b). Named
+        // from the form: the sink is not given the combat item.
+        const char* CombatItemClassOf(const RE::TESBoundObject* a_obj) {
+            switch (a_obj->GetFormType()) {
+            case RE::FormType::Weapon: {
+                const auto* w = a_obj->As<RE::TESObjectWEAP>();
+                return !w ? "Melee" : w->IsStaff() ? "Staff" : (w->IsBow() || w->IsCrossbow()) ? "Ranged" : "Melee";
+            }
+            case RE::FormType::Armor:  return "Shield";
+            case RE::FormType::Light:  return "Torch";
+            case RE::FormType::Ammo:   return "Ranged, its ammo";
+            case RE::FormType::Scroll: return "Scroll";
+            default:                   return "?";
+            }
         }
 
         // ---- who asked? ----
@@ -1026,13 +1075,22 @@ namespace apmf::equipsink {
                                          : "deny (hand L held by a cast claim)";
                 callWorker = false;
             } else if (refuse) {
+                // Which deny: the item list, or the category mask (ABI v33's `itemDenied`).
+                const bool byItem = dv.itemDenied;
                 if (observe) verdict = ownerBound  ? "would-deny (the claim binds its own client)"
-                                     : deniedRoute ? "would-deny (denied category: no route is exempt)"
+                                     : deniedRoute ? (byItem ? "would-deny (on the item deny list: no route is exempt)"
+                                                             : "would-deny (denied category: no route is exempt)")
+                                     : byItem      ? "would-deny (on the item deny list)"
+                                     : dv.blacked  ? "would-deny (a denied category)"
                                                    : "would-deny";
                 else {
                     verdict    = ownerBound  ? "deny (the claim binds its own client)"
-                               : deniedRoute ? (playerMenuPath ? "deny (denied category: the player's menu may trade it, the NPC never equips it)"
-                                                               : "deny (denied category: no route is exempt)")
+                               : deniedRoute ? (playerMenuPath ? (byItem ? "deny (on the item deny list: the player's menu may trade it, the NPC never equips it)"
+                                                                         : "deny (denied category: the player's menu may trade it, the NPC never equips it)")
+                                                               : (byItem ? "deny (on the item deny list: no route is exempt)"
+                                                                         : "deny (denied category: no route is exempt)"))
+                               : byItem      ? "deny (on the item deny list)"
+                               : dv.blacked  ? "deny (a denied category)"
                                              : "deny";
                     callWorker = false;
                 }
@@ -1153,6 +1211,14 @@ namespace apmf::equipsink {
                                              queuedLeg ? "QueuedApply" : !attributed ? "Unattributed" : caller.external ? "External" : (caller.known ? caller.name : "Unknown"),
                                              verdict);
                 const auto     nowMs = apmf::clock::MonotonicMs();
+                if (!callWorker && !queuedLeg && !caller.external && caller.known && std::strcmp(caller.name, "CombatNode") == 0) {
+                    if (const auto times = NoteLoop(actorId, itemId, nowMs))
+                        spdlog::warn("[equip sink] LOOP 0x{} item=0x{} '{}' refused {}x in 10 s from the combat AI: a selection "
+                                     "seat is not asking the deny (class {}). verdict={}, {} refusal(s) since the last such "
+                                     "line (one a minute per actor and item)",
+                                     apmf::log::Hex(actorId), apmf::log::Hex(itemId), obj->GetName() ? obj->GetName() : "",
+                                     std::tuple_size_v<decltype(LoopWatch::at)>, CombatItemClassOf(obj), verdict, times);
+                }
                 const std::uint64_t pathKey = caller.external
                     ? (0x8000000000000000ull ^ std::hash<std::string_view>{}(caller.ext))
                     : caller.id;
@@ -1307,6 +1373,13 @@ namespace apmf::equipsink {
             if (n + len + 1 <= size) { std::memcpy(buf + n, extra, len); n += len; buf[n] = '\0'; }
         }
         return buf;
+    }
+
+    std::uint32_t EquipCountFor(RE::Actor* actor, RE::TESBoundObject* obj) {
+        if (!actor || !obj || obj->GetFormType() != RE::FormType::Ammo) return 1;
+        const auto inv = actor->GetInventory([obj](RE::TESBoundObject& o) { return &o == obj; });
+        const auto it  = inv.find(obj);
+        return it != inv.end() && it->second.first > 1 ? static_cast<std::uint32_t>(it->second.first) : 1u;
     }
 
     ApmfEquipScope::ApmfEquipScope()  { ++t_apmfDepth; }

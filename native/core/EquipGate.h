@@ -12,6 +12,10 @@ namespace apmf::equipgate {
     // (once). Call at kDataLoaded. VR-refused. Idempotent.
     void Install();
 
+    // How many of the 15 staff item classes carry the 0x0F seat (0 before Install, on VR or a refused runtime). Main thread.
+    inline constexpr int kStaffItemClasses = 15;
+    int                  StaffSeats();
+
     // ABI v46 (APMF_API::kCastSeat_TypeEquip): the Stagger / Disarm / TargetEffect / Paralyze row equip
     // admission is armed (all 8 item vtables hooked and [CastSeats] EnableRowEquipAdmission on). Any thread.
     bool RowEquipAdmissionArmed();

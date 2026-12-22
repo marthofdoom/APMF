@@ -67,6 +67,7 @@ a hand taken for a cast is closed to every other action. While a cast claim hold
 - **`bHandClaimBlocksEquip`** (default `1`). 0 = off: a weapon may be equipped into a hand a cast claim holds.
 - **`bEquipmentWeaponAdmission`** (default `1`; 2026-10-20, [ch.15](FACETS.md#ch15-equipment-kintent_equipment)). While a mod's ch.15 claim names a weapon, the combat AI does not pick another weapon, shield or torch for the hand(s) that weapon holds (two-handed / bow / crossbow: both hands; a one-hander: the hand it is worn in, else the right; a shield or torch: the left). The claimed weapon and the other hand are untouched. Logged `[ch.15 0x0F]`. 0 = off.
 - **`bEquipmentWeaponObserveOnly`** (default `0`). 1 = the weapon rule only logs what it WOULD refuse (`WOULD REFUSE`) and the engine's choice stands. For measuring over-suppression in a field run.
+- **`bStaffAsksEquipDeny`** (default `1`; 2026-12-22, [ch.17](FACETS.md#ch17-equip-authority-kintent_equipauthority)). The combat AI does not pick a staff a mod's equip declaration refuses (its item deny list, a denied category, or not in the set for a hand the mod owns), as it already does not pick such a weapon, shield or torch. Logged `[equipauth 0x0F] ... CheckShouldEquip Staff ... -> NO`. 0 = the staff is still picked and only refused when he tries to equip it, so he tries again every two seconds. For field comparison only.
 
 ### [PackageGate]
 

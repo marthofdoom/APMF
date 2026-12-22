@@ -84,6 +84,7 @@ namespace apmf::handblock {
         };
         std::array<Installed, kNumClasses> g_slots{};
         std::atomic<bool> g_enabled{ true };     // the INI switch (both halves)
+        std::atomic<bool> g_staffAsks{ true };   // [HandBlock] bStaffAsksEquipDeny (SelectionDenied)
         std::atomic<bool> g_seatArmed{ false };  // at least one 0x0F class installed
         std::atomic<bool> g_installOnce{ false };
 
@@ -249,9 +250,12 @@ namespace apmf::handblock {
             }
         }
 
+        // `a_preEngine` (SelectionDenied, 2026-12-22): asked BEFORE the engine answered, so `a_engine` is only the
+        // answer to keep. That road feeds neither the empty-hand watch (a candidate the engine may still refuse is
+        // not a pick) nor `t_last` (the last pass of THIS file's thunk, read by the Ranged probe).
         bool DeclaredSetAnswer(RE::FormID a_fid, RE::Actor* a_actor, RE::TESForm* a_item,
                                RE::FormID a_itemId, std::uint32_t a_cats, CheckShouldEquip_t a_orig, const char* a_tag,
-                               std::uintptr_t a_retRva, bool a_engine) {
+                               std::uintptr_t a_retRva, bool a_engine, bool a_preEngine = false) {
             if (!a_engine || a_cats == 0) return a_engine;
             apmf::EquipSetView set{};
             if (!apmf::ControlMap::Get().TryGetEquipSet(a_fid, set)) return a_engine;   // no ch.17 claim
@@ -271,7 +275,7 @@ namespace apmf::handblock {
             }
             const auto dv = apmf::equipsink::DeclaredSetVerdict(set, a_itemId, a_cats, inst);
             if (!dv.refuse) {
-                if (hands) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);   // review F2: this hand has a candidate
+                if (hands && !a_preEngine) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);   // review F2: this hand has a candidate
                 return a_engine;
             }
             // BOUND-BOW PLAN 1.3: the product of the SAME client's cast claim (live, or a grant while it is in one of his
@@ -295,7 +299,7 @@ namespace apmf::handblock {
                     }
                 }
                 if (pw.admit) {
-                    if (hands) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);
+                    if (hands && !a_preEngine) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);
                     return a_engine;
                 }
             }
@@ -306,14 +310,14 @@ namespace apmf::handblock {
                     if (LineDue(a_fid, a_itemId ^ 0x17000000u, dropped))
                         spdlog::info("[equipauth 0x0F] 0x{} CheckShouldEquip {} item=0x{} '{}' cat={} owned={} black={}: "
                                      "the ch.17 declaration would refuse it -- OBSERVE-ONLY (INI bEquipObserveOnly=1 or "
-                                     "the claim's kEquipAuth_ObserveOnly), so the engine's YES stands. site={}",
+                                     "the claim's kEquipAuth_ObserveOnly), so the engine's {} stands. site={}",
                                      apmf::log::Hex(a_fid), a_tag, apmf::log::Hex(a_itemId),
                                      a_item->GetName() ? a_item->GetName() : "?",
                                      apmf::equipsink::CategoryNames(a_cats, cats, sizeof(cats)), dv.ownedCat ? 1 : 0,
-                                     dv.blacked ? 1 : 0, SiteName(a_retRva));
+                                     dv.blacked ? 1 : 0, a_preEngine ? "own answer" : "YES", SiteName(a_retRva));
                 } catch (...) {
                 }
-                if (hands) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);   // observe-only: the YES stands
+                if (hands && !a_preEngine) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);   // observe-only: the YES stands
                 return a_engine;
             }
             try {
@@ -325,35 +329,38 @@ namespace apmf::handblock {
                     try {
                         if (apmf::facetattr::LineDue(apmf::sources::FacetForEquipCats(a_cats), a_fid, 0x0F17u))
                             spdlog::info("[equipauth 0x0F] 0x{} CheckShouldEquip item=0x{}: the ch.17 declaration would "
-                                         "refuse it -- {}, so the engine's own YES STANDS.",
+                                         "refuse it -- {}, so the engine's own {} STANDS.",
                                          apmf::log::Hex(a_fid), apmf::log::Hex(a_itemId),
-                                         apmf::facetattr::WhyStands(apmf::sources::FacetForEquipCats(a_cats), v, set.handle));
+                                         apmf::facetattr::WhyStands(apmf::sources::FacetForEquipCats(a_cats), v, set.handle),
+                                         a_preEngine ? "answer" : "YES");
                     } catch (...) {
                     }
-                    if (hands) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);   // the source outranks: YES stands
+                    if (hands && !a_preEngine) NoteHandAnswer(a_fid, hands, /*yes*/ true, set);   // the source outranks: YES stands
                     return a_engine;
                 }
             } catch (...) {
                 // A registry throw keeps the claim's answer (the hand block's rule above).
             }
             g_declDenies.fetch_add(1, std::memory_order_relaxed);
-            if (hands) NoteHandAnswer(a_fid, hands, /*yes*/ false, set);   // review F2 (never throws)
-            t_last.refused = true;
+            if (hands && !a_preEngine) NoteHandAnswer(a_fid, hands, /*yes*/ false, set);   // review F2 (never throws)
+            if (!a_preEngine) t_last.refused = true;
             try {
                 std::uint32_t dropped = 0;
                 if (LineDue(a_fid, a_itemId ^ 0x17000000u, dropped))
                     spdlog::info("[equipauth 0x0F] 0x{} '{}' CheckShouldEquip {} item=0x{} '{}' cat={} owned={} black={} "
-                                 "-> NO (the ch.17 declaration refuses it: {}) -- engine had said YES; the item is not "
+                                 "-> NO (the ch.17 declaration refuses it: {}) -- {}; the item is not "
                                  "selected, so the AI never plans around an equip the sink would refuse. site={} (ret 0x{}){}",
                                  apmf::log::Hex(a_fid), a_actor->GetName() ? a_actor->GetName() : "?", a_tag,
                                  apmf::log::Hex(a_itemId), a_item->GetName() ? a_item->GetName() : "?",
                                  apmf::equipsink::CategoryNames(a_cats, cats, sizeof(cats)), dv.ownedCat ? 1 : 0,
                                  dv.blacked ? 1 : 0,
-                                 dv.blacked      ? "a denied category"
+                                 dv.itemDenied   ? "on the item deny list"
+                                 : dv.blacked    ? "a denied category"
                                  : dv.byInstance ? "declared by instance (uid) and not held in this hand: the combat "
                                                    "AI's equip names no instance, Harbinger's equip pass puts the "
                                                    "declared one on"
                                                  : "off the declared set",
+                                 a_preEngine ? "asked before the engine" : "engine had said YES",
                                  SiteName(a_retRva), apmf::log::Hex(a_retRva),
                                  dropped ? fmt::format(" ({} 0x0F line(s) dropped by the {}/s cap before this one)",
                                                        dropped, kCapPerSec)
@@ -891,6 +898,22 @@ namespace apmf::handblock {
 
     bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
 
+    bool SelectionDenied(RE::CombatInventoryItem* a_ci, RE::CombatController* a_cc, std::uintptr_t a_below,
+                         std::uintptr_t a_retRva, const char* a_tag) {
+        // Cheapest first: a spell item leaves on its form type, before the actor handle or the ch.17 read.
+        if (!g_staffAsks.load(std::memory_order_relaxed) || !a_ci || !a_cc) return false;
+        RE::TESForm* const        item  = a_ci->item;
+        const RE::TESBoundObject* bound = BoundOf(item);
+        if (!bound || apmf::ControlMap::Get().ControlledCount() == 0) return false;   // not a ch.17 form / nothing claimed
+        auto  actorPtr = a_cc->attackerHandle.get();   // NiPointer<Actor>, held for the reads below
+        auto* actor    = actorPtr.get();
+        if (!actor) return false;
+        const std::uint32_t cats = apmf::equipsink::Categorize(bound, a_ci->itemSlot.equipSlot);
+        return !DeclaredSetAnswer(actor->GetFormID(), actor, item, item->GetFormID(), cats,
+                                  reinterpret_cast<CheckShouldEquip_t>(a_below), a_tag, a_retRva,
+                                  /*a_engine*/ true, /*a_preEngine*/ true);
+    }
+
     bool IsThunk(std::uintptr_t a_fn) {
         return a_fn != 0 && a_fn == reinterpret_cast<std::uintptr_t>(&CheckShouldEquipThunk);
     }
@@ -1000,6 +1023,21 @@ namespace apmf::handblock {
     void Install() {
         if (g_installOnce.exchange(true)) return;
         g_enabled.store(ReadIniEnabled(), std::memory_order_relaxed);
+        // The staff's selection deny rides core/EquipGate.cpp's seat (installed just before this one), whatever becomes
+        // of the weapon-class seat below.
+        const bool staffAsks = GetPrivateProfileIntA("HandBlock", "bStaffAsksEquipDeny", 1, "Data/SKSE/Plugins/APMF.ini") != 0;
+        g_staffAsks.store(staffAsks, std::memory_order_relaxed);
+        if (const int staves = apmf::equipgate::StaffSeats(); !staffAsks)
+            spdlog::warn("[handblock] [HandBlock] bStaffAsksEquipDeny=0 -- the combat AI may keep choosing a staff the ch.17 "
+                         "declaration refuses; only the equip sink refuses it then.");
+        else if (staves != apmf::equipgate::kStaffItemClasses)
+            spdlog::error("[handblock] the staff deny at selection is ABSENT for {} of {} staff item classes (core/EquipGate.cpp "
+                          "did not seat them, its own [t2a] lines say why): the combat AI may keep choosing a denied staff "
+                          "there and only the equip sink refuses it.",
+                          apmf::equipgate::kStaffItemClasses - staves, apmf::equipgate::kStaffItemClasses);
+        else
+            spdlog::info("[handblock] the staff deny at selection is ON: all {} staff item classes ask the ch.17 declaration "
+                         "before the engine at CheckShouldEquip (0x0F) ([HandBlock] bStaffAsksEquipDeny).", staves);
         // The seat also carries ch.17's SELECTION-time refusal (2026-10-13), so it installs when
         // EITHER half wants it. equipsink::Install runs later (plugin.cpp), so its INI switch is read
         // here directly, with the sink's own default (1). A ch.17 claim is refused while the sink

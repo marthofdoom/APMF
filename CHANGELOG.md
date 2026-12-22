@@ -1,3 +1,11 @@
+## Unreleased -- An archer keeps shooting, and a refused staff is left alone
+
+- **A follower told what to wear puts on his whole quiver.** When a mod declared a follower's arrows, Harbinger put on one arrow. He shot it, had none on, and stood there with a drawn bow until the game's own AI put the rest on, about a minute later. Harbinger now puts on the whole carried stack, as the game itself does. Weapons, shields, torches and armor are put on one at a time, as before.
+- **The worn set line says how many.** `[apmf][equip-auth] ... -> equip 0x... hand=... count=N`.
+- **A follower no longer reaches for a staff he may not use.** A mod can tell Harbinger "never this item". For weapons, shields and torches the game's combat AI never picked it. For a staff it did, was refused, and picked it again every two seconds, so the follower stood there and barely fought. The AI is now told no before it picks. Switch `[HandBlock] bStaffAsksEquipDeny` (default on).
+- **Harbinger says so when the combat AI is stuck on an item.** `[equip sink] LOOP ...` appears when the same item is refused more than three times in ten seconds. It changes nothing. A refusal now also says whether the item is on the item deny list or in a denied category.
+- **Not field run yet.** No ABI change.
+
 ## Unreleased (0.21.0) -- A conjured bow stays in hand, a charge is not broken by a swing, and the attack mix holds from the first swing
 
 - **The weapon a follower's own spell conjures is his.** When a mod tells a follower to cast Bound Bow and the same mod also holds his weapon hand or his worn set, the bow is now let into his hand and kept there. Before, the mod's own weapon claim refused the bow it had just asked for, and the bow sat in his pack. Only the exact weapon the claimed spell conjures passes, only for the claims of the mod that cast it, and only while it stays in a hand. A category or item the mod denies outright stays denied. Another mod's claim still decides by the priority sliders, with the conjuring mod named as the source.

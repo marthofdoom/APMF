@@ -13,6 +13,7 @@
 #include "core/CarrierLogic.h"         // ABI v50: the carrier admission's decision
 #include "core/CarrierProbeLogic.h"    // bound-bow plan 2.4: ShapeOf (a spell's both-hands slot, the charge guard's shape)
 #include "core/ProductGrant.h"         // bound-bow plan 1.3: the product admission's rule and grant table
+#include "core/HandBlock.h"            // D1: SelectionDenied (the ch.17 answer for a staff item)
 #include "core/CastProxy.h"            // ABI v50: IsCarrierForm (the carrier deny, any thread)
 #include "core/MainThread.h"           // card 1dfcuabcr7c: the STILL-no-item diagnosis runs on the game thread
 
@@ -506,6 +507,7 @@ namespace apmf::equipgate {
         // The number of the 30 spell/staff vtables actually patched (channels/SubstrateEquip.cpp asks, F3 of a0112b24).
         std::atomic<int>  g_hooked{ 0 };
         constexpr int     kSpellStaffVtables = 30;
+        int               g_staffSeats = 0;   // of the 15 staff vtables, how many carry the thunk (main thread, Install)
 
         // Per-hand deny (INVARIANTS #18): the vanilla Left/Right Hand BGSEquipSlot
         // forms, resolved ONCE at install through CommonLib's own version-robust
@@ -544,11 +546,8 @@ namespace apmf::equipgate {
             return slot;
         }
 
-        bool EquipGateThunk(RE::CombatInventoryItem* a_this, RE::CombatController* a_cc) {
-            // feat/0x0f-callsite-log: captured FIRST, before any other call, so it
-            // is the genuine caller, not a frame this thunk itself pushed.
-            const auto callSiteRva =
-                reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - REL::Module::get().base();
+        // `callSiteRva`: the engine's 0x0F call site, captured by the registered thunk (EquipGateThunk, below).
+        bool EquipGateBody(RE::CombatInventoryItem* a_this, RE::CombatController* a_cc, const std::uintptr_t callSiteRva) {
             const auto vt  = *reinterpret_cast<std::uintptr_t*>(a_this);
             const auto oit = g_orig.find(vt);
             // Foreign object -> "don't equip" is the benign default here,
@@ -1209,6 +1208,20 @@ namespace apmf::equipgate {
             return engineSays;
         }
 
+        // THE REGISTERED THUNK (its address goes in the 30 vtables). D1 (2026-12-22): the ch.17 declaration answers
+        // before everything, so before the engine's original, the Restore seat's non-chaining YES and every other YES in
+        // the body. A refused item never reaches them.
+        bool EquipGateThunk(RE::CombatInventoryItem* a_this, RE::CombatController* a_cc) {
+            // feat/0x0f-callsite-log: captured FIRST, before any other call, so it
+            // is the genuine caller, not a frame this thunk itself pushed.
+            const auto callSiteRva =
+                reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - REL::Module::get().base();
+            const auto it = g_orig.find(*reinterpret_cast<std::uintptr_t*>(a_this));
+            if (it != g_orig.end() && apmf::handblock::SelectionDenied(a_this, a_cc, it->second, callSiteRva, "Staff"))
+                return false;
+            return EquipGateBody(a_this, a_cc, callSiteRva);
+        }
+
     }
 
     void Install() {
@@ -1303,6 +1316,9 @@ namespace apmf::equipgate {
         const int n = allowance::InstallOnVtables(kVtables, kCheckShouldEquip, &EquipGateThunk,
                                                    expectedTD.get(), "t2a", g_orig);
         static_assert(sizeof(kVtables) / sizeof(kVtables[0]) == kSpellStaffVtables);
+        static_assert(kSpellStaffVtables == 2 * kStaffItemClasses);   // the staves are the second half of the list
+        for (std::size_t i = kStaffItemClasses; i < std::size(kVtables); ++i)
+            if (g_orig.contains(REL::Relocation<std::uintptr_t>{ kVtables[i] }.address())) ++g_staffSeats;
         g_hooked.store(n, std::memory_order_release);
 
         // ch.8b SEAT 0x0F scope (feat/ai-cast-seats-impl): record WHICH of the vtables
@@ -1408,6 +1424,8 @@ namespace apmf::equipgate {
                      g_denyCompleteEnabled.load(std::memory_order_relaxed) ? "ON (default)" : "OFF",
                      g_logEnabled.load(std::memory_order_relaxed) ? "ON" : "OFF (default)");
     }
+
+    int StaffSeats() { return g_staffSeats; }
 
     bool RowEquipAdmissionArmed() { return g_rowEquipOn.load(std::memory_order_acquire); }
 

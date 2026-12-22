@@ -297,6 +297,8 @@ sizes the delivery-flip proxy pool from demand (APMF-B62, no ABI change: 64 slot
 A client gates both slots on abiVersion >= 33. An older APMF has neither: the client keeps its per-category scope and
 its per-actor state read there.
 Docs/APMF_API-REFERENCE.md#abi-v33-item-deny-and-entry-state.
+(2026-12-22, no ABI change: "the 0x0F selection seat answers NO" was true for weapons, shields and torches only. Since `[HandBlock]
+bStaffAsksEquipDeny` it is true for a staff too. Ammo is still refused at the sink alone: APMF-B345.)
 ABI v34 (2026-11-09, marth 2026-10-27 "Weight seat ALLOWED" and the 2026-11-09 floor rulings, ClickUp 86e3bw775):
 ch.18 ATTACK SELECTION. kIntent_AttackSelection = 18 (the number reserved since ABI v9) plus AttackClass,
 AttackMixFlags, APMF_AttackMix (48 bytes), AttackMixState, APMF_AttackMixInfo (80 bytes). APMF_API_v34 appends TWO

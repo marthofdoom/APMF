@@ -291,4 +291,13 @@ namespace apmf::equipsink {
     // returns it; never allocates (the thunk calls it inside an engine frame).
     const char* CategoryNames(std::uint32_t mask, char* buf, std::size_t size);
 
+    // HOW MANY of `obj` one Harbinger equip puts on (D3, 2026-12-22). THE one rule for every
+    // ActorEquipManager::EquipObject call in this tree; to change how many of a kind are worn, edit
+    // this function, never a caller. AMMO: the whole carried stack, floor 1, as the engine's own
+    // ranged leaf does (AE 48126 / SE 46957 read the container count and pass it as the count).
+    // With 1, the engine splits off a worn stack of ONE arrow, the first shot empties it, the worn
+    // ammo is cleared, and the drawn bow never fires again. Everything else: 1.
+    // GAME THREAD (it walks the inventory, and only for an AMMO form).
+    std::uint32_t EquipCountFor(RE::Actor* actor, RE::TESBoundObject* obj);
+
 }
