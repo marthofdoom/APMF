@@ -1676,3 +1676,12 @@ Plan's text (2.1): "Scroll, T<Scroll> x15 | 15 | none (only the ch.24 bracket on
 
 ### APMF-B345 (SEV-3, a new plan) -- F2: a denied ammo is refused at the sink only
 Plan's text (2.1): "Ammo | not an item | none | no | Ammo rides on the ranged item (+0x30) and is equipped by the ranged leaf (id 48126). A denied AMMO is refused at the sink only. INFERRED hole. Follow-up F2." Slice table: "F2 | denied ammo at the source (the ranged item's +0x30) | new plan". The sink's `LOOP ... (class Ranged, its ammo)` line names it.
+
+### APMF-B346 (SEV-4, raised against cfcf5ea, review-bow-ammo-denied-staff.md F2) -- the LOOP line can blame a seat that did its job
+`native/core/EquipSink.cpp:1212`: the line also counts hand-claim and ch.26 refusals. When short cast claims come and go it says "a selection seat is not asking the deny" although the seat answered. Not seen in the 12-22 log. Fix: say "either no selection seat asks this deny for the class, or the deny keeps coming and going".
+
+### APMF-B347 (SEV-4, same review F3) -- the item road census only looks for the symbol somewhere in the file
+`tools/item_road_census.py`: with Staff Restore replaced by a second Ward in `kVtables` the census still passes, and so do the static_assert and `StaffSeats()`. The shipped list is correct. Fix: require each symbol exactly once inside the `kVtables` body.
+
+### APMF-B348 (SEV-5, same review F4 to F6) -- three small ones on the staff road
+`native/core/HandBlock.cpp:291, 324, 344`: the product line can say YES before the engine was asked, and the deny counters read a little high. `Docs/DENY-COMPLETENESS-AUDIT.md:329` does not name the staff road.
