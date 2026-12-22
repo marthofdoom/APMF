@@ -1,3 +1,9 @@
+## Unreleased -- An archer keeps shooting
+
+- **A follower told what to wear puts on his whole quiver.** When a mod declared a follower's arrows, Harbinger put on one arrow. He shot it, had none on, and stood there with a drawn bow until the game's own AI put the rest on, about a minute later. Harbinger now puts on the whole carried stack, as the game itself does. Weapons, shields, torches and armor are put on one at a time, as before.
+- **The worn set line says how many.** `[apmf][equip-auth] ... -> equip 0x... hand=... count=N`.
+- **Not field run yet.** No ABI change and no switch.
+
 ## Unreleased (0.21.0) -- A conjured bow stays in hand, a charge is not broken by a swing, and the attack mix holds from the first swing
 
 - **The weapon a follower's own spell conjures is his.** When a mod tells a follower to cast Bound Bow and the same mod also holds his weapon hand or his worn set, the bow is now let into his hand and kept there. Before, the mod's own weapon claim refused the bow it had just asked for, and the bow sat in his pack. Only the exact weapon the claimed spell conjures passes, only for the claims of the mod that cast it, and only while it stays in a hand. A category or item the mod denies outright stays denied. Another mod's claim still decides by the priority sliders, with the conjuring mod named as the source.

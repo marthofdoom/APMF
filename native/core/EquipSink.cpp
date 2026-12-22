@@ -1309,6 +1309,13 @@ namespace apmf::equipsink {
         return buf;
     }
 
+    std::uint32_t EquipCountFor(RE::Actor* actor, RE::TESBoundObject* obj) {
+        if (!actor || !obj || obj->GetFormType() != RE::FormType::Ammo) return 1;
+        const auto inv = actor->GetInventory([obj](RE::TESBoundObject& o) { return &o == obj; });
+        const auto it  = inv.find(obj);
+        return it != inv.end() && it->second.first > 1 ? static_cast<std::uint32_t>(it->second.first) : 1u;
+    }
+
     ApmfEquipScope::ApmfEquipScope()  { ++t_apmfDepth; }
     ApmfEquipScope::~ApmfEquipScope() { --t_apmfDepth; }
     int  ApmfDepth()   { return t_apmfDepth; }
