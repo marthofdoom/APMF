@@ -13,7 +13,7 @@ change. Proven by comparing the two executables (`tools/verified_addresses/prove
 "1.6.1179 (GOG) proof"). The tables for 1.6.1170, 1.5.97 and 1.7.104 are byte-identical. Field observable on GOG:
 `[runtime] 1.6.1179.0: SUPPORTED` and `[selfcheck] ... 322/322 verified`.
 
-## HEAD OF WORK 2026-12-21 -- MOVEMENT PROBES P4 / P5 / P6 (passive, `[Probe] bMoveProbe`), branch `feat/move-probes-1221`, NOT merged, NOT field run
+## HEAD OF WORK 2026-12-21 -- MOVEMENT PROBES P4 / P5 / P6 (passive, `[Probe] bMoveProbe`), branch `feat/move-probes-1221`, merged to main 2026-12-22, NOT field run
 Agentlog `_agentlogs/apmf/move-probes-1221.md`. No seat, no ABI, no INI key. Questions for the next field run (Deck INI has the switch on):
 why is a path to the ordered point refused (`[moveprobe P5] ... TRAVEL REFUSED`: the controller's answer before the update), is a refused path
 also a long detour (`path length .. against .. straight`), how long until the first real step (`[moveprobe P6]`), how far an attack moves him

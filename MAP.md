@@ -2389,7 +2389,7 @@ owner change without a Release (`TakeOver`), all through `core/MoveProbe.cpp`. `
   follower's own reader lock (+0xE8), or calling anything while it is held; calling the interfaces' `VisitNodes` (takes no lock); moving
   `Tick` below the throttle (an attack starts and ends inside 100 ms steps); `NoteOrder` before `g_entryMx` is released in `StoreOrder`; putting P5 on another leaf without unwrapping the request: the engine
   asks with a `CombatPathingRequestAdapter`'s inner request ([+0x118]), the probe with the path's own, which is the same only because the return
-  leaf's path holds no adapter; an engine read in `Close` (it runs at a load). Open findings: REVIEW-BACKLOG APMF-B338, APMF-B339, APMF-B340.
+  leaf's path holds no adapter; an engine read in `Close` (it runs at a load). Open findings: REVIEW-BACKLOG APMF-B338 to APMF-B343.
 - **`[Probe] bRowVerdict`** lives in `core/EquipGate.cpp` (the engine's 0x0F for a claim's driven form, no-admission rows).
 
 ### `native/core/CarrierProbe.{h,cpp}` + `CarrierProbeLogic.h` — `[Probe] bCarrierProbe`: the double proxy plan's probes P1 / P2 / P3 (PASSIVE, 2026-11-29)

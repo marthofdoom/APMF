@@ -1659,3 +1659,12 @@ Raised against 701493f0. Reviewer's text: "MoveProbeLogic.h:136 AnswerFails is u
 
 ### APMF-B340 (SEV-5) -- P5 counts a failed ASYNC build under the controller's answer (review F9)
 Raised against 701493f0. Reviewer's text: "a failed ASYNC build (entered as status 6) is counted under \"said it was searching or following\" / whatever the controller happened to answer. P2's \"previous status 6\" tells them apart." `native/core/MoveProbeEvents.cpp` (TravelAfter).
+
+### APMF-B341 (SEV-4) -- a followed travel that is popped before the claim ends loses its newest path read (re-check R1)
+Raised against 5f3b6430. The once-a-second path read is printed only by TRAVEL STILL OPEN. A leaf popped first (a new order's interrupt, a short end, the fight ending) prints nothing at its end, and LOST and SHORT PATH omit the read too. Smallest fix: one shared "newest read" text on those two lines, plus a "TRAVEL LEFT WHILE FOLLOWING" line in TravelPop. `native/core/MoveProbeEvents.cpp:445, :603, :758`.
+
+### APMF-B342 (SEV-4) -- "at its start" gives the next waypoint's distance from where he is now (re-check R2)
+Raised against 5f3b6430. The coordinates, the length and the ratio are right, the "(N away)" is not. Smallest fix: pass the path's own `at`. `native/core/MoveProbeEvents.cpp:449, :767`.
+
+### APMF-B343 (SEV-5) -- P6 and orders sent again while he already runs (re-check R3)
+Raised against 5f3b6430. An order sent again for the same point is Pending until the next pick (about 0.25 s), so that movement reads as "a step before he was sent", and re-sends faster than a pick read as REPLACED with no step. A reading note. `native/core/MoveProbeEvents.cpp:464`.
