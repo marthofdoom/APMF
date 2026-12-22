@@ -6083,6 +6083,13 @@
    "gate": "INI [Probe] bMoveProbe (default 0); VR refused; exact runtime; leaf vtable row + RTTI walk; frame offset unchanged across the call; getter bytes compared"
   },
   {
+   "what": "[Probe] bMoveProbe reads, P5: the actor's movement controller, its path state and the path being followed",
+   "value": "MovementControllerNPC vfunc 0x03 = interface by name, +0x1C0 mode, +0x1C5 byte; IMovementQueryPathingState (MovementPathManagerArbiter +0x20): vfunc 0x07 / 0x08 path state / state of a request, +0x30 request; IMovementQueryPathFollowing (MovementAgentPathFollowerStandard +0x28): vfunc 0x06 length left, +0xD8 position along the nodes, +0xE8 reader lock, +0x100 solution (+0x90 nodes of 0x48, +0xA0 count)",
+   "where": "core/MoveProbeEvents.cpp (Ask, ReadPath)",
+   "verified_by": "agentlog apmf/move-probes-1221.md 2026-12-21: 0x03 AE 0x11F6C00 / SE 0x10FEFF0 / 1.7.104 0x1213580; +0x1C5 getter 0x783C10 / 0x6EE500 / 0x796AC0; +0x1C0 write 0x783C76 / 0x6EE566 / 0x796B26; path state 0x11B78A0, 0x11B78B0 / 0x10C18A0, 0x10C18B0 / 0x11D4290, 0x11D42A0; length left 0x11B2550 / 0x10BC910 / 0x11CEE90; reader lock 0xCC90C0, 0xCC9380 / 0xC072D0, 0xC07590 / 0xCE3250, 0xCE3510 = the fork's LockForRead / UnlockForRead ids; 1.6.1179 bodies equal 1.6.1170's with displacements masked",
+   "gate": "INI [Probe] bMoveProbe (default 0); VR refused; exact runtime; each object's RTTI name and sub-object offset compared before a read, else that read is off with one log line"
+  },
+  {
    "what": "[Probe] bCarrierProbe reads: the Script caster's timer write, a combat magic item, both hands' casters",
    "value": "CombatMagicCaster +0x10 inventoryItem, +0x18 magicItem; CombatInventoryItemMagic +0x30 / +0x34 range, +0x38 tacticalDuration, +0x40 currentAV, +0x48 effect; Effect +0x10 baseEffect; EffectSetting +0x150 data.aiDelayTimer; CombatInventoryItem +0x20 itemSlot (equipSlot, mask), slot 0x0B GetCategory; BGSEquipSlot +0x20 parentSlots, +0x38 flags bit 0 kUseAllParents; ActorMagicCaster +0xF8 flags bit 0 dual; Actor runtime selectedSpells right after magicCasters[4]",
    "where": "core/CarrierProbe.cpp (NotifyStopCastThunk, NoteShouldEquip, HandsDesc)",

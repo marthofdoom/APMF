@@ -3,6 +3,7 @@
 #include "core/Clock.h"
 #include "core/Allowance.h"
 #include "core/MoveProbe.h"
+#include "core/MoveProbeEvents.h"
 
 #include <algorithm>
 #include <array>
@@ -137,6 +138,13 @@ namespace apmf::moveprobe {
             const bool look = a_thread && g_watching.load(std::memory_order_relaxed) != 0;
             const std::uint32_t frameBefore = look ? At<std::uint32_t>(a_thread, 0x120) : 0;
 
+            // P5: what the movement controller answers for this path NOW, the question the update is about to ask.
+            events::Before p5;
+            if (look)
+                if (const auto* d = At<const std::byte*>(a_thread, 0x00))
+                    if (const auto* p = At<const void*>(d + frameBefore, 0x00))
+                        if (const auto a = ActorOf(a_thread)) p5 = events::TravelBefore(a.get(), p);
+
             orig(a_this, a_thread);
 
             g_p2Updates.fetch_add(1, std::memory_order_relaxed);
@@ -153,6 +161,7 @@ namespace apmf::moveprobe {
             const auto status = At<std::int32_t>(path, 0x14);
             const auto actor  = ActorOf(a_thread);
             if (!actor) return;
+            events::TravelAfter(actor.get(), path, status, p5);
             const RE::FormID fid = actor->GetFormID();
             const auto       now = apmf::clock::MonotonicMs();
             std::uint64_t    actMs = 0;
@@ -276,6 +285,7 @@ namespace apmf::moveprobe {
         if (it == g_idx.end()) return;
         const auto       i   = it->second;
         const auto       now = apmf::clock::MonotonicMs();
+        if (i == g_rtcaIdx && !a_denied) events::TravelAct(a_actor);
         std::shared_lock lk(g_mx);
         const auto       rit = g_recs.find(a_actor);
         if (rit == g_recs.end()) return;
@@ -297,6 +307,7 @@ namespace apmf::moveprobe {
         if (a_actor == 0) return;
         const auto it = g_idx.find(a_vt);
         if (it == g_idx.end() || g_kind[it->second] == 0) return;
+        if (it->second == g_rtcaIdx) events::TravelPop(a_actor);
         std::shared_lock lk(g_mx);
         if (const auto rit = g_recs.find(a_actor); rit != g_recs.end()) {
             auto a = it->second, m = it->second;   // an index is in at most the slots of its kinds
@@ -324,6 +335,7 @@ namespace apmf::moveprobe {
 
     void Sample(RE::FormID a_id, RE::Actor* a_actor, APMF_API::Handle a_claim, const RE::NiPoint3& a_point) {
         if (!On()) return;
+        events::NotePoint(a_id, a_claim, a_point);
         const auto         now  = apmf::clock::MonotonicMs();
         const RE::NiPoint3 pos  = a_actor->GetPosition();
         const float        dist = pos.GetDistance(a_point);
@@ -365,6 +377,7 @@ namespace apmf::moveprobe {
 
     void Finish(RE::FormID a_id, const char* a_why) {
         if (!On()) return;
+        events::Finish(a_id, a_why);
         std::string line;
         {
             std::unique_lock lk(g_mx);
@@ -379,6 +392,7 @@ namespace apmf::moveprobe {
 
     void Reset(const char* a_why) {
         if (!On()) return;
+        events::Reset(a_why);
         std::size_t n = 0;
         {
             std::unique_lock lk(g_mx);
@@ -386,7 +400,15 @@ namespace apmf::moveprobe {
             g_recs.clear();
             g_watching.store(0, std::memory_order_relaxed);
         }
-        if (n != 0) spdlog::info("[moveprobe] {} record(s) dropped without a summary ({}).", n, a_why);
+        if (n != 0) spdlog::info("[moveprobe P1] {} record(s) dropped without a summary ({}).", n, a_why);
+    }
+
+    void Tick(std::uint64_t a_worldMs) {
+        if (On()) events::Tick(a_worldMs);
+    }
+
+    void NoteOrder(RE::FormID a_actor, APMF_API::Handle a_claim, std::uint32_t a_gen, std::uint32_t a_mode) {
+        if (On()) events::NoteOrder(a_actor, a_claim, a_gen, a_mode);
     }
 
     std::string AimText(RE::FormID a_id) {
@@ -454,6 +476,7 @@ namespace apmf::moveprobe {
             if (allowance::SeatVerified(vt.address(), "MoveProbe.ReturnToCombatArea.Update(0x04)"))
                 p2 = allowance::InstallOnVtables(rtca, 0x04, &ReturnUpdateThunk, td.get(), "moveprobe-p2", g_origUpdate) == 1;
         }
+        events::Install();
         g_on.store(true, std::memory_order_release);
         spdlog::info("[moveprobe] ON ([Probe] bMoveProbe=1, passive): {} leaves indexed ({} movers, {} weapon attacks); P1 one "
                      "summary per ch.24 claim, P3 on the ch.24 gait line.", k, moves, attacks);
