@@ -392,7 +392,7 @@ namespace apmf::moveprobe {
 
     void Reset(const char* a_why) {
         if (!On()) return;
-        events::Reset();
+        events::Reset(a_why);
         std::size_t n = 0;
         {
             std::unique_lock lk(g_mx);
@@ -400,7 +400,7 @@ namespace apmf::moveprobe {
             g_recs.clear();
             g_watching.store(0, std::memory_order_relaxed);
         }
-        if (n != 0) spdlog::info("[moveprobe] {} record(s) dropped without a summary ({}).", n, a_why);
+        if (n != 0) spdlog::info("[moveprobe P1] {} record(s) dropped without a summary ({}).", n, a_why);
     }
 
     void Tick(std::uint64_t a_worldMs) {

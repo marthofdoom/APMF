@@ -42,7 +42,7 @@ namespace apmf::moveprobe {
     void Sample(RE::FormID a_id, RE::Actor* a_actor, APMF_API::Handle a_claim, const RE::NiPoint3& a_point);
     // The claim ended (GAME THREAD, no ch.24 lock held): the P1 + P2 summary, and the record is dropped.
     void Finish(RE::FormID a_id, const char* a_why);
-    // Revert / load: records dropped without a summary.
+    // Revert / load: P1 records dropped without a summary; P4 to P6 print theirs first (core/MoveProbeEvents.h).
     void Reset(const char* a_why);
 
     // P3: " P3 ..." for the gait line, empty while the probe is off. Any thread.

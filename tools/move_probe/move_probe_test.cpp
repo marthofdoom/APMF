@@ -73,6 +73,53 @@ int main() {
         s.Feed({ 30, 0, 0 }, &p, 1000);
         CHECK(s.closeMs == 1);
     }
+    {   // the step counts only after the engine was sent; one before it is kept apart
+        const V3  p{ 146, 0, 0 };   // order #8 of 2026-12-15: 146 -> 110 unsent, sent at 0.73 s, then away
+        FirstStep s;
+        s.Begin({ 0, 0, 0 }, 1000);
+        s.Feed({ 30, 0, 0 }, &p, 1500);
+        CHECK(s.closeMs == 501 && s.Counted(false) == 0 && s.Early(false) == 501);
+        CHECK(s.Counted(true) == 501 && s.Early(true) == 0);   // Free sends nobody
+        s.Sent({ 36, 0, 0 });
+        s.Feed({ 36, 0, 0 }, &p, 1730);
+        CHECK(s.sent && s.Counted(false) == 0 && s.anyMs == 0 && s.Early(false) == 501 && Near(s.d0, 146));
+        s.Feed({ -80, 0, 0 }, &p, 2500);
+        CHECK(s.anyMs == 1501 && s.Counted(false) == 0 && Near(s.far - s.d0, 80));
+        s.Sent({ -80, 0, 0 });   // once
+        CHECK(s.anyMs == 1501 && s.Early(false) == 501);
+        s.Feed({ -56, 0, 0 }, &p, 3000);
+        CHECK(s.Counted(false) == 2001);
+        s.Begin({ 0, 0, 0 }, 1000);   // 20 before, 10 after: no step yet; 24 after: a step
+        s.Feed({ 20, 0, 0 }, &p, 1100);
+        s.Sent({ 20, 0, 0 });
+        s.Feed({ 30, 0, 0 }, &p, 1200);
+        CHECK(s.Counted(false) == 0 && s.Early(false) == 0);
+        s.Feed({ 44, 0, 0 }, &p, 1300);
+        CHECK(s.Counted(false) == 301);
+        s.Begin({ 0, 0, 0 }, 1000);   // sent before the point is known
+        CHECK(!s.sent && s.earlyMs == 0);
+        s.Sent({ 0, 0, 0 });
+        s.Feed({ 0, 0, 0 }, nullptr, 1000);
+        s.Feed({ 24, 0, 0 }, &p, 1100);
+        CHECK(Near(s.d0, 146) && s.Counted(false) == 101);
+    }
+    {   // the next waypoint
+        CHECK(NextNode(0.0f, 5) == 1 && NextNode(-0.5f, 5) == 1 && NextNode(std::numeric_limits<float>::quiet_NaN(), 5) == 1);
+        CHECK(NextNode(0.5f, 5) == 1 && NextNode(1.0f, 5) == 2 && NextNode(2.0f, 5) == 3 && NextNode(2.9f, 5) == 3);
+        CHECK(NextNode(3.5f, 5) == 4 && NextNode(4.0f, 5) == 4 && NextNode(1.0e30f, 5) == 4);
+        CHECK(NextNode(0.0f, 1) == 0 && NextNode(0.7f, 1) == 0 && NextNode(3.0f, 1) == 0 && NextNode(0.0f, 0) == 0);
+        CHECK(NextNode(0.0f, 2) == 1);
+    }
+    {   // a followed path is read again; its updates by answer
+        CHECK(!RereadDue(1999, 1000) && RereadDue(2000, 1000) && !RereadDue(500, 1000));
+        AnswerCounts c;
+        for (const int a : { 1, 1, 2, 2, 2, -1, 0, 3, kAnswerUnread }) c.Add(a);
+        CHECK(c.searching == 2 && c.following == 3 && c.gone == 1 && c.noPath == 1 && c.other == 2);
+    }
+    {   // whose record it is
+        CHECK(OwnerOf(0, 7, true) == Owner::kSame && OwnerOf(7, 0, false) == Owner::kSame && OwnerOf(7, 7, true) == Owner::kSame);
+        CHECK(OwnerOf(7, 8, true) == Owner::kTakenWithOrder && OwnerOf(7, 8, false) == Owner::kTakenNoOrder);
+    }
     {   // the controller's answer
         CHECK(AnswerFails(-1) && AnswerFails(0) && !AnswerFails(1) && !AnswerFails(2) && !AnswerFails(3) && !AnswerFails(kAnswerUnread));
         CHECK(std::string_view(AnswerText(-1, true)) != AnswerText(-1, false));

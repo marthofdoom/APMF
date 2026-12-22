@@ -23,6 +23,7 @@ namespace apmf::moveprobelogic {
         static constexpr float         kRealStep      = 24.0f;   // P6: this much displacement is a step
         static constexpr std::uint64_t kStepTimeoutMs = 10000;   // P6: no step this long after the order went live
         static constexpr std::uint64_t kLengthWaitMs  = 1000;    // P5: the path is followed but its length never read
+        static constexpr std::uint64_t kRereadMs      = 1000;    // P5: a followed path is read again this often (no line)
         static constexpr std::uint64_t kGapMs         = 500;     // a longer gap between two frames measures nothing
         static constexpr float         kTeleport      = 400.0f;  // nor does a longer jump between two frames
     };
@@ -92,11 +93,14 @@ namespace apmf::moveprobelogic {
     }
 
     // ---- P6: the time from an order's acceptance to his first real step ----
+    // Only a step AFTER the engine was sent on the way answers the order (kMove_Free sends nobody: any step counts).
     struct FirstStep {
-        bool          open = false;
+        bool          open = false, sent = false;
         std::uint64_t t0 = 0;
-        std::uint64_t anyMs = 0, closeMs = 0;   // since t0 + 1 (0 = not yet)
+        std::uint64_t anyMs = 0, closeMs = 0;   // since t0 + 1 (0 = not yet); once sent, of the steps after it
+        std::uint64_t earlyMs = 0;              // the closing step made before he was sent, moved here by Sent()
         V3            from{};
+        float         ref = -1.0f;              // the farthest since the measure began (Begin, then Sent)
         float         d0 = -1.0f, far = -1.0f;  // distance to the point at the start (-1 = no point yet), the farthest since
         void Begin(const V3& a_pos, std::uint64_t a_now) {
             *this = FirstStep{};
@@ -104,6 +108,18 @@ namespace apmf::moveprobelogic {
             t0   = a_now;
             from = a_pos;
         }
+        // The engine was sent: the measure starts over from here, the time base stays.
+        void Sent(const V3& a_pos) {
+            if (!open || sent) return;
+            sent    = true;
+            earlyMs = closeMs;
+            anyMs = closeMs = 0;
+            from  = a_pos;
+            ref   = -1.0f;
+        }
+        // The step that counts (`a_free` = a kMove_Free order), and the one made too early to be an answer. 0 = none.
+        std::uint64_t Counted(bool a_free) const { return a_free ? anyMs : sent ? closeMs : 0; }
+        std::uint64_t Early(bool a_free) const { return a_free ? 0 : sent ? earlyMs : closeMs; }
         // `a_point` null = the point is not known yet. A closing step counts from the FARTHEST he had got, so a man an
         // attack carried off still has a first step; `far - d0` says how far he was carried first.
         void Feed(const V3& a_pos, const V3* a_point, std::uint64_t a_now) {
@@ -113,9 +129,30 @@ namespace apmf::moveprobelogic {
             const float d = Dist(a_pos, *a_point);
             if (d0 < 0.0f) d0 = far = Dist(from, *a_point);
             far = (std::max)(far, d);
-            if (closeMs == 0 && far - d >= ProbeTuning::kRealStep) closeMs = a_now - t0 + 1;
+            ref = (std::max)(ref < 0.0f ? Dist(from, *a_point) : ref, d);
+            if (closeMs == 0 && ref - d >= ProbeTuning::kRealStep) closeMs = a_now - t0 + 1;
         }
     };
+
+    // ---- the claim a record belongs to ----
+    // `a_have` / `a_now`: the record's claim and the one seen now (0 = not known yet). `a_unclaimed`: the newest order was
+    // filed with a claim nobody had named yet, so it is the new claim's.
+    enum class Owner { kSame, kTakenWithOrder, kTakenNoOrder };
+    constexpr Owner OwnerOf(std::uint32_t a_have, std::uint32_t a_now, bool a_unclaimed) {
+        if (a_have == 0 || a_now == 0 || a_have == a_now) return Owner::kSame;
+        return a_unclaimed ? Owner::kTakenWithOrder : Owner::kTakenNoOrder;
+    }
+
+    // ---- P5: the path being walked ----
+    // The waypoint he walks TO at `a_t` along `a_n` nodes: the end of the segment the engine's own length code measures
+    // from, [trunc(t), trunc(t) + 1] (AE 0x11BBA40). On a node (a fresh path: t = 0) it is the one after it.
+    constexpr std::uint32_t NextNode(float a_t, std::uint32_t a_n) {
+        if (a_n == 0) return 0;
+        if (!(a_t > 0.0f)) return (std::min)(1u, a_n - 1);   // a NaN too
+        if (a_t >= static_cast<float>(a_n - 1)) return a_n - 1;
+        return (std::min)(static_cast<std::uint32_t>(a_t) + 1, a_n - 1);
+    }
+    constexpr bool RereadDue(std::uint64_t a_now, std::uint64_t a_last) { return a_now >= a_last + ProbeTuning::kRereadMs; }
 
     // ---- P5: what the actor's movement controller answered for the return leaf's path request ----
     constexpr std::int32_t kAnswerUnread = -2;
@@ -132,6 +169,13 @@ namespace apmf::moveprobelogic {
         default:             return "unknown";
         }
     }
+    // A travel's updates by the answer before them.
+    struct AnswerCounts {
+        std::uint32_t following = 0, searching = 0, gone = 0, noPath = 0, other = 0;
+        void Add(std::int32_t a_answer) {
+            ++(a_answer == 2 ? following : a_answer == 1 ? searching : a_answer == kAnswerNotOurs ? gone : a_answer == 0 ? noPath : other);
+        }
+    };
     // The engine's leaf fails (status 5) at its next update when the answer is 0 or less (CombatPath::Update).
     constexpr bool AnswerFails(std::int32_t a_answer) { return a_answer == 0 || a_answer == kAnswerNotOurs; }
 }

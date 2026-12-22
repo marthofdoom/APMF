@@ -21,7 +21,11 @@
 //
 // P5's READS, each from the disassembly (rva 1.6.1170 / 1.5.97 / 1.7.104; the bodies on 1.6.1179 are those of 1.6.1170
 // with displacements masked). These are the questions CombatPath::Update (0x8C37A0 / 0x82C540 / 0x8D8DA0) itself asks
-// on this thread one call later, through the same const getters:
+// on this thread one call later, through the same const getters. ONE DIFFERENCE: the engine first unwraps a request that
+// is a CombatPathingRequestAdapter to [+0x118] (AE 0x8D8390, 1.7.104 0x8EDE90, called at 0x8C37FC / 0x8D8DFC), the probe asks
+// with the path's request as it is. That is the same request HERE: the Return To Combat Area leaf's path is a
+// CombatPathT of a CombatPathRequestGeneric (RTTI, all three), never an adapter. On a leaf whose request is one, every
+// answer would read "it holds ANOTHER request".
 //   Actor +0x150 / +0x148 / +0x150 movementController; its vfunc 0x03 = the interface of a name (0x11F6C00 / 0x10FEFF0 /
 //       0x1213580; takes the controller's own read lock, compares interned strings). Its +0x1C5 = what vfunc 0x0F returns
 //       (0x783C10 / 0x6EE500 / 0x796AC0, `movzx eax,[rcx+1C5h]`), written by vfuncs 0x0C / 0x0D, WHICH ALSO CLEAR THE
@@ -68,23 +72,30 @@ namespace apmf::moveprobe::events {
             float        length = 0.0f;       // still to walk, his feet to the goal
             std::int32_t nodes = -1, next = -1;   // -1 = the solution was not readable
             V3           nextAt{}, end{};
+            V3           at{};                    // where he was at the read
         };
 
         enum Unread : std::uint32_t { kNoController = 1, kNoPathing = 2, kNoFollowing = 4, kNoRequest = 8 };
 
         struct Travel {   // one act of the return leaf
             bool          open = false, following = false, lineDone = false;
-            std::uint64_t t0 = 0, followMs = 0;
-            std::uint32_t updates = 0, searching = 0, notOurs = 0, lost = 0;   // updates by the answer before them
+            std::uint64_t t0 = 0, followMs = 0, readMs = 0;   // readMs: the last ReadPath
+            std::uint32_t updates = 0;
+            AnswerCounts  by;                // updates by the answer before them
             std::uint32_t atk0 = 0, phase0 = 0;
             std::int32_t  status = -1;       // the path status its last update left
             float         straight = -1.0f;
             V3            goal{};
-            Path          path;
+            Path          path;              // as following began
+            Path          newest;            // read again about once a second; its line comes when the claim ends
+            float         newestStraight = -1.0f;
+            V3            newestGoal{};
+            std::uint64_t newestMs = 0;
         };
 
         struct Rec {
             APMF_API::Handle claim = 0;
+            bool             unclaimed = false;   // the newest order came from a filing: the next sweep names its claim
             std::uint64_t    t0 = 0, last = 0;
             bool             havePoint = false, havePos = false;   // havePoint: some point is known (the last order's until the sweep)
             bool             orderPoint = false;                    // ...and it is the current order's
@@ -107,12 +118,13 @@ namespace apmf::moveprobe::events {
             std::uint32_t gen = 0, mode = 0, stepAtk = 0;
             std::uint64_t acceptedMs = 0, liveMs = 0, askedMs = 0, followedMs = 0, inAttackMs = 0, inHitMs = 0;
             std::uint32_t blocks0 = 0;
-            bool          late = false;
+            bool          late = false, earlySeen = false;
             std::uint32_t unanswered = 0;        // orders in a row replaced before a step
             std::uint64_t unansweredMs = 0;      // when the first of them was accepted
             Budget        stepLines;
             Times         stepped;
             std::uint32_t orders = 0, replaced = 0, stood = 0, noStep = 0;
+            std::uint32_t early = 0;             // orders with a closing step before the engine was sent
             // P5
             Travel        tr;
             Budget        trLines;
@@ -187,6 +199,7 @@ namespace apmf::moveprobe::events {
 
         Path ReadPath(RE::Actor* a_actor, std::uint32_t& a_unread) {
             Path        out;
+            out.at = ToV(a_actor->GetPosition());
             const auto* ctl = ControllerOf(a_actor);
             if (!ctl) { a_unread |= kNoController; return out; }
             const auto* q = QueryInterface(ctl, *g_followingName);
@@ -203,7 +216,7 @@ namespace apmf::moveprobe::events {
                 const auto  n     = At<std::uint32_t>(sol, 0xA0);
                 const float t     = At<float>(q, 0xD8);
                 if (nodes && n != 0 && n < 100000 && std::isfinite(t)) {
-                    const auto next = (std::min)(static_cast<std::uint32_t>(std::ceil((std::max)(t, 0.0f))), n - 1);
+                    const auto next = NextNode(t, n);
                     out.nodes  = static_cast<std::int32_t>(n);
                     out.next   = static_cast<std::int32_t>(next);
                     out.nextAt = At<V3>(nodes + 0x48ull * next, 0);
@@ -254,14 +267,18 @@ namespace apmf::moveprobe::events {
         // The order's story so far. `a_what` = the outcome.
         std::string StepLine(RE::FormID a_fid, const Rec& r, const char* a_what, std::uint64_t a_now) {
             const auto wait  = Since(r.step.t0, r.acceptedMs);
+            const bool free  = r.mode == APMF_API::kMove_Free;
+            const bool count = free || r.step.sent;
+            const auto early = r.step.Early(free);
             const auto after = [&](std::uint64_t t) { return t != 0 ? fmt::format("{} ms", Since(t, r.acceptedMs)) : std::string{ "never" }; };
             const auto moved = [&](std::uint64_t t) { return t != 0 ? fmt::format("{} ms", wait + t - 1) : std::string{ "never" }; };
             return fmt::format("[moveprobe P6] 0x{} {}: order gen {} ({}) h={}; ms after its acceptance: live {}, engine sent on the way {}, "
-                               "path followed {}, moved {:.0f} units {}, {:.0f} units CLOSER {} (now {} ms); {:.0f} from the point at the start, "
+                               "path followed {}; then moved {:.0f} units {}, {:.0f} units CLOSER {}{} (now {} ms); {:.0f} from the point at the start, "
                                "carried {:.0f} farther first; {} ms of it in an attack, {} ms in a hit reaction, attack state {} at acceptance; "
                                "{} block(s) meanwhile; {} order(s) before it in a row had no step{}.",
                                Hex(a_fid), a_what, r.gen, ModeText(r.mode), r.claim, after(r.liveMs), after(r.askedMs), after(r.followedMs),
-                               ProbeTuning::kRealStep, moved(r.step.anyMs), ProbeTuning::kRealStep, moved(r.step.closeMs),
+                               ProbeTuning::kRealStep, moved(count ? r.step.anyMs : 0), ProbeTuning::kRealStep, moved(count ? r.step.closeMs : 0),
+                               early != 0 ? fmt::format(" (CLOSER already at {} ms, BEFORE he was sent: not counted)", wait + early - 1) : std::string{},
                                Since(a_now, r.acceptedMs), r.step.d0, (std::max)(0.0f, r.step.far - r.step.d0), r.inAttackMs, r.inHitMs,
                                r.stepAtk, r.blocks - (std::min)(r.blocks, r.blocks0), r.unanswered,
                                r.unanswered != 0 ? fmt::format(" (the first {} ms ago)", Since(a_now, r.unansweredMs)) : std::string{});
@@ -294,7 +311,7 @@ namespace apmf::moveprobe::events {
         std::string CloseStep(RE::FormID a_fid, Rec& r, const char* a_what, std::uint64_t a_now) {
             if (!r.step.open) return {};
             std::string line;
-            const bool slow = r.late || (r.step.closeMs != 0 && Since(a_now, r.acceptedMs) >= ProbeTuning::kSlowStepMs);
+            const bool slow = r.late || (r.step.Counted(false) != 0 && Since(a_now, r.acceptedMs) >= ProbeTuning::kSlowStepMs);
             if (r.stepLines.Take(ProbeTuning::kStepLines, ProbeTuning::kSlowLines, slow)) line = StepLine(a_fid, r, a_what, a_now);
             r.step.open = false;
             return line;
@@ -310,10 +327,10 @@ namespace apmf::moveprobe::events {
                 Hex(a_fid), r.claim, a_why, Since(r.last, r.t0) / 1000.0f, r.travels, r.followed, r.toFollow.Mean(), r.toFollow.max, r.refused,
                 r.undecided, rest, r.lostN, r.ratioN != 0 ? r.ratioSum / static_cast<float>(r.ratioN) : 0.0f, r.ratioMax, r.ratioN, r.failNoReq,
                 r.failOther, r.failSearch, r.failWhile, r.failUnread, r.failAtk, r.shortN);
-            s += fmt::format("[P6] orders {}: first step {} (after {} ms on average, {} at most), stood with no step needed {}, replaced before a step "
-                             "{}, no step in {} s {}. [P4] attacks {}, {} of them moved him {:.0f} or more, {:.0f} at most; by the phase each started in "
+            s += fmt::format("[P6] orders {}: first step after he was sent {} (after {} ms on average, {} at most), a step before he was "
+                             "sent {} (counted apart), stood with no step needed {}, replaced before a step {}, no step in {} s {}. [P4] attacks {}, {} of them moved him {:.0f} or more, {:.0f} at most; by the phase each started in "
                              "(moved in all, toward / away from the point):",
-                             r.orders, r.stepped.n, r.stepped.Mean(), r.stepped.max, r.stood, r.replaced, ProbeTuning::kStepTimeoutMs / 1000,
+                             r.orders, r.stepped.n, r.stepped.Mean(), r.stepped.max, r.early, r.stood, r.replaced, ProbeTuning::kStepTimeoutMs / 1000,
                              r.noStep, r.hits, r.hitsFar, ProbeTuning::kFarMove, r.hitMax);
             for (std::uint32_t p = 0; p < kPhases; ++p)
                 if (const auto& b = r.hitBy[p]; b.n != 0) s += fmt::format(" {} {}x {:.0f}, +{:.0f} / -{:.0f};", PhaseText(p), b.n, b.total, b.toward, b.away);
@@ -323,6 +340,64 @@ namespace apmf::moveprobe::events {
 
         void Say(const std::string& a_line) {
             if (!a_line.empty()) spdlog::info("{}", a_line);
+        }
+
+        // A travel still OPEN when its claim ends. Under g_mx. Its counts stay "open" in the SUMMARY.
+        std::string OpenTravelLine(RE::FormID a_fid, Rec& r) {
+            const Travel& t = r.tr;
+            if (!t.open || !r.trLines.Take(ProbeTuning::kTravelLines, ProbeTuning::kFailLines, true)) return {};
+            std::string s = fmt::format(
+                "[moveprobe P5] 0x{} TRAVEL STILL OPEN (h={}) at the end: {} ms after the leaf's act, {} update(s) by the controller's answer before "
+                "each: {} following, {} searching, {} with our request gone, {} with no path, {} other or not read; last path status {}; started {} "
+                "in attack state {}; ",
+                Hex(a_fid), r.claim, Since(r.last, t.t0), t.updates, t.by.following, t.by.searching, t.by.gone, t.by.noPath, t.by.other, t.status,
+                PhaseText(t.phase0), t.atk0);
+            if (!t.following) s += fmt::format("NEVER FOLLOWED, {:.0f} straight to the goal at its start", t.straight);
+            else {
+                s += fmt::format("followed for {} ms", Since(r.last, t.followMs));
+                if (t.lineDone) s += fmt::format(", at its start {}", PathLine(t.path, t.straight, t.goal, t.path.at));
+                if (t.newest.read)
+                    s += fmt::format("; newest read, {} ms before the end: {}", Since(r.last, t.newestMs),
+                                     PathLine(t.newest, t.newestStraight, t.newestGoal, t.newest.at));
+                else s += "; not read again";
+            }
+            return s + (r.havePoint && r.havePos ? fmt::format("; now {:.0f} from the ordered point.", Dist(r.pos, r.point)) : std::string{ "." });
+        }
+
+        // The record is over: its open events and the SUMMARY, from its own memory only. Under g_mx.
+        void Close(RE::FormID a_fid, Rec& r, const char* a_why, std::vector<std::string>& a_out) {
+            a_out.push_back(EndAttack(a_fid, r, r.last, APMF_API::kMovePhase_None));
+            if (r.step.open && !r.late && r.liveMs != 0) a_out.push_back(CloseStep(a_fid, r, "ENDED before a step", r.last));
+            a_out.push_back(OpenTravelLine(a_fid, r));
+            a_out.push_back(Summary(a_fid, r, a_why));
+        }
+
+        void Say(const std::vector<std::string>& a_lines) {
+            for (const auto& l : a_lines) Say(l);
+        }
+
+        // An owner change without a Release: the old claim's record is closed and `a_slot` holds a new one, or nothing when
+        // the new claim filed no strict order. An order filed since the last sweep is the new claim's and moves over, not
+        // yet live (the sweep that names the claim is the one that publishes it). Under g_mx.
+        void TakeOver(RE::FormID a_fid, std::unique_ptr<Rec>& a_slot, bool a_withOrder, std::vector<std::string>& a_out) {
+            Rec&                 old = *a_slot;
+            std::unique_ptr<Rec> next;
+            if (a_withOrder) {
+                next = std::make_unique<Rec>();
+                next->t0 = old.acceptedMs; next->last = old.last;
+            }
+            if (next && old.step.open) {
+                Rec& r = *next;
+                r.orders = 1;
+                r.step = old.step; r.gen = old.gen; r.mode = old.mode; r.stepAtk = old.stepAtk;
+                r.acceptedMs = old.acceptedMs; r.liveMs = old.liveMs; r.askedMs = old.askedMs; r.followedMs = old.followedMs;
+                r.inAttackMs = old.inAttackMs; r.inHitMs = old.inHitMs; r.blocks = old.blocks; r.blocks0 = old.blocks0;
+                r.late = old.late; r.earlySeen = old.earlySeen;
+                old.step.open = false;
+                --old.orders;
+            }
+            Close(a_fid, old, "another claim took over", a_out);
+            a_slot = std::move(next);
         }
 
         // One actor, one frame. GAME THREAD.
@@ -389,11 +464,15 @@ namespace apmf::moveprobe::events {
                         if (r.askedMs == 0 && (info.phase == APMF_API::kMovePhase_Travelling || info.phase == APMF_API::kMovePhase_Returning))
                             r.askedMs = a_now;
                     }
-                    r.step.Feed(pos, r.orderPoint ? &r.point : nullptr, a_now);
                     const bool free = r.mode == APMF_API::kMove_Free;
-                    const bool done = r.liveMs != 0 && (free ? r.step.anyMs : r.step.closeMs) != 0;
-                    if (done) {
-                        r.stepped.Add(Since(r.step.t0, r.acceptedMs) + (free ? r.step.anyMs : r.step.closeMs) - 1);
+                    if (r.askedMs != 0 && !free) r.step.Sent(pos);   // once: only a step after it answers the order
+                    r.step.Feed(pos, r.orderPoint ? &r.point : nullptr, a_now);
+                    if (r.liveMs != 0 && !r.earlySeen && r.step.Early(free) != 0) {
+                        r.earlySeen = true;
+                        ++r.early;
+                    }
+                    if (const auto counted = r.step.Counted(free); r.liveMs != 0 && counted != 0) {
+                        r.stepped.Add(Since(r.step.t0, r.acceptedMs) + counted - 1);
                         step = CloseStep(a_fid, r, r.late ? "FIRST STEP, LATE" : "FIRST STEP", a_now);
                         r.unanswered = 0;
                     } else if (r.liveMs != 0 && !free && info.phase == APMF_API::kMovePhase_Standing && Since(a_now, r.liveMs) > ProbeTuning::kGapMs) {
@@ -440,9 +519,13 @@ namespace apmf::moveprobe::events {
         const auto  atk = AttackOf(actor);
         const auto  now = g_now.load(std::memory_order_relaxed);
         std::string line;
+        std::vector<std::string> closed;
         {
             std::scoped_lock lk(g_mx);
             auto& slot = g_recs[a_actor];
+            if (slot)
+                if (const auto o = OwnerOf(slot->claim, a_claim, slot->unclaimed); o != Owner::kSame)
+                    TakeOver(a_actor, slot, o == Owner::kTakenWithOrder, closed);
             if (!slot) {
                 slot = std::make_unique<Rec>();
                 slot->t0 = slot->last = now;
@@ -456,50 +539,65 @@ namespace apmf::moveprobe::events {
                 if (r.unanswered++ == 0) r.unansweredMs = first;
             }
             if (a_claim != 0) r.claim = a_claim;
+            r.unclaimed = a_claim == 0;
             ++r.orders;
             r.gen = a_gen; r.mode = a_mode; r.stepAtk = atk;
             r.acceptedMs = now;
             r.liveMs = r.askedMs = r.followedMs = r.inAttackMs = r.inHitMs = 0;
             r.blocks = r.blocks0 = 0;   // the order's own counters start over with it
-            r.late = false;
+            r.late = r.earlySeen = false;
             r.orderPoint = false;   // the next sweep names it
             r.step.Begin(pos, now);
         }
+        Say(closed);
         Say(line);
     }
 
     void NotePoint(RE::FormID a_actor, APMF_API::Handle a_claim, const RE::NiPoint3& a_point) {
         if (g_n.load(std::memory_order_relaxed) == 0) return;
-        std::scoped_lock lk(g_mx);
-        const auto it = g_recs.find(a_actor);
-        if (it == g_recs.end()) return;
-        it->second->claim     = a_claim;
-        it->second->point     = ToV(a_point);
-        it->second->havePoint = it->second->orderPoint = true;
-    }
-
-    void Finish(RE::FormID a_actor, const char* a_why) {
-        std::string attack, step, sum;
+        std::vector<std::string> closed;
         {
             std::scoped_lock lk(g_mx);
             const auto it = g_recs.find(a_actor);
             if (it == g_recs.end()) return;
-            Rec& r = *it->second;
-            attack = EndAttack(a_actor, r, r.last, APMF_API::kMovePhase_None);
-            if (r.step.open && !r.late && r.liveMs != 0) step = CloseStep(a_actor, r, "ENDED before a step", r.last);
-            sum = Summary(a_actor, r, a_why);
+            auto& slot = it->second;
+            if (const auto o = OwnerOf(slot->claim, a_claim, slot->unclaimed); o != Owner::kSame)
+                TakeOver(a_actor, slot, o == Owner::kTakenWithOrder, closed);
+            if (slot) {
+                slot->claim     = a_claim;
+                slot->unclaimed = false;
+                slot->point     = ToV(a_point);
+                slot->havePoint = slot->orderPoint = true;
+            } else {
+                g_recs.erase(it);
+                g_n.store(static_cast<std::uint32_t>(g_recs.size()), std::memory_order_relaxed);
+            }
+        }
+        Say(closed);
+    }
+
+    void Finish(RE::FormID a_actor, const char* a_why) {
+        std::vector<std::string> lines;
+        {
+            std::scoped_lock lk(g_mx);
+            const auto it = g_recs.find(a_actor);
+            if (it == g_recs.end()) return;
+            Close(a_actor, *it->second, a_why, lines);
             g_recs.erase(it);
             g_n.store(static_cast<std::uint32_t>(g_recs.size()), std::memory_order_relaxed);
         }
-        Say(attack);
-        Say(step);
-        Say(sum);
+        Say(lines);
     }
 
-    void Reset() {
-        std::scoped_lock lk(g_mx);
-        g_recs.clear();
-        g_n.store(0, std::memory_order_relaxed);
+    void Reset(const char* a_why) {   // the actors may be gone already: the records' own memory only
+        std::vector<std::string> lines;
+        {
+            std::scoped_lock lk(g_mx);
+            for (auto& [id, r] : g_recs) Close(id, *r, a_why, lines);
+            g_recs.clear();
+            g_n.store(0, std::memory_order_relaxed);
+        }
+        Say(lines);
     }
 
     void TravelPop(RE::FormID a_actor) {
@@ -517,7 +615,7 @@ namespace apmf::moveprobe::events {
             if (r.trLines.Take(ProbeTuning::kTravelLines))
                 line = fmt::format("[moveprobe P5] 0x{} TRAVEL LEFT BEFORE AN ANSWER (h={}): the leaf was left after {} ms and {} update(s) with path status {} ({} searching, {} "
                                    "with our request gone), {:.0f} straight to the goal; started {} in attack state {}.",
-                                   Hex(a_actor), r.claim, Since(now, r.tr.t0), r.tr.updates, r.tr.status, r.tr.searching, r.tr.notOurs, r.tr.straight,
+                                   Hex(a_actor), r.claim, Since(now, r.tr.t0), r.tr.updates, r.tr.status, r.tr.by.searching, r.tr.by.gone, r.tr.straight,
                                    PhaseText(r.tr.phase0), r.tr.atk0);
         }
         Say(line);
@@ -571,9 +669,7 @@ namespace apmf::moveprobe::events {
         Travel& t = it->second->tr;
         if (first) { t.atk0 = atk; t.goal = goal; t.straight = straight; }
         ++t.updates;
-        if (out.ans.state == 1) ++t.searching;
-        if (out.ans.state == kAnswerNotOurs) ++t.notOurs;
-        if (out.ans.state == 0) ++t.lost;
+        t.by.Add(out.ans.state);
         return out;
     }
 
@@ -581,7 +677,7 @@ namespace apmf::moveprobe::events {
         if (!a_before.on) return;
         const RE::FormID fid = a_actor->GetFormID();
         const auto       now = g_now.load(std::memory_order_relaxed);
-        bool             wantPath = false;
+        bool             wantPath = false, again = false;
         {
             std::scoped_lock lk(g_mx);
             const auto it = g_recs.find(fid);
@@ -598,14 +694,15 @@ namespace apmf::moveprobe::events {
                 if (r.step.open && r.followedMs == 0) r.followedMs = now;
             }
             wantPath = a_status == 2 && !t.lineDone;
+            again    = a_status == 2 && t.lineDone && RereadDue(now, t.readMs);   // kept, not printed: OpenTravelLine
         }
-        if (!wantPath && a_status != 5) return;
+        if (!wantPath && !again && a_status != 5) return;
 
         // Engine reads, no lock held.
         std::uint32_t unread = 0;
         const auto*   rq   = RequestOf(a_path);
         const V3      pos  = ToV(a_actor->GetPosition());
-        const Path    path = wantPath ? ReadPath(a_actor, unread) : Path{};
+        const Path    path = wantPath || again ? ReadPath(a_actor, unread) : Path{};
         const Answer  ans  = a_status == 5 ? Ask(a_actor, rq, unread) : Answer{};
         const auto    atk  = AttackOf(a_actor);
         const auto    info = InfoOf(fid);
@@ -619,11 +716,23 @@ namespace apmf::moveprobe::events {
             if (it == g_recs.end()) return;
             Rec&       r = *it->second;
             Travel&    t = r.tr;
+            if (!t.open) return;   // another claim took over between the two locks
             const V3   goal = rq ? At<V3>(rq, 0x58) : t.goal;
+            if (again) {
+                t.readMs = now;
+                if (path.read) {
+                    t.newest         = path;
+                    t.newestMs       = now;
+                    t.newestGoal     = goal;
+                    t.newestStraight = Dist(goal, pos);
+                }
+                return;
+            }
             const auto off  = r.havePoint ? Dist(goal, r.point) : -1.0f;
             if (wantPath) {
                 if (!path.read && Since(now, t.followMs) < ProbeTuning::kLengthWaitMs) return;   // the agent takes it over a frame later
                 t.lineDone = true;
+                t.readMs   = now;
                 t.path     = path;
                 t.goal     = goal;
                 t.straight = Dist(goal, pos);
@@ -652,8 +761,8 @@ namespace apmf::moveprobe::events {
                                        "{:.0f} straight to the goal at {:.0f},{:.0f},{:.0f}, which is {:.0f} from the ordered point{}; started {} in attack "
                                        "state {}, now {} in attack state {}; blocks counted {}, excused {}.",
                                        Hex(fid), name, t.following ? "LOST AFTER FOLLOWING" : "REFUSED", r.claim, Since(now, t.t0), t.updates,
-                                       AnswerLine(b), AnswerLine(ans), t.searching - (b.state == 1 ? 1 : 0), t.notOurs - (b.state == kAnswerNotOurs ? 1 : 0),
-                                       t.lost - (b.state == 0 ? 1 : 0), Dist(goal, pos), goal.x, goal.y, goal.z, off,
+                                       AnswerLine(b), AnswerLine(ans), t.by.searching - (b.state == 1 ? 1 : 0), t.by.gone - (b.state == kAnswerNotOurs ? 1 : 0),
+                                       t.by.noPath - (b.state == 0 ? 1 : 0), Dist(goal, pos), goal.x, goal.y, goal.z, off,
                                        t.following ? fmt::format("; followed for {} ms, at its start {}", Since(now, t.followMs),
                                                                  PathLine(t.path, t.straight, t.goal, pos))
                                                    : std::string{},

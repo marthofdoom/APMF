@@ -26,15 +26,18 @@ namespace apmf::moveprobe::events {
     void NoteOrder(RE::FormID a_actor, APMF_API::Handle a_claim, std::uint32_t a_gen, std::uint32_t a_mode);
     // GAME THREAD (ch.24's sweep of a live claim): the claim and the point his order names now.
     void NotePoint(RE::FormID a_actor, APMF_API::Handle a_claim, const RE::NiPoint3& a_point);
-    // GAME THREAD: the claim is over: the open events and the SUMMARY. / A load: dropped.
+    // NoteOrder and NotePoint also see an owner change without a Release: the old claim's record is closed as by Finish.
+    // GAME THREAD: the claim is over: the open events (a travel still open too) and the SUMMARY.
     void Finish(RE::FormID a_actor, const char* a_why);
-    void Reset();
+    // Load and revert: the same lines for every record, from the probe's own memory (no engine read), then dropped.
+    void Reset(const char* a_why);
 
     // COMBAT THREAD (his own): the return leaf's act that ran, and its pop.
     void TravelAct(RE::FormID a_actor);
     void TravelPop(RE::FormID a_actor);
     // COMBAT THREAD, around the return leaf's own update. Before() reads what the movement controller answers for the
-    // path's request NOW, which is what the update is about to ask; After() gives the status the update left.
+    // path's request NOW, which is what the update is about to ask (a CombatPathingRequestAdapter apart, which this leaf
+    // never holds: MoveProbeEvents.cpp's head); After() gives the status the update left.
     struct Answer {
         std::int32_t  state = -2;            // the path state of OUR request (moveprobelogic::AnswerText)
         std::int32_t  raw = -2;              // the controller's path state whatever request it holds

@@ -1648,3 +1648,14 @@ Reviewer's text: "10,362 such ids [...] Our sources have two hits, both harmless
 Reviewer's text: "the wrong vtable of the right class would pass. This only concerns the 1.5.97 column and cannot affect GOG." Same file in MFO.
 
 ### APMF-B337 (SEV-5, pre-existing) -- Docs/INTEGRATION.md has no table row for ABI 46 (review M1)
+
+## feat/move-probes-1221 (movement probes P4 to P6), Opus review of 701493f0 (_agentlogs/apmf/review-move-probes.md)
+
+### APMF-B338 (SEV-4) -- P5 misses a return leaf that was already running when its record was made (review F6)
+Raised against 701493f0. Reviewer's text: "a return leaf already running when the record is made (release + new claim) or whose act came at phase None has no open travel: its updates and a status 5 are not in P5. P2 still prints them, so compare P5 REFUSED + LOST with P2's counts." `native/core/MoveProbeEvents.cpp` (TravelAct, TravelBefore). The same holds after an owner change without a Release: the travel is closed with the old claim's record.
+
+### APMF-B339 (SEV-5) -- MoveProbeLogic.h AnswerFails is used by the host test only (review F8)
+Raised against 701493f0. Reviewer's text: "MoveProbeLogic.h:136 AnswerFails is used by the test only."
+
+### APMF-B340 (SEV-5) -- P5 counts a failed ASYNC build under the controller's answer (review F9)
+Raised against 701493f0. Reviewer's text: "a failed ASYNC build (entered as status 6) is counted under \"said it was searching or following\" / whatever the controller happened to answer. P2's \"previous status 6\" tells them apart." `native/core/MoveProbeEvents.cpp` (TravelAfter).
