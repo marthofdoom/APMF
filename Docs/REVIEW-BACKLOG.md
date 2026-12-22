@@ -1668,3 +1668,11 @@ Raised against 5f3b6430. The coordinates, the length and the ratio are right, th
 
 ### APMF-B343 (SEV-5) -- P6 and orders sent again while he already runs (re-check R3)
 Raised against 5f3b6430. An order sent again for the same point is Pending until the next pick (about 0.25 s), so that movement reads as "a step before he was sent", and re-sends faster than a pick read as REPLACED with no step. A reading note. `native/core/MoveProbeEvents.cpp:464`.
+
+## fix/bow-ammo-and-denied-staff (D1 / D3 of the 12-22 field run), deferred by the plan (Docs/research/2026-12/deny-sneak-bow-plan.md 2.1, follow-ups F1 and F2)
+
+### APMF-B344 (SEV-3, a new plan) -- F1: scrolls have no selection seat
+Plan's text (2.1): "Scroll, T<Scroll> x15 | 15 | none (only the ch.24 bracket on two kinds) | no | INFERRED hole of the same shape: the sink's hand step can refuse a scroll into a held hand after the AI chose it. Not seen in a log. Follow-up F1." Slice table: "F1 | scroll selection seat asking the hand rule | new plan". 15 new vtables, so a new seat with its own rows on four runtimes. If it happens, the sink's `[equip sink] LOOP ... (class Scroll)` line names it.
+
+### APMF-B345 (SEV-3, a new plan) -- F2: a denied ammo is refused at the sink only
+Plan's text (2.1): "Ammo | not an item | none | no | Ammo rides on the ranged item (+0x30) and is equipped by the ranged leaf (id 48126). A denied AMMO is refused at the sink only. INFERRED hole. Follow-up F2." Slice table: "F2 | denied ammo at the source (the ranged item's +0x30) | new plan". The sink's `LOOP ... (class Ranged, its ammo)` line names it.

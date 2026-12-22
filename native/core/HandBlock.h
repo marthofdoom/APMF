@@ -99,6 +99,18 @@ namespace apmf::handblock {
     // "claim (spell 0x...)" -- says whether the refusal came from a claim or a floor.
     std::string HoldDesc(const HandHold& a_hold, std::uint32_t a_handBit);
 
+    // THE ch.17 ANSWER FOR A COMBAT ITEM ANOTHER SEAT OWNS (D1, 2026-12-22). True = the actor's declared equip set
+    // refuses `a_ci` (its item deny list, a denied category, or off the set in an owned category), so the caller answers
+    // NO at 0x0F and the combat AI never plans around it. Same reader, ranking, observe-only rule, product admission and
+    // log line as this file's own five classes (DeclaredSetAnswer), asked BEFORE the engine. Only a WEAP / ARMO / LIGH
+    // form asks (a staff; a spell item leaves at once). `a_below`: the function beneath the caller's thunk in that slot
+    // (the ranking's source). `a_retRva` / `a_tag`: the genuine 0x0F call site and the class name, for the line.
+    // TO ADD AN ITEM CLASS TO THE DENY: call this first in the seat that owns its 0x0F slot, and set its row in
+    // Docs/HOOK-SITE-COVERAGE.md 1b (tools/item_road_census.py checks both).
+    // COMBAT THREAD. INI [HandBlock] bStaffAsksEquipDeny (default 1).
+    bool SelectionDenied(RE::CombatInventoryItem* a_ci, RE::CombatController* a_cc, std::uintptr_t a_below,
+                         std::uintptr_t a_retRva, const char* a_tag);
+
     // Review F3 (for core/AiCastSeats.cpp's Ranged probe, chained OUTSIDE this seat): is `a_fn`
     // this file's 0x0F thunk? (the probe's install line names it instead of "a prior hook").
     bool IsThunk(std::uintptr_t a_fn);

@@ -1,8 +1,10 @@
-## Unreleased -- An archer keeps shooting
+## Unreleased -- An archer keeps shooting, and a refused staff is left alone
 
 - **A follower told what to wear puts on his whole quiver.** When a mod declared a follower's arrows, Harbinger put on one arrow. He shot it, had none on, and stood there with a drawn bow until the game's own AI put the rest on, about a minute later. Harbinger now puts on the whole carried stack, as the game itself does. Weapons, shields, torches and armor are put on one at a time, as before.
 - **The worn set line says how many.** `[apmf][equip-auth] ... -> equip 0x... hand=... count=N`.
-- **Not field run yet.** No ABI change and no switch.
+- **A follower no longer reaches for a staff he may not use.** A mod can tell Harbinger "never this item". For weapons, shields and torches the game's combat AI never picked it. For a staff it did, was refused, and picked it again every two seconds, so the follower stood there and barely fought. The AI is now told no before it picks. Switch `[HandBlock] bStaffAsksEquipDeny` (default on).
+- **Harbinger says so when the combat AI is stuck on an item.** `[equip sink] LOOP ...` appears when the same item is refused more than three times in ten seconds. It changes nothing. A refusal now also says whether the item is on the item deny list or in a denied category.
+- **Not field run yet.** No ABI change.
 
 ## Unreleased (0.21.0) -- A conjured bow stays in hand, a charge is not broken by a swing, and the attack mix holds from the first swing
 

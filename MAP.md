@@ -1763,6 +1763,12 @@ non-hostile Value/PeakValue/DualValue modifier on Health/Magicka/Stamina). Lines
   old and the new shape read as self. Review items: REVIEW-BACKLOG APMF-B37..B39 (all closed), APMF-B41/B42 (self-claim review).
 
 ### `native/core/EquipGate.cpp` — T2a: CheckShouldEquip allowance (per-item equip gate)
+**THE THUNK IS A WRAPPER (D1, 2026-12-22, NOT field run).** `EquipGateThunk` (the address in the 30 vtables) captures
+`_ReturnAddress()`, asks `handblock::SelectionDenied` and returns NO on a ch.17 deny, else returns `EquipGateBody` (the old thunk,
+unchanged but for the captured site, now a parameter). So the deny is ahead of the engine's original, the Restore seat's
+non-chaining YES and every other YES. INVARIANTS #20 "a NO without asking". What breaks: capturing the return address in the body
+(it is the wrapper's), or asking after any YES exit. A denied staff skips the body's `inventory->dirty = true` for a live cast
+claim; his other magic and staff items and `AskRebuildForItemlessClaim` still ask for the rebuild.
 **BOUND-BOW PLAN 1.3 / 2.4 (2026-12-15, NOT field run).** `ProductAdmission(actor, item, refusingClaim, blacked, allowGrant, heldNow)` is the ONE reader of "the client's own cast product": live case = `ControlMap::LiveCastClaims` + `IsClaimProduct` (called after the RCU copy-out), grant case = `core/ProductGrant.h` `Table` under the leaf `g_grantMx`, honoured only while held, NEVER erased by a read (review R2 of 188ad9ae: a combat-thread read may predate the equip), erased by the sink's `NoteProductEquip` (every non-player equip of the item while it is in neither hand, before the thunk's early return, order in `productgrant::SinkEntry`; gate = the relaxed `g_grantCount`; review R1) and `ForgetProductGrant` (a governed actor's BoundItem conjure that is not a live product, review F1 of 91c0e792): keyed by base form, so these are what end a grant with its instance, bounded 1024, emptied by `ResetProducts`. Same client (`sources::ClientForHandle`) and not `blacked` = admit. `RecordProductGrant` (sink only), `ProductSiteFirst` (per (actor, item, site) once-gate). The product cache now also holds the spell's `bothHands` (carrierlogic::ShapeOf on its equip slot) and `concentration` facts for `SpellShapeOf` / `HasWeaponProduct` (the charge guard). Callers: EquipSink (BoundItem path), HandBlock DeclaredSetAnswer + Ch15Refuses, EquipAuthority Enforce. What breaks: calling `IsClaimProduct` / `SpellShapeOf` under any APMF lock (it may LookupByID); widening the sink's live case beyond the BoundItem path; dropping the sink's `NoteProductEquip` or moving it behind the early return, or dropping the non-live `ForgetProductGrant` (a grant then answers for the AI's own later conjure of the same bow, the first for a ch.15-only or unclaimed actor); erasing a grant on a read; recording it on only one side of the worker. Also open: APMF-B331, APMF-B332, APMF-B333 (counters only). Open backlog: APMF-B330 (first match, not BetterClaim-best; also ChargeGuardHolds).
 **ABI v46 (2026-11-23, `feat/seat-unseated-casters`, NOT field run): two blocks right after the engine's answer.**
 (1) ROW EQUIP ADMISSION: on the 8 Stagger / Disarm / TargetEffect / Paralyze item vtables (`g_rowItemVts`, spell + staff),
@@ -2552,6 +2558,12 @@ so the thunk's per-call cost now lands on every user. **Open review findings: `D
 B209, B211 to B214** (raised against `7f1faa4`. B210 is closed by the step-2 acting rule).
 
 ### `native/core/EquipSink.{h,cpp}` — THE #17a CALL-SITE SEAT: the engine-equip sink (ch.17)
+**LOOP TRIPWIRE + DENY WORDING (D1, 2026-12-22, NOT field run).** `NoteLoop`: more than 3 refusals of one (actor, item) from the
+CombatNode path in 10 s logs `[equip sink] LOOP ... refused 4x in 10 s from the combat AI: a selection seat is not asking the deny
+(class ...)`, once a minute per pair. Log only, own leaf lock, taken for a CombatNode refusal alone. It means a hole in
+`Docs/HOOK-SITE-COVERAGE.md` 1b: fix the seat, never the line. The verdict now says which deny: `deny (on the item deny list)`,
+`deny (a denied category)`, plain `deny` = off the declared set. Every deny text still starts with `deny`, a literal
+(`castobserve::NoteEquip` keeps the pointer). Open: APMF-B344 (scrolls), APMF-B345 (ammo has no selection answer).
 **THE ONE EQUIP COUNT (D3, 2026-12-22, NOT field run).** `EquipCountFor(actor, obj)` answers how many of an object one
 Harbinger equip puts on, for all three `EquipObject` calls in the tree (`channels/EquipAuthority.cpp` enforce pass,
 `channels/SubstrateEquip.cpp` give-back, `channels/Equipment.cpp` ch.15 release). AMMO = the carried stack (floor 1), as the
@@ -2912,6 +2924,16 @@ cause 2 (a dagger equipped into the deny-only right hand 32 ms before the left h
   So the seat installs when `bHandClaimBlocksEquip=1` OR `[EquipAuthority] bEquipAuthority=1` (read
   directly: `handblock::Install` runs before `equipsink::Install`). Combat-only by nature; out of combat
   the equip sink alone refuses.
+- **`SelectionDenied`: THE ch.17 ANSWER FOR AN ITEM ANOTHER SEAT OWNS (D1, 2026-12-22, NOT field run).** The staff's 15 item
+  classes belong to `core/EquipGate.cpp`, which never asked the ch.17 declaration, so a denied staff was chosen, refused at the
+  sink and chosen again every 2 s (field 12-22: 399 refusals, the follower stood still). Its registered thunk now calls this
+  first. Same reader (`DeclaredSetAnswer`, `a_preEngine`), ranking (`a_below` = that vtable's displaced function), observe-only,
+  product admission and `[equipauth 0x0F] ... CheckShouldEquip Staff ... -> NO` line. Asked BEFORE the engine, so it feeds
+  neither the empty-hand watch nor `t_last`. Spell items leave on the form type. `[HandBlock] bStaffAsksEquipDeny` (1); Install
+  says ON, or ABSENT with the count when EquipGate did not seat all 15 (`equipgate::StaffSeats`). **To add an item class to
+  the deny:** call it first in the seat that owns the class's 0x0F, and set the row in `Docs/HOOK-SITE-COVERAGE.md` 1b
+  (`tools/item_road_census.py` fails otherwise). What breaks: a second deny reader in EquipGate, or feeding the watch (a staff the
+  engine would refuse anyway would hide or fake an empty hand). Open: APMF-B344 (scrolls), APMF-B345 (ammo).
 - **ch.15 WEAPON ADMISSION (2026-10-20, `feat/apmf-weapon-admission`, ClickUp 86e394134).** After the hand
   block and BEFORE the ch.17 step (`AfterHandBlock` -> `Ch15Refuses` -> `DeclaredSetAnswer`), a winning
   `kIntent_Equipment` claim with `param.form = W` (`TryGetOwningClaimBasis`, lock-free) refuses a candidate

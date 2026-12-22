@@ -920,6 +920,10 @@ seat may be answered FROM THE CLAIM WITHOUT CHAINING only when ALL THREE hold:
 3. **It is scoped to the exact {claim, actor, form, hand}** and to the specific
    vtables whose original IS the obstacle — verified at install, re-verified per
    call. Everything else on that same slot keeps chaining unconditionally.
+**A NO WITHOUT ASKING (2026-12-22, `core/EquipGate.cpp` -> `handblock::SelectionDenied`).** The conditions above are
+about a YES the engine did not give. A deny may answer NO before the original runs: the result is the one chaining and
+then flipping gives, whatever the engine would have said. It must be the same reader, ranking and observe-only rule the
+chained seats use, and where it stands down the original is asked as before.
 If any condition fails, chain. A non-chaining answer that fails (2) is #0's
 forbidden generate wearing a hook's clothing.
 
