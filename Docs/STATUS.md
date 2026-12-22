@@ -132,7 +132,7 @@ a valid order, and on a 6 for a GoTo / Kite / Free after an earlier SetMoveOrder
   trail position (or, if none, his position + 450 units along the foe-to-him direction, any reachable z) that lies 400 to 600 units AWAY from
   the foe; `SetMoveOrder {mode Kite, pos, 0, 0}` must return 0 (6 on leg 1: SKIP). While phase is Travelling (2): facing = |heading - bearing
   to the foe| <= 45 deg, sampled each tick; shots = his bow releases (the stand_bow counter, M-1). PASS per leg: arrivedCount 1 on its gen
-  within 20 s, facing share >= 90 percent of Travelling ticks, at least 1 shot per 4 s of Travelling time. Row PASS = 3 of 3. MEASURES for the
+  within 20 s, facing share >= 90 percent of Travelling ticks, at least 1 shot per whole 4 s of Travelling time, per leg and over the three legs' summed time (2026-12-22: a normal leg is only 2 to 3 s of travel). Row PASS = 3 of 3. MEASURES for the
   sim's residue table, logged by the row: mean speed while Travelling (`kiteSpeed`), mean speed of ticks whose move direction is 45 to 135 deg
   off heading (`strafeSpeed`), and the mean stop in speed over 1 s around each shot (`shotStop`); Harbinger's `[ch.24] GAIT PROBE` lines are
   the cross-check.
@@ -183,7 +183,7 @@ SUMMARY `blocks 3 counted`, and NO `[ch.24] the engine stopped updating the boun
 shows `[moveprobe P2] ... RETURN PATH STATUS 5 ... area still active` (M3 put it back before P2 looked) and `[move] seat OBSERVED: M3 put back`.
 Read too: `[move] heartbeat M3` (areas put back, excused, not ours, moved frames = 0), and around each BLOCKED line the parents' re-entry (U6).
 MFO ROW SPEC (MFO `selftest/TestsStrict.cpp`, not written here): `strict.blocked`, Who::AsHeld, foe kMelee at 700, one leg Kind::Blocked R 64,
-watch 15 s. Setup as the other rows (spawn the foe, wait for combat, no lane needed); the point = HIS OWN position + (0, 0, 3000), filed through
+watch 15 s. Setup as the other rows (spawn the foe, wait for combat, no lane needed); the point = HIS OWN position + (0, 0, 1000) (2026-12-22: 3000 up is outside the ch.23 leash, 1984..3008 in the field, so the claim ended Leashed), filed through
 DevHold (`kApproach_Point | kApproach_Hold | kApproach_Strict`, param.fval 64): no navmesh reaches it, so either the path fails (PathBuild /
 PathFollow, M3) or ends under it (ShortPath). Sample `GetMoveOrderState` and `GetCombatApproachState` each tick. PASS = first phase Blocked (5)
 at most 3.0 s after the first non-Pending phase, the ch.24 state reaches `kApproachState_Unreachable` (14) within 15 s, max `blockedCount`
