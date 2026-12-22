@@ -891,6 +891,7 @@ namespace {
 
     void Apply(RE::FormID a_id, const APMF_API::APMF_Param& a_param, const char* a_what) {
         const std::uint64_t now = apmf::clock::MonotonicMs();
+        std::uint32_t moveGen = 0;
         apmf::moveorder::Clear(a_id, a_what, WorldNow(), true);   // the previous declaration's order, if any
         {
             std::unique_lock lk(g_entryMx);
@@ -902,6 +903,7 @@ namespace {
             e.radius     = a_param.fval;
             e.flags      = static_cast<std::uint32_t>(a_param.ival);
             e.moveGen    = (e.flags & APMF_API::kApproach_Strict) != 0 ? apmf::moveorder::NextGen() : 0;
+            moveGen      = e.moveGen;
             e.orderSet   = false;   // H-M1 P-C: the implicit Stand order again
             e.point      = RE::NiPoint3{ a_param.posX, a_param.posY, a_param.posZ };
             e.pointSpace = nullptr;   // bound at the first sweep (a re-point binds again)
@@ -928,6 +930,7 @@ namespace {
             e.state = APMF_API::kApproachState_None;   // force a state change (new seq) below
             SetState(e, APMF_API::kApproachState_Waiting, now);
         }
+        if (moveGen != 0) apmf::moveprobe::NoteOrder(a_id, 0, moveGen, APMF_API::kMove_Stand);   // [Probe] bMoveProbe P6
         const bool        isPoint = (static_cast<std::uint32_t>(a_param.ival) & APMF_API::kApproach_Point) != 0;
         const std::string goal    = isPoint ? fmt::format("the POINT {:.0f},{:.0f},{:.0f}", a_param.posX, a_param.posY,
                                                            a_param.posZ)
@@ -1158,6 +1161,7 @@ namespace apmf::combatapproach {
             g_worldMs.fetch_add((std::min)(now - g_lastTickMs, kTickClampMs), std::memory_order_relaxed);
         g_lastTickMs = now;
         const std::uint64_t wnow = WorldNow();
+        apmf::moveprobe::Tick(wnow);   // [Probe] bMoveProbe P4 / P6 (OBSERVE ONLY), every frame
         static std::uint64_t s_lastMs = 0;
         if (now - s_lastMs < kPollMs) return;
         s_lastMs = now;
@@ -1700,6 +1704,9 @@ namespace apmf::combatapproach {
             e->orderLeashR  = a_leashR;
             e->orderArriveR = a_arriveR;
             e->moveGen      = a_gen;
+            const RE::FormID fid = id;
+            lk.unlock();
+            apmf::moveprobe::NoteOrder(fid, a_h, a_gen, a_mode);   // [Probe] bMoveProbe P6 (OBSERVE ONLY)
             return true;
         }
         return false;

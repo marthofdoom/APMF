@@ -1,0 +1,82 @@
+// Host test of native/core/MoveProbeLogic.h ([Probe] bMoveProbe, P4 / P5 / P6). Needs no game and no CommonLib:
+//   g++ -std=c++20 -O2 -Wall -Wextra -I native tools/move_probe/move_probe_test.cpp -o /path/t && /path/t
+#include "core/MoveProbeLogic.h"
+
+#include <cstdio>
+#include <limits>
+#include <string_view>
+
+using namespace apmf::moveprobelogic;
+
+static int g_fail = 0, g_n = 0;
+#define CHECK(x) do { ++g_n; if (!(x)) { ++g_fail; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
+static bool Near(float a, float b, float e = 0.05f) { return std::fabs(a - b) <= e; }
+
+int main() {
+    {   // displacement against the point
+        const V3 p{ 100, 0, 0 };
+        Move m = MoveOf({ 0, 0, 0 }, { 40, 0, 0 }, p);
+        CHECK(Near(m.total, 40) && Near(m.toward, 40) && Near(m.angle, 0));
+        m = MoveOf({ 0, 0, 0 }, { -500, 0, 0 }, p);
+        CHECK(Near(m.total, 500) && Near(m.toward, -500) && Near(m.angle, 180));
+        m = MoveOf({ 0, 0, 0 }, { 0, 100, 0 }, p);
+        CHECK(Near(m.toward, 100 - 141.42f) && Near(m.angle, 90));
+        m = MoveOf(p, { 150, 0, 0 }, p);   // from the point itself: no direction to it
+        CHECK(Near(m.toward, -50) && m.angle == -1.0f);
+        CHECK(MoveOf({ 0, 0, 0 }, { 0.5f, 0, 0 }, p).angle == -1.0f);
+        CHECK(AngleDeg({ std::numeric_limits<float>::quiet_NaN(), 0, 0 }, p) == -1.0f);
+    }
+    {   // a frame that measures nothing
+        CHECK(Continuous(500, 400) && !Continuous(501, 0) && !Continuous(16, 401));
+        CHECK(!Continuous(16, std::numeric_limits<float>::quiet_NaN()));
+    }
+    {   // caps: the reserve is only for the lines that matter
+        Budget b;
+        for (int i = 0; i < 3; ++i) CHECK(b.Take(3, 2, false));
+        CHECK(!b.Take(3, 2, false) && b.dropped == 1);
+        CHECK(b.Take(3, 2, true) && b.Take(3, 2, true) && !b.Take(3, 2, true));
+        CHECK(b.used == 5 && b.dropped == 2);
+        Times t;
+        CHECK(t.Mean() == 0);
+        t.Add(100); t.Add(300);
+        CHECK(t.Mean() == 200 && t.max == 300 && t.n == 2);
+    }
+    {   // attacks out of the engine's attack states
+        CHECK(NewAttack(0, 1) && NewAttack(0, 2) && NewAttack(0, 6) && NewAttack(0, 8));
+        CHECK(!NewAttack(1, 1) && !NewAttack(1, 2) && !NewAttack(2, 3) && !NewAttack(3, 4) && !NewAttack(4, 5) && !NewAttack(5, 0));
+        CHECK(NewAttack(4, 1) && NewAttack(5, 1) && NewAttack(3, 2) && NewAttack(5, 2) && NewAttack(2, 1));   // a chain
+        CHECK(NewAttack(2, 6) && NewAttack(6, 1) && NewAttack(6, 2) && !NewAttack(6, 6));                     // bash
+        CHECK(!NewAttack(8, 9) && !NewAttack(9, 10) && !NewAttack(10, 11) && !NewAttack(11, 12) && !NewAttack(12, 13) && !NewAttack(13, 14));
+        CHECK(NewAttack(14, 8) && NewAttack(13, 8));
+        CHECK(!NewAttack(15, 16) && !NewAttack(16, 17) && NewAttack(17, 15));
+    }
+    {   // the first step
+        const V3  p{ 300, 0, 0 };
+        FirstStep s;
+        s.Feed({ 0, 0, 0 }, &p, 5);
+        CHECK(!s.open && s.anyMs == 0);
+        s.Begin({ 0, 0, 0 }, 1000);
+        s.Feed({ 0, 0, 0 }, nullptr, 1000);
+        CHECK(s.d0 < 0.0f);
+        s.Feed({ 10, 0, 0 }, &p, 1100);
+        CHECK(Near(s.d0, 300) && s.anyMs == 0 && s.closeMs == 0);
+        s.Feed({ 24, 0, 0 }, &p, 1400);
+        CHECK(s.anyMs == 401 && s.closeMs == 401);
+        s.Feed({ 60, 0, 0 }, &p, 1500);
+        CHECK(s.closeMs == 401);
+        s.Begin({ 0, 0, 0 }, 1000);   // carried away first: 113 units, then he turns
+        s.Feed({ -113, 0, 0 }, &p, 2000);
+        CHECK(s.anyMs == 1001 && s.closeMs == 0 && Near(s.far - s.d0, 113));
+        s.Feed({ -80, 0, 0 }, &p, 4000);
+        CHECK(s.closeMs == 3001);
+        s.Begin({ 0, 0, 0 }, 1000);   // a step in the very first frame is not "not yet"
+        s.Feed({ 30, 0, 0 }, &p, 1000);
+        CHECK(s.closeMs == 1);
+    }
+    {   // the controller's answer
+        CHECK(AnswerFails(-1) && AnswerFails(0) && !AnswerFails(1) && !AnswerFails(2) && !AnswerFails(3) && !AnswerFails(kAnswerUnread));
+        CHECK(std::string_view(AnswerText(-1, true)) != AnswerText(-1, false));
+    }
+    std::printf(g_fail ? "move_probe: %d FAILED of %d\n" : "move_probe: PASS (%d failed of %d)\n", g_fail, g_n);
+    return g_fail != 0;
+}

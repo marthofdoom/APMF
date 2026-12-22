@@ -4,6 +4,7 @@
 - **Harbinger's own equip pass leaves that bow alone.** A worn-set pass that would have put the sword back (and so destroyed the bow) skips that hand while the bow is in it.
 - **A melee swing no longer breaks a claimed charge.** While a follower charges a spell a mod has claimed, and the spell conjures a weapon or takes both hands, his own melee attacks wait until the cast fires or ends. Other spells are not touched yet. Switch `[CastSeats] EnableChargeGuard` (default on).
 - **The attack mix can hold from the first swing (new flag, no ABI change).** With the new `kAtkMix_Prospective` flag, the power attack share is a budget over the last attacks (at most so many power attacks in any run of the window), checked before each attack and from the very first one, not only once eight attacks are on record. The rule lives in one small header, `core/AttackMixRule.h`, that MFO's sim uses as is. An older Harbinger ignores the flag with a warning and keeps the old rule.
+- **The movement test switch says more (`[Probe] bMoveProbe`, off).** For a strict movement order it now also logs why a path to the spot was refused, how long the path is against the straight line, how long he took to make his first real step, and how far each attack moved him. It changes nothing in play.
 - **Not field run yet.**
 
 ## Unreleased -- A claimed spell works for a follower with no other spell

@@ -13,3 +13,4 @@
 - `attack_mix/attack_mix_test.cpp` is the host test of the ch.18 prospective share rule (`native/core/AttackMixRule.h`, `kAtkMix_Prospective`). Its vector table is the one MFO's sim check copies verbatim. Build line in the file.
 - `product_grant/product_grant_test.cpp` is the host test of a ch.8b claim's product as the client's own declared item (`native/core/ProductGrant.h`): the grant table and the same-client rule. Build line in the file.
 - `charge_guard/charge_guard_test.cpp` is the host test of the ch.8b charge guard's shape table and its concentration exclusion (`native/core/ChargeGuardLogic.h`). Build line in the file.
+- `move_probe/move_probe_test.cpp` is the host test of the movement probes' arithmetic (`native/core/MoveProbeLogic.h`): displacement against the point, attack edges, the first step, the line caps. Build line in the file.

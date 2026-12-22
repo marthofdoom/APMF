@@ -13,6 +13,12 @@ change. Proven by comparing the two executables (`tools/verified_addresses/prove
 "1.6.1179 (GOG) proof"). The tables for 1.6.1170, 1.5.97 and 1.7.104 are byte-identical. Field observable on GOG:
 `[runtime] 1.6.1179.0: SUPPORTED` and `[selfcheck] ... 322/322 verified`.
 
+## HEAD OF WORK 2026-12-21 -- MOVEMENT PROBES P4 / P5 / P6 (passive, `[Probe] bMoveProbe`), branch `feat/move-probes-1221`, NOT merged, NOT field run
+Agentlog `_agentlogs/apmf/move-probes-1221.md`. No seat, no ABI, no INI key. Questions for the next field run (Deck INI has the switch on):
+why is a path to the ordered point refused (`[moveprobe P5] ... TRAVEL REFUSED`: the controller's answer before the update), is a refused path
+also a long detour (`path length .. against .. straight`), how long until the first real step (`[moveprobe P6]`), how far an attack moves him
+(`[moveprobe P4]`). Start with the `[moveprobe P4-P6] ... SUMMARY` line of each claim.
+
 ## HEAD OF WORK 2026-12-15 -- BOUND BOW BATCH: CLAIM PRODUCT ADMISSION, CHARGE GUARD, PROSPECTIVE ATTACK MIX (0.21.0, ABI unchanged), branch `feat/bound-bow`, merged as 0030f0d, NOT field run
 Plan MFO `origin/plan/bound-bow:Docs/research/2026-12/bound-bow-plan.md` (62f4b1a9), marth rulings 2026-12-15 Q1 = A (MFO side), Q2 = A, Q3 = A (W = 20).
 Agentlog `_agentlogs/apmf/bound-bow.md`. Opus author; the Opus tier-3 reviews are done (nothing above SEV-4 at merge).
