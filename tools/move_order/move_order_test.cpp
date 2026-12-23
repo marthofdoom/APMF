@@ -540,6 +540,17 @@ int main() {
         CHECK(!MeleeLeaf(kLeafRanged, true) && !MeleeLeaf(kLeafRanged, false) && !MeleeLeaf(0, false));
         CHECK(MeleeLeaf(kLeafMelee | kLeafRanged, false) && !MeleeLeaf(kLeafMelee | kLeafRanged, true));
     }
+    {   // The swing chain: which start-of-action is a melee swing.
+        const HandsNow sword{ false, true, false }, dual{ false, true, true }, bow{ true, false, false }, spell{ false, false, false };
+        const ActionAsk swing{ AttackAction::kOther, true, false }, bash{ AttackAction::kRight, true, true };
+        CHECK(MeleeStart(swing, sword) && MeleeStart(bash, sword) && MeleeStart(bash, bow));   // a map attack; an archer's bash
+        CHECK(!MeleeStart(swing, bow));
+        const ActionAsk right{ AttackAction::kRight }, both{ AttackAction::kDual }, left{ AttackAction::kLeft }, other{};
+        CHECK(MeleeStart(right, sword) && MeleeStart(both, dual) && MeleeStart(left, dual));   // the engine picks the idle
+        CHECK(!MeleeStart(left, sword));                              // the left action is his block
+        CHECK(!MeleeStart(right, bow) && !MeleeStart(right, spell) && !MeleeStart(both, spell));
+        CHECK(!MeleeStart(other, sword) && !MeleeStart(other, dual));   // a dodge, a draw, a release
+    }
     {   // No new attack while travelling, and no way to strand him.
         SuppressClock c;
         SuppressEnd   e;

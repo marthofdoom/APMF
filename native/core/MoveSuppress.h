@@ -19,6 +19,10 @@ namespace apmf::moveorder {
     bool             AnyStrict();
     APMF_API::Handle OrderOwner(RE::FormID a_fid);
 
+    // kDataLoaded, from core/MoveOrder.cpp's Install once its own seats verified: the swing-chain seat
+    // (TESActionData::Process). Refused = one error line; strict orders are still served, a chain is then not refused.
+    void SuppressInstall();
+
     void SuppressReset();       // GAME THREAD: the world is being replaced
     void SuppressHeartbeat();   // GAME THREAD
 

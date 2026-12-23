@@ -27,6 +27,27 @@ namespace apmf::movelogic {
         return (a_kind & kLeafMelee) != 0 && ((a_kind & kLeafRanged) == 0 || !a_rangedWeapon);
     }
 
+    // A start-of-action the engine is asked for (TESActionData::Process, core/MoveSuppress.cpp's chain seat). `a_action`
+    // = which attack default object its action form is; the event may be empty (the engine picks the idle itself).
+    enum class AttackAction : std::uint8_t { kOther, kRight, kLeft, kDual };
+    struct ActionAsk {
+        AttackAction action    = AttackAction::kOther;
+        bool         inMap     = false;   // the event is an attack of the actor base's own attack data (the engine's test)
+        bool         mapBash   = false;   // ... and that attack is a bash
+    };
+    struct HandsNow {   // from the movement pick, at most kFreshMs old
+        bool ranged     = false;   // a bow or a crossbow
+        bool rightMelee = true;    // a melee weapon or nothing in the right hand
+        bool leftMelee  = false;   // a one-handed melee weapon in the left hand (else the left action is a block)
+    };
+    // Would it start a MELEE swing? The leaves' own rule (MeleeLeaf): an archer's bash is one, his shot is not. A spell,
+    // a staff, a block, a release and every other action are not.
+    constexpr bool MeleeStart(const ActionAsk& a_a, const HandsNow& a_h) {
+        if (a_a.inMap) return a_a.mapBash || !a_h.ranged;
+        if (a_a.action == AttackAction::kRight || a_a.action == AttackAction::kDual) return a_h.rightMelee && !a_h.ranged;
+        return a_a.action == AttackAction::kLeft && a_h.leftMelee;
+    }
+
     // One per ACTOR, not per order: a client that re-points every 0.3 s must not restart the bounds.
     struct SuppressClock {
         std::uint64_t legMs = 0, anchorMs = 0, restUntilMs = 0, lastPickMs = 0;

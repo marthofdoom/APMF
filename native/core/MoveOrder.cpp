@@ -918,6 +918,7 @@ namespace apmf::moveorder {
                          const auto text = REL::Module::get().segment(REL::Segment::textx);
                          return g_origReturn >= text.address() && g_origReturn < text.address() + text.size();
                      }() ? "" : " (not the game's own function: another module's hook, chained)");
+        SuppressInstall();   // the swing-chain seat (core/MoveSuppress.cpp): its own refusal, strict orders are served either way
         g_installed.store(true, std::memory_order_release);
         spdlog::info("[move] 7 seats installed, strict orders SERVED while ch.24 is (ABI v48 pieces P-A + P-B: Stand, M3 repair, "
                      "Blocked back-off {} ms, Unreachable after {} counted blocks in {} s). ch.7's categories name attack and cast "
