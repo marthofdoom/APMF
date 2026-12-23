@@ -627,6 +627,254 @@ int main() {
         // the selector stopped for seconds (another fight): a fresh leg
         CHECK(c.Pick(true, false, 0, 0, 0, 60000, e) && c.legMs == 60000);
     }
+    {   // H1 F-C.1: the reason of an uncarried pick, every case.
+        AreaFacts f;
+        CHECK(WhyNot(f, Rank::kRanks) == NotWhy::kNoArea);
+        f.own = true;   // no current area and his own switched off: Cicero h=70 / h=71
+        CHECK(WhyNot(f, Rank::kUnjudged) == NotWhy::kOff);
+        f.ownActive = 1;
+        CHECK(WhyNot(f, Rank::kUnjudged) == NotWhy::kDisabled);
+        f.ownEnabled = 1;
+        CHECK(WhyNot(f, Rank::kUnjudged) == NotWhy::kWaiting && WhyNot(f, Rank::kRanks) == NotWhy::kWaiting);
+        CHECK(WhyNot(f, Rank::kStood) == NotWhy::kStoodDown);
+        f.current = AreaKind::kHisStandard;
+        CHECK(WhyNot(f, Rank::kRanks) == NotWhy::kWaiting);
+        f.current = AreaKind::kOther;
+        f.priority = 3;
+        CHECK(WhyNot(f, Rank::kStood) == NotWhy::kOtherArea);
+        f.ownActive = 0;   // a package's area wins whatever his own is
+        CHECK(WhyNot(f, Rank::kRanks) == NotWhy::kOtherArea);
+    }
+    {   // H1 F-A: the tail of a return leaf. The world as core/MoveOrder.cpp (M3, NoteReturnAct) and channels/CombatApproach.cpp drive it.
+        struct World {
+            TailTable t;
+            int       active = 1;
+            bool      bound  = false;   // his area still carries the finished claim's bound (S3 has not put the engine's back yet)
+            void Release() { t.Open(0x14); bound = true; }
+            void PutBack() { bound = false; }
+            void Act() { if (t.IsOpen(0x14) && TailActCloses(bound)) t.Close(0x14); }
+            bool End(int a_status) {   // the engine's own update, then M3
+                const int was = active;
+                if (a_status == 5) active = 0;
+                if (!t.IsOpen(0x14)) return false;
+                const auto s = TailEnd(a_status, was, active, bound);
+                if (s.repair) active = 1;
+                if (s.close) t.Close(0x14);
+                return s.repair;
+            }
+        };
+        {   // the bug: a leaf running at the release, its path fails after S3 put the area back
+            World w; w.Act(); w.Release(); w.PutBack();
+            CHECK(!w.End(2) && !w.End(1) && w.t.IsOpen(0x14));   // still walking
+            CHECK(w.End(5) && w.active == 1 && !w.t.IsOpen(0x14) && !w.t.Any());
+            CHECK(!w.End(5) && w.active == 0);   // the engine's own later failure stands
+        }
+        {   // a new run after the release is the engine's own, on its own area: never repaired (trap T3)
+            World w; w.Act(); w.Release(); w.PutBack(); w.Act();
+            CHECK(!w.t.IsOpen(0x14) && !w.End(5) && w.active == 0);
+        }
+        {   // ... unless it set out while the area still carried our point: that one is still ours
+            World w; w.Release(); w.Act(); w.PutBack();
+            CHECK(w.t.IsOpen(0x14) && w.End(5) && w.active == 1 && !w.t.IsOpen(0x14));
+            World v; v.Release(); v.End(0); v.Act(); v.PutBack();   // the first run ended inside that same frame
+            CHECK(v.End(5) && v.active == 1 && !v.t.IsOpen(0x14));
+        }
+        {   // whose bound is it: marked for the put-back; a re-pointed claim's; the live claim's own; a live internal one
+            CHECK(FinishedBound(true, false, false) && FinishedBound(true, true, false) && FinishedBound(true, false, true));
+            CHECK(FinishedBound(false, false, false) && !FinishedBound(false, false, true) && !FinishedBound(false, true, false));
+        }
+        {   // review F1: an old tail under a live PLAIN claim on a moving X. Poll rewrites `want` every 100 ms, S1 writes the bound every
+            // 250 ms, so the bound and `want` differ most of the time. The live claim's own failed walks stay its own.
+            const auto run = [](int a_walkAt) {
+                World         w;
+                int           want = 1000, ours = 1, repaired = 0;   // `ours` = claim A's point
+                std::uint32_t applied = 0;
+                bool          live = false, mark = false;
+                const auto    look = [&] { w.bound = FinishedBound(mark, false, LiveClaimsOwn(live, want == ours, applied)); };
+                w.t.Open(0x14); mark = true; look();   // A ended, no walk was running
+                CHECK(w.bound);
+                live = true; look();                   // B is live, S1 has not written yet: his area still carries A's
+                CHECK(w.bound);
+                for (int t = 10; t <= 2000; t += 10) {
+                    if (t % 100 == 0) want = 1000 + t;
+                    if (t % 250 == 0) { ours = want; mark = false; ++applied; }
+                    look();
+                    if (t >= 500 && t % 250 == a_walkAt) {
+                        w.active = 1;
+                        w.Act();
+                        CHECK(!w.t.IsOpen(0x14));   // a new walk, to the live claim's point: the old one's tail is over
+                        repaired += w.End(5);
+                    }
+                }
+                return repaired;
+            };
+            for (const int at : { 0, 60, 110, 160, 240 }) CHECK(run(at) == 0);
+        }
+        {   // ... and a bound that IS over is still seen
+            CHECK(LiveClaimsOwn(true, true, 0) && LiveClaimsOwn(true, false, 1));
+            CHECK(!LiveClaimsOwn(true, false, 0));                                        // re-pointed or replaced: the old bound
+            CHECK(!LiveClaimsOwn(false, true, 5) && !LiveClaimsOwn(false, false, 5));     // ended, or leashed
+            CHECK(FinishedBound(true, false, LiveClaimsOwn(true, false, 5)));             // marked for the put-back: over, always
+        }
+        for (const int s : { 0, 4 }) {
+            World w; w.Release(); w.PutBack();
+            CHECK(!w.End(s) && !w.t.IsOpen(0x14));
+        }
+        {   // only the write of THIS update on a standard area is denied
+            CHECK(!TailEnd(5, 0, 0, false).repair && !TailEnd(5, -1, -1, false).repair && !TailEnd(5, 1, 1, false).repair);
+            CHECK(TailEnd(5, 0, 0, false).close && !TailEnd(3, 1, 1, false).close && !TailEnd(6, 1, 0, false).repair);
+        }
+        {   // combat end / reset: closed by the game thread, a second close and a foreign id do nothing
+            TailTable t;
+            CHECK(!t.Any() && !t.Open(0) && t.Open(7) && t.Open(7) && t.Count() == 1 && t.Any() && !t.IsOpen(8));
+            CHECK(t.Close(7) && !t.Close(7) && !t.Close(0) && t.Count() == 0 && !t.IsOpen(7));
+            for (std::uint32_t i = 1; i <= TailTable::kSlots; ++i) CHECK(t.Open(i));
+            CHECK(!t.Open(1000) && t.Count() == TailTable::kSlots && t.Close(9) && t.Open(1000) && t.IsOpen(1000));
+        }
+        {   // the game thread opens while two combat threads close: the count never drifts and never reads "none" with one open
+            auto              t = std::make_unique<TailTable>();
+            std::atomic<bool> stop{ false };
+            std::thread       a([&] { while (!stop) { t->Close(1); t->Close(3); } }), b([&] { while (!stop) { t->Close(2); t->Close(1); } });
+            for (int i = 0; i < 300000; ++i) t->Open(1 + static_cast<std::uint32_t>(i % 3));
+            stop = true;
+            a.join();
+            b.join();
+            for (std::uint32_t i = 1; i <= 3; ++i) t->Close(i);
+            CHECK(t->Count() == 0 && !t->Any());
+        }
+    }
+    {   // H2 F-B: an area found off when a claim starts, every case.
+        OffFacts f;
+        CHECK(FoundOff(f) == OffStep::kNone);   // nobody's claim
+        f.live = f.strict = f.own = f.active = true;
+        CHECK(FoundOff(f) == OffStep::kNone);   // healthy
+        f.active = false;
+        CHECK(FoundOff(f) == OffStep::kMend);   // Cicero h=70 / h=71
+        f.mended = true;
+        CHECK(FoundOff(f) == OffStep::kRefuse);   // off AGAIN under the same declaration: never repaired twice
+        f.mended = false;
+        f.record = true;
+        CHECK(FoundOff(f) == OffStep::kMendOwn);   // a re-point after our own walk failed
+        f.carried = true;
+        CHECK(FoundOff(f) == OffStep::kRefuse);    // M3's to deny: a hole there is not hidden here
+        f.record = false;
+        CHECK(FoundOff(f) == OffStep::kMend);
+        f.strict = false;
+        CHECK(FoundOff(f) == OffStep::kRefuse);    // a plain claim that was carried ends loudly, as designed
+        f.carried = false;
+        CHECK(FoundOff(f) == OffStep::kMend);
+        f.own = false;
+        CHECK(FoundOff(f) == OffStep::kRefuse);    // no standard area at all
+    }
+    {   // H2 F-B: on at the start, off again at the end, also across an S1 update and a CarryNow in between (they rewrite the
+        // area's own record, trap T4), across a save, and only by his own controller.
+        struct World {
+            int           area = 0;   // the active byte
+            FoundOffTable t;
+            void*         at() { return &area; }
+            std::uint32_t S3(const void* a_ctl) {
+                return t.Step(a_ctl, [&](void* a) { return a == at(); }, [&](void*, int v) { area = v; });
+            }
+            void Save() { t.Save([&](void* a, std::uint32_t, const void*) { return a == at(); }, [&](void*, int v) { area = v; }); }
+        };
+        int   c1 = 0, c2 = 0;
+        World w;
+        w.area = 1; w.t.Note(w.at(), 0x14, &c1);
+        CHECK(w.t.Due() == 0 && w.S3(&c1) == 0 && w.area == 1);   // the claim stands
+        w.t.End(0x15);
+        CHECK(w.t.Due() == 0);   // another actor's claim ended
+        w.Save();
+        CHECK(w.area == 0 && w.t.Due() == 1 && w.t.Size() == 1);   // the save holds the engine's own state
+        CHECK(w.S3(&c2) == 0 && w.area == 0 && w.S3(&c1) == 0 && w.area == 1 && w.t.Due() == 0 && w.t.Size() == 1);   // and it goes on
+        w.t.End(0x14);
+        CHECK(w.t.Due() == 1 && w.S3(&c2) == 0 && w.area == 1);
+        CHECK(w.S3(&c1) == 1 && w.area == 0 && w.t.Size() == 0 && w.t.Due() == 0);
+        w.area = 1; w.t.Note(w.at(), 0x14, &c1); w.Save(); w.t.End(0x14);
+        CHECK(w.S3(&c1) == 1 && w.area == 0 && w.t.Size() == 0);   // the claim ended between the save and the next update
+        // review F3: the claim ended, S3 was late, a new claim of his is live before it ran: on until the NEW claim ends
+        w.area = 1; w.t.Note(w.at(), 0x14, &c1); w.t.End(0x14); w.t.Inherit(0x15);
+        CHECK(w.t.Due() == 1);   // another actor's claim takes nothing over
+        w.t.Inherit(0x14);
+        CHECK(w.t.Due() == 0 && w.S3(&c1) == 0 && w.area == 1 && w.t.Size() == 1);
+        w.t.End(0x14);
+        CHECK(w.S3(&c1) == 1 && w.area == 0 && w.t.Size() == 0);
+        w.area = 1; w.t.Note(w.at(), 0x14, &c1); w.t.End(0x14); w.Save(); w.t.Inherit(0x14);   // a save in between: due, and ON
+        CHECK(w.area == 0 && w.t.Due() == 1 && w.S3(&c1) == 0 && w.area == 1 && w.t.Size() == 1 && w.t.Due() == 0);
+        w.t.End(0x14); w.S3(&c1);
+        int gone = 0;
+        w.t.Note(&gone, 0x14, &c1); w.t.End(0x14);
+        CHECK(w.S3(&c1) == 0 && w.t.Size() == 0);   // the area is not in his controller any more: forgotten, never written
+        w.t.Note(w.at(), 0x14, &c1); w.t.Note(&gone, 0x15, &c2);
+        CHECK(w.t.Actors().size() == 2);
+        w.t.Drop([](std::uint32_t a) { return a == 0x15; });
+        CHECK(w.t.Size() == 1 && w.t.Actors()[0] == 0x14);
+    }
+    {   // H2 F-C.3: off and not mendable -> ended between 1000 and 1300 ms; waiting for S1 -> never by this rule. Picks every
+        // 250 ms from 110 ms on, the sweep every 100 ms, S3 every 50 ms (the numbers of the field session).
+        const auto run = [](NotWhy a_why, bool a_looked, std::uint64_t a_mendAt) {
+            DeadRun       d;
+            std::uint64_t refused = 0;
+            for (std::uint64_t t = 10; t <= 4000; t += 10) {
+                const bool bad = t < a_mendAt;
+                if (a_looked && bad && t % 50 == 0) refused = t;
+                if (t >= 110 && (t - 110) % 250 == 0) d.Pick(bad ? a_why : NotWhy::kNone, t);
+                if (t % 100 == 0 && CannotStart(d, refused, t)) return t;
+            }
+            return std::uint64_t{ 0 };
+        };
+        for (const auto w : { NotWhy::kOff, NotWhy::kNoArea }) {
+            const auto t = run(w, true, ~0ull);
+            CHECK(t >= 1000 && t <= 1300);
+            CHECK(run(w, false, ~0ull) == 0);   // S3 never looked: the 3 s stall floor's, not this one's
+            CHECK(run(w, true, 800) == 0);      // mended before the floor
+        }
+        for (const auto w : { NotWhy::kWaiting, NotWhy::kOtherArea, NotWhy::kDisabled, NotWhy::kStoodDown, NotWhy::kNone })
+            CHECK(run(w, true, ~0ull) == 0);
+        DeadRun d;   // few picks: a paused combat update is no reason to end
+        d.Pick(NotWhy::kOff, 100); d.Pick(NotWhy::kOff, 1400);
+        CHECK(!CannotStart(d, 1400, 1500));
+        d.Pick(NotWhy::kNoArea, 1650);
+        CHECK(CannotStart(d, 1400, 1700) && !CannotStart(d, 99, 1700));   // a look from before this run does not count
+    }
+    {   // H2 F-C.2: the parkour loop of Cicero h=70: 1.03 s animation driven every 1.7 s, the area never updated. With picks
+        // running the 3 s floor ends the claim; with picks silent the move is excused.
+        const auto run = [](bool a_picks, bool a_areaAlive) {
+            constexpr std::uint64_t kStall = 3000, kCap = 10000;   // channels/CombatApproach.cpp kStallMs / kAnimExcuseMs
+            PickWatch     w;
+            std::uint64_t seen = 0, animLast = 0, lastPick = 0;
+            std::uint32_t picks = 0;
+            for (std::uint64_t t = 10; t <= 20000; t += 10) {
+                const bool anim = t % 1700 < 1030;
+                if (a_areaAlive && t % 250 == 0) seen = t;
+                if (a_picks && t % 260 == 0) { ++picks; lastPick = t; }
+                if (t % 100 != 0) continue;
+                if (anim) animLast = t;
+                const std::uint64_t raw = seen;
+                std::uint64_t       since = raw;
+                if (ExcuseHolds(w.Since(raw, picks), lastPick, raw) && animLast > since) since = std::min(animLast, raw + kCap);
+                if (t - since > kStall) return t;
+            }
+            return std::uint64_t{ 0 };
+        };
+        CHECK(run(true, false) > 3000 && run(true, false) <= 3200);
+        CHECK(run(false, false) >= 13000);
+        CHECK(run(true, true) == 0);
+        PickWatch w;
+        CHECK(w.Since(100, 40) == 0 && w.Since(100, 47) == 7 && w.Since(100, 2) == 0 && w.Since(100, 5) == 3 && w.Since(400, 9) == 0);
+        CHECK(ExcuseHolds(5, 5000, 100) && ExcuseHolds(9, 1500, 100) && !ExcuseHolds(6, 1600, 100));
+        // one pick right after the last update, then a real climb: still excused
+        CHECK(ExcuseHolds(1, 200, 100));
+    }
+    {   // H3: notCarriedWhy, and how much of the block a caller's size gets (a v48 client's struct is 64 bytes: never past it)
+        CHECK(InfoBytes(0) == 0 && InfoBytes(63) == 0 && InfoBytes(64) == 64 && InfoBytes(67) == 64 && InfoBytes(68) == 68 && InfoBytes(200) == 68);
+        CHECK(ReportedWhy(kMovePhase_NotCarried, NotWhy::kOff, 250) == NotWhy::kOff);
+        CHECK(ReportedWhy(kMovePhase_NotCarried, NotWhy::kOff, MoveTuning::kStaleMs + 1) == NotWhy::kNotAsked);   // old news
+        CHECK(ReportedWhy(kMovePhase_Yielded, NotWhy::kOtherArea, 250) == NotWhy::kOtherArea);
+        CHECK(ReportedWhy(kMovePhase_Yielded, NotWhy::kOtherArea, 5000) == NotWhy::kNone);
+        for (const auto p : { kMovePhase_None, kMovePhase_Pending, kMovePhase_Travelling, kMovePhase_Standing, kMovePhase_Returning,
+                              kMovePhase_Blocked, kMovePhase_Unreachable })
+            CHECK(ReportedWhy(p, NotWhy::kOff, 0) == NotWhy::kNone);   // the reason of an earlier stretch is not this phase's
+    }
     {   // Seqlock: one writer rewriting the slot 1e6 times against 4 readers, 0 mixed snapshots.
         auto              slot = std::make_unique<Slot>();
         std::atomic<bool> stop{ false };

@@ -650,11 +650,11 @@ namespace {
         spdlog::info("[apmf][equip-auth] actor=0x{} enforce pass #{}{}: set={} owned=0x{} denied=0x{} equipped={} already-worn={} "
                      "held-in-flight={} not-in-inventory={} instance-missing={} instance-other-hand={} unresolved={} "
                      "not-governed={} skipped-unowned={} skipped-denied={} unequipped-denied={} unequip-held={} would-unequip={} "
-                     "skipped-own-product={}",
+                     "skipped-own-product={} product-hold-refused={} (every actor, since the game started)",
                      apmf::log::Hex(id), mem.passes, identical ? " (identical re-declaration)" : "",
                      set.count, apmf::log::Hex(set.owned, 2), apmf::log::Hex(set.denied, 2),
                      equipped, worn, pending, missing, instMissing, instOtherHand, unresolved, notGoverned, skippedUnowned,
-                     skippedDenied, unequipped, unequipHeld, wouldUnequip, productSkipped);
+                     skippedDenied, unequipped, unequipHeld, wouldUnequip, productSkipped, apmf::equipgate::HoldRefusals());
         // Menu "Served": the claim's client had >0 items equipped for it by this pass, credited to the Equip
         // facet each item belongs to (weapons / shields / torches / ammo: EquipWeapon; armor: EquipArmor).
         if (equippedWeapon > 0) apmf::sources::NoteServedClaim(set.handle, apmf::sources::Facet::kEquipWeapon);

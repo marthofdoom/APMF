@@ -606,6 +606,58 @@ namespace apmf::equipsink {
             return g_queuedMissSeen.insert(StoodKey(a_actor, a_item)).second;
         }
 
+        // ---- A CONJURED WEAPON LEFT THE HAND: who took it out? (2026-12-23) ----
+        // No seat covers an unequip. The engine tells its own equip event synchronously from inside the unequip, so the stack of the
+        // listener names the caller. PASSIVE: reads the event and the stack, one line per event, nothing is changed. Verified by
+        // disassembly: the holder's TESEquipEvent source at +0x478 and the event's actor +0x00 / form +0x08 / equipped +0x12 at the
+        // sends AE 0x69D2AE, SE 0x60995D, 1.7.104 0x6AFE3E (1.6.1179: the same source offset at 0x69F4DE).
+        class UnequipWatch final : public RE::BSTEventSink<RE::TESEquipEvent> {
+        public:
+            static UnequipWatch* Get() {
+                static UnequipWatch s;
+                return &s;
+            }
+            RE::BSEventNotifyControl ProcessEvent(const RE::TESEquipEvent* a_e, RE::BSTEventSource<RE::TESEquipEvent>*) override {
+                try {
+                    if (!a_e || a_e->equipped || !a_e->actor || a_e->actor->IsPlayerRef()) return RE::BSEventNotifyControl::kContinue;
+                    const RE::FormID          id = a_e->actor->GetFormID();
+                    apmf::productgrant::Grant g{};
+                    if (!apmf::equipgate::ProductGrantOf(id, a_e->baseObject, g)) return RE::BSEventNotifyControl::kContinue;
+                    void*       frames[kScanFrames]{};
+                    const auto  n = RtlCaptureStackBackTrace(0, kScanFrames, frames, nullptr);
+                    std::string chain;
+                    int         shown = 0;
+                    for (int i = 0; i < n && shown < 8; ++i) {
+                        const auto a = reinterpret_cast<std::uintptr_t>(frames[i]);
+                        if (apmf::sources::IsSelf(a)) continue;
+                        const Caller c = Classify(a);
+                        chain += (shown++ ? " < " : "") + (c.external ? std::string(c.ext)
+                                                           : c.known  ? fmt::format("{} (0x{})", c.name, apmf::log::Hex(c.rva, 0))
+                                                                      : fmt::format("0x{} (id {})", apmf::log::Hex(c.rva, 0), c.id));
+                    }
+                    const auto* f = RE::TESForm::LookupByID(a_e->baseObject);
+                    spdlog::info("[product hold] 0x{} '{}': the conjured 0x{} '{}' LEFT his hand {} ms after it was conjured (cast claim h={}, "
+                                 "spell 0x{}, client {}). Taken out by: {}. When the spell simply ends, that is the engine's own effect code.",
+                                 apmf::log::Hex(id), a_e->actor->GetName() ? a_e->actor->GetName() : "?", apmf::log::Hex(a_e->baseObject),
+                                 f && f->GetName() ? f->GetName() : "?", QueuedAge(apmf::clock::MonotonicMs(), g.atMs), g.castHandle,
+                                 apmf::log::Hex(g.spell), apmf::facetattr::NameOr(g.client, "none"), chain);
+                } catch (...) {   // nothing may unwind into the engine's unequip
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+        void WatchUnequips() {
+            if (apmf::allowance::SeatVerified(REL::Relocation<std::uintptr_t>{ RELOCATION_ID(14108, 14298) }.address(),
+                                              "Travel.ScriptEventSourceHolder.GetSingleton (the conjured weapon's unequip line)")) {
+                if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
+                    holder->AddEventSink<RE::TESEquipEvent>(UnequipWatch::Get());
+                    return;
+                }
+            }
+            spdlog::warn("[product hold] the engine's equip event could not be listened to: an unequip of a conjured weapon is not logged. "
+                         "The hold itself is unaffected.");
+        }
+
         // ---- THE THUNK. Same signature as the worker; the two patched E8s land
         // here through one shared trampoline stub. ----
         void SinkThunk(RE::ActorEquipManager* mgr, RE::Actor* actor, RE::TESBoundObject* obj, EquipData* data) {
@@ -636,7 +688,8 @@ namespace apmf::equipsink {
             // host-tested productgrant::SinkEntry; one relaxed load while no grant exists.
             const bool governed = apmf::productgrant::SinkEntry(
                 equipClaimed, forced, [&] { apmf::equipgate::NoteProductEquip(actor, obj); },
-                [&] { return apmf::handblock::AnyHandHeld(actorId); });
+                // The product hold (2026-12-23) governs too: a conjured weapon outlives the cast claim that held the hand.
+                [&] { return apmf::handblock::AnyHandHeld(actorId) || apmf::equipgate::HoldsProduct(actor); });
             if (!equipClaimed) {
                 if (!governed) { g_worker(mgr, actor, obj, data); return; }
                 set       = EquipSetView{};
@@ -915,9 +968,24 @@ namespace apmf::equipsink {
                 if (!product.live) apmf::equipgate::ForgetProductGrant(actorId, itemId);
                 if (product.product && !product.admit && product.client != apmf::sources::kNoSource)
                     ch17Src = product.client;   // the source that caused this equip, ranked like any other (ch.17 step only)
+            } else if (obj->GetFormType() == RE::FormType::Weapon) {
+                // EVERY OTHER PATH asks the same reader the 0x0F seats ask, with the grant (2026-12-23): the combat AI's own equip of
+                // the conjured bow was refused here after its selection seat had said yes (Deck 2026-12-22, the LOOP line). Only
+                // `admit` is used (step 5); a live one is recorded below like the BoundItem equip, so the hold covers a re-equip.
+                const bool heldNow = actor->GetEquippedObject(/*left*/ false) == obj || actor->GetEquippedObject(/*left*/ true) == obj;
+                product = apmf::equipgate::ProductAdmission(actorId, itemId, equipClaimed ? set.handle : APMF_API::kInvalidHandle,
+                                                            dv.blacked, /*allowGrant*/ true, heldNow);
             }
+            // THE PRODUCT HOLD (2026-12-23, core/ProductGrant.h): the hand holds the weapon a cast claim conjured; `holdStake` = and this
+            // item competes for that hand. A conjured weapon equipping itself asks as the client that conjured it; APMF's own enforce equip as the client
+            // of the declaration it enforces (it skips a hand with its own client's product, so only a DENIED product or another
+            // client's gets here). Two hand reads, only for an item that competes for a hand.
+            const apmf::sources::SourceId holdSrc = boundPath && product.product && product.client != apmf::sources::kNoSource ? product.client
+                                                    : selfPath ? apmf::sources::ClientForHandle(set.handle) : eqSrc;
+            const auto pHold = apmf::equipgate::ProductHold(actor, itemId, competes, eqFacet, holdSrc, caller.kind == PathKind::kPlayerMenu);
+            const bool holdStake = pHold.ask != apmf::productgrant::HoldAsk::kNone;
 
-            if (!equipClaimed && !handHeld && !forceMask) {
+            if (!equipClaimed && !handHeld && !forceMask && !holdStake) {
                 // Recorded before AND after the worker, as on the claimed path below (review R2 of 188ad9ae).
                 if (product.live) apmf::equipgate::RecordProductGrant(actorId, itemId, product);   // never throws
                 g_worker(mgr, actor, obj, data);
@@ -943,6 +1011,8 @@ namespace apmf::equipsink {
             //       block, marth 2026-10-06: "harbinger taking a hand for an action means other actions on that
             //       hand are blocked for the duration"). Enforced whatever ch.17's observe-only says: it is the
             //       cast claim's rule, not the declared set's. [HandBlock] bHandClaimBlocksEquip=0 turns it off.
+            //   1b. competes for a hand holding a cast claim's PRODUCT  -> deny, ranked as 1a with the client that
+            //       conjured it, even if in-set (the product hold). Not the player's menu, not that client itself.
             //   2. competes for a DENIED category                       -> deny, even if in-set
             //   3. competes for an OWNED category, no declaration yet   -> allow (declare->enforce)
             //   4. competes for an OWNED category, a declared item      -> allow
@@ -973,6 +1043,7 @@ namespace apmf::equipsink {
             bool               callWorker = true;
             bool               refuse     = false;
             bool               handBlock  = false;
+            bool               prodHold   = false;
             bool               forceDeny  = false;
             bool               anomaly    = false;
             bool               ownClient  = false;   // F1: the forced preference's own client made this equip
@@ -1025,13 +1096,21 @@ namespace apmf::equipsink {
                 const bool onlyForDenied = degradeAllow || playerAgency;   // implies dv.blacked here
                 if (handHeld && !onlyForDenied)
                     handBlock = ranked(apmf::facetattr::CastClaimHandle(actorId), "the hand-claim block", eqSrc);
-                if (!handBlock && dv.refuse && product.admit && !dv.blacked) {
+                if (!handBlock && !onlyForDenied && pHold.ask == apmf::productgrant::HoldAsk::kRank) {
+                    prodHold = pHold.refuse;
+                    lastV    = pHold.v;
+                    if (prodHold) denyV = pHold.v;
+                    else if (!standsWhat) { standsWhat = "the product hold"; standsV = pHold.v; standsH = pHold.held.grant.castHandle; }
+                }
+                if (handBlock || prodHold) {
+                    // refused already: the ch.17 step has nothing to add
+                } else if (dv.refuse && product.admit && !dv.blacked) {
                     productAdmit = true;   // bound-bow plan 1.3: the client's own cast's product, no ranking
-                } else if (!handBlock && dv.refuse) {
+                } else if (dv.refuse) {
                     refuse = ranked(set.handle, "the ch.17 declared set", ch17Src, /*bindsOwner*/ true, /*rankUnknown*/ dv.blacked);
                     deniedRoute = refuse && dv.blacked && onlyForDenied;
                 }
-                if (!handBlock && !refuse && forceMask && !selfPath && !onlyForDenied) {
+                if (!handBlock && !prodHold && !refuse && forceMask && !selfPath && !onlyForDenied) {
                     forceDeny = ranked(force.handle, "the FORCED equip preference", eqSrc);
                     // F1 (review of 7cda290): the claim's OWN client equipping into its own forced hand ties
                     // with its claim and stands by the facet rule. That is not a slider violation: a separate
@@ -1039,7 +1118,7 @@ namespace apmf::equipsink {
                     ownClient = !forceDeny && lastV.src != apmf::sources::kNoSource && lastV.src == lastV.client;
                     anomaly   = !forceDeny && !ownClient;
                 }
-                if (!handBlock && !refuse && !forceDeny)
+                if (!handBlock && !prodHold && !refuse && !forceDeny)
                     verdict = anomaly      ? "allow (FORCE ANOMALY: the source outranks the forced preference)"
                             : ownClient    ? "allow (own client: the forced preference's own client equipped it)"
                             : productAdmit ? "allow (the product of the client's own cast claim)"
@@ -1074,6 +1153,10 @@ namespace apmf::equipsink {
                             : floorOnly  ? "deny (hand L held by a deny-only floor)"
                                          : "deny (hand L held by a cast claim)";
                 callWorker = false;
+            } else if (prodHold) {
+                verdict    = "deny (hand held by the product of a cast claim)";
+                callWorker = false;
+                apmf::equipgate::NoteHoldRefused();
             } else if (refuse) {
                 // Which deny: the item list, or the category mask (ABI v33's `itemDenied`).
                 const bool byItem = dv.itemDenied;
@@ -1116,10 +1199,12 @@ namespace apmf::equipsink {
             // erases nothing (review R2 of 188ad9ae).
             try {
                 if (product.live && callWorker) apmf::equipgate::RecordProductGrant(actorId, itemId, product);
-                if (product.product && apmf::equipgate::ProductSiteFirst(actorId, itemId, 0x17u))
-                    spdlog::info("[apmf][equip-obs] actor={} item={} path=BoundItem: the product of the live cast claim h={} "
+                if (product.product && apmf::equipgate::ProductSiteFirst(actorId, itemId, boundPath ? 0x17u : 0x1717u))
+                    spdlog::info("[apmf][equip-obs] actor={} item={} path={}: the product of the {} cast claim h={} "
                                  "(spell 0x{}, client {}) -> {}{}. Logged once per (actor, item).",
-                                 apmf::log::Hex(actorId), apmf::log::Hex(itemId), product.castHandle,
+                                 apmf::log::Hex(actorId), apmf::log::Hex(itemId),
+                                 caller.external ? caller.ext : caller.known ? caller.name : "Unknown",
+                                 product.live ? "live" : "held (its grant)", product.castHandle,
                                  apmf::log::Hex(product.spell), apmf::facetattr::NameOr(product.client, "none"), verdict,
                                  productAdmit           ? " (the ch.17 declared set of the same client admits it)"
                                  : product.blackedSame  ? " (the client DENIES a category or item its own cast's product "
@@ -1127,6 +1212,26 @@ namespace apmf::equipsink {
                                  : product.client != apmf::sources::kNoSource && equipClaimed && !product.admit
                                      ? " (another client's claim: attributed to the cast claim's client and ranked)"
                                      : "");
+            } catch (...) {
+            }
+            // WHO WANTED THE HAND A CONJURED WEAPON IS IN: one line for every equip at stake, refused or let through. Wrapped.
+            try {
+                if (holdStake && apmf::facetattr::LineDue(eqFacet, actorId, itemId ^ 0x5000u, apmf::equipgate::kHoldLineMs)) {
+                    using apmf::productgrant::HoldAsk;
+                    const std::string by = !attributed ? std::string("a caller not recovered")
+                                           : fmt::format("{}{} (ret 0x{}, asks as {})", caller.external ? caller.ext : caller.known ? caller.name : "Unknown",
+                                                         queuedLeg ? " of a queued equip" : "", apmf::log::Hex(caller.rva, 0),
+                                                         apmf::facetattr::NameOr(holdSrc, "nobody"));
+                    const std::string why = prodHold ? fmt::format("REFUSED (priority {} over {})", pHold.v.claimPrio, pHold.v.srcPrio)
+                                            : !callWorker ? std::string("refused by another rule")
+                                            : pHold.ask == HoldAsk::kPlayerMenu ? std::string("let through: the player's own menu")
+                                            : pHold.ask == HoldAsk::kOwnClient  ? std::string("let through: the client that conjured it replaces it")
+                                            : pHold.v.unknown ? std::string("let through: the caller has no name (the degrade rule)")
+                                                              : fmt::format("let through: priority {} does not outrank {}", pHold.v.claimPrio, pHold.v.srcPrio);
+                    spdlog::info("[product hold] 0x{} '{}': {} wants 0x{} '{}' in it, {}. {}. verdict={}", apmf::log::Hex(actorId),
+                                 actor->GetName() ? actor->GetName() : "?", apmf::equipgate::HeldText(pHold.held), apmf::log::Hex(itemId),
+                                 obj->GetName() ? obj->GetName() : "", by, why, verdict);
+                }
             } catch (...) {
             }
             // D2 counters + the STANDS / FORCE ANOMALY lines. Wrapped: nothing may unwind into the
@@ -1324,7 +1429,7 @@ namespace apmf::equipsink {
         case RE::FormType::Weapon: {
             const auto* weap = obj->As<RE::TESObjectWEAP>();
             if (!weap) return kEquipCat_Right | kEquipCat_Left;   // unknown shape: both hands (conservative)
-            if (weap->IsTwoHandedSword() || weap->IsTwoHandedAxe() || weap->IsBow() || weap->IsCrossbow())
+            if (TwoHanded(weap))
                 return kEquipCat_Right | kEquipCat_Left;
             // One-handed, including a staff: the slot names the hand. EitherHand,
             // a foreign slot, or no slot at all -> the engine has not picked yet,
@@ -1340,6 +1445,10 @@ namespace apmf::equipsink {
         case RE::FormType::Light: return kEquipCat_Light | kEquipCat_Left;
         default:                  return 0;   // not a governed type
         }
+    }
+
+    bool TwoHanded(const RE::TESObjectWEAP* a_weap) {
+        return a_weap && (a_weap->IsTwoHandedSword() || a_weap->IsTwoHandedAxe() || a_weap->IsBow() || a_weap->IsCrossbow());
     }
 
     const char* CategoryNames(std::uint32_t mask, char* buf, std::size_t size) {
@@ -1635,6 +1744,10 @@ namespace apmf::equipsink {
                                             s.addr, prev);
         }
 
+        WatchUnequips();
+        spdlog::info("[product hold] {}: the hand with a conjured weapon is closed to every other equip while the weapon is in it, ranked as the "
+                     "client whose cast conjured it ([HandBlock] bHandClaimBlocksEquip). Not to the player's menu, nor to that client.",
+                     apmf::handblock::Enabled() ? "ON" : "OFF");
         g_notInstalledReason.store("", std::memory_order_release);
         g_installed.store(true, std::memory_order_release);
         const bool entriesClean = (g_entryVerdict[0] == "none" && g_entryVerdict[1] == "none");

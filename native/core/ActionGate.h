@@ -13,6 +13,9 @@ namespace apmf::actiongate {
     // (the 70 vtable indices are SE/AE-only verified). Idempotent.
     void Install();
 
+    // The act() seat stands on this leaf vtable. Any thread, after Install.
+    bool ActSeatOn(std::uintptr_t a_vtable);
+
     // PFP Phase 0 (marth 2026-09-06, Docs -- see ActionGate.cpp's PFP section):
     // OBSERVE-ONLY movement-leaf heartbeat, RULE C (no silent negatives). Call
     // once per frame from Arbiter::OncePerFrame (game thread) -- self-throttles

@@ -496,6 +496,14 @@ Moved verbatim from `native/APMF_API.h` (line 2191 at 9d01cdf). The header keeps
 This is MFO's field-proven Sightline own-ray recipe (2026-09-30), now Harbinger's.
 ```
 
+## ABI v51 why an order is not carried (ch.24)
+
+The header: `kABIVersion` 51, `APMF_MoveOrderInfo::notCarriedWhy` (uint32 at +64, the struct grows from 64 to 68 bytes), `kMoveOrderInfoV51Size` = 68, `enum MoveNotCarriedWhy` (0 to 7). No slot, no intent, no flag. A v51 client still holds an `APMF_API_v48*`.
+
+**Why.** Deck 2026-12-22: two strict orders were never carried because his combat area had been switched off, and all the client saw was kMovePhase_NotCarried, which reads as "wait". NoArea and AreaOff are the two reasons no waiting cures.
+
+**Degrade.** The caller's `size` decides: a v48 client (64) gets its 64 bytes as before. A v51 client on an APMF under v51 gets 64 of 68 bytes, the field stays 0, and 0 in kMovePhase_NotCarried means "this APMF does not say" (from v51 on it is never 0 there). No `abiVersion` test is needed to read it, only a zero-initialised struct.
+
 ## ABI v50 carrier row: a spell cast through the Script caster (ch.8b)
 
 The header: `kABIVersion` 50 (49 reserved, see above), `kCastFlag_CarrierRow` (bit 18 of `CastFlags`), `kCastSeat_CarrierRow` (bit 19 of `CastSeatCoverage`). No struct, no slot. A v50 client still holds an `APMF_API_v48*`.

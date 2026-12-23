@@ -24,6 +24,9 @@ namespace apmf::moveprobelogic {
         static constexpr std::uint64_t kStepTimeoutMs = 10000;   // P6: no step this long after the order went live
         static constexpr std::uint64_t kLengthWaitMs  = 1000;    // P5: the path is followed but its length never read
         static constexpr std::uint64_t kRereadMs      = 1000;    // P5: a followed path is read again this often (no line)
+        static constexpr std::uint64_t kStandLineMs   = 5000;    // P7: one line this often while he stands
+        static constexpr float         kBodyWidth     = 64.0f;   // P7: two standing people, centre to surface (assumed, not read)
+        static constexpr std::uint32_t kStandLines    = 60;      // P7 lines per claim
         static constexpr std::uint64_t kGapMs         = 500;     // a longer gap between two frames measures nothing
         static constexpr float         kTeleport      = 400.0f;  // nor does a longer jump between two frames
     };
@@ -133,6 +136,44 @@ namespace apmf::moveprobelogic {
             if (closeMs == 0 && ref - d >= ProbeTuning::kRealStep) closeMs = a_now - t0 + 1;
         }
     };
+
+    // ---- P7: a follower told to stand, beside a fight ----
+    // Due after kStandLineMs of ONE unbroken stand, then again every kStandLineMs. Another order starts over.
+    struct StandClock {
+        std::uint64_t since = 0, last = 0;   // since + 1 when standing, 0 = not standing
+        std::uint32_t gen = 0;
+        bool Feed(bool a_standing, std::uint32_t a_gen, std::uint64_t a_now) {
+            if (!a_standing) { *this = StandClock{}; return false; }
+            if (since == 0 || gen != a_gen) { since = a_now + 1; last = a_now; gen = a_gen; return false; }
+            if (a_now < last + ProbeTuning::kStandLineMs) return false;
+            last = a_now;
+            return true;
+        }
+        std::uint64_t StoodMs(std::uint64_t a_now) const { return since != 0 && a_now + 1 >= since ? a_now + 1 - since : 0; }
+    };
+    // What the two numbers say when no attack leaf ran for the whole interval. The engine's own reach (AE 0x6B5630 / SE 0x623F10 /
+    // 1.7.104 0x6C80B0) is fCombatDistance times the weapon's reach; it measures body to body, `a_dist` centre to centre, hence `a_slack`.
+    enum class StandRead { kNoFoe, kAttacking, kOutOfReach, kNearEdge, kHeldBack };
+    constexpr StandRead ReadStand(float a_dist, float a_reach, float a_slack, bool a_attackedLately) {
+        if (!(a_dist >= 0.0f)) return StandRead::kNoFoe;   // a NaN too
+        if (a_attackedLately) return StandRead::kAttacking;
+        if (!(a_reach > 0.0f) || a_dist > a_reach + a_slack) return StandRead::kOutOfReach;
+        return a_dist > a_reach ? StandRead::kNearEdge : StandRead::kHeldBack;
+    }
+    constexpr const char* StandText(StandRead a_r) {
+        switch (a_r) {
+        case StandRead::kNoFoe:      return "no foe";
+        case StandRead::kAttacking:  return "he attacks";
+        case StandRead::kOutOfReach: return "OUT OF REACH: the foe is farther than his weapon goes and the order keeps him here";
+        case StandRead::kNearEdge:   return "AT THE EDGE of his reach (body width decides), no attack";
+        case StandRead::kHeldBack:   return "IN REACH and no attack: the engine holds him back";
+        }
+        return "?";
+    }
+    // The engine's offensive value (AE 0x8DBFD0 / SE 0x844C70 / 1.7.104 0x8F1AD0): the style's offensive multiplier, times
+    // max(floor, groupOffensive ^ (attackers - 1)) ONLY when the foe is the player and more than one attacks him. So against any other
+    // foe the group value is not read at all.
+    constexpr bool GroupValueCounts(float a_group, bool a_foeIsPlayer) { return a_foeIsPlayer && a_group < 1.0f; }
 
     // ---- the claim a record belongs to ----
     // `a_have` / `a_now`: the record's claim and the one seen now (0 = not known yet). `a_unclaimed`: the newest order was

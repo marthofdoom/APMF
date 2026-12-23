@@ -1772,6 +1772,9 @@ thing that derails one. Concretely:
   undoing it;
   (5) the seat is scoped to actors holding an explicit claim (`kIntent_EquipAuthority`);
   the player and unclaimed actors pass through untouched and unlogged.
+  **AMENDED 2026-12-23 (the product hold).** The seat also governs an actor whose hand holds a weapon a `kIntent_Cast` claim conjured,
+  while that weapon is in the hand and whether or not the claim still lives: another item competing for a hand it fills is refused, ranked
+  with the conjuring client. Still a DENY only, still the same two E8s, the same switch and the same exemptions as the hand-claim block.
   **AMENDED 2026-10-06 (the hand-claim block, `fix/apmf-hand-claim-blocks-equip`).** marth:
   "harbinger taking a hand for an action means other actions on that hand are blocked for
   the duration, thats been standard harbinger procedure." The seat ALSO governs an actor on

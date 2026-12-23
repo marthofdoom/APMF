@@ -6,6 +6,9 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
+#include <unordered_map>
+#include <vector>
 
 // ============================================================================
 // THE STRICT MOVEMENT ORDER (ch.24 kApproach_Strict, ABI v48): the decision core.
@@ -37,6 +40,12 @@ namespace apmf::movelogic {
         static constexpr std::uint64_t kBlockWindowMs      = 10000;   // the counted blocks that end the order fall inside this
         static constexpr std::uint32_t kBlocksToUnreachable = 3;      //   many of them (MoveBlocks keeps exactly this many)
         static constexpr float         kBlockProgress      = 32.0f;   // nearer by this much from the first to the last: not unreachable
+        // An order that cannot start (2026-12-22, plan-orders-never-start F-C). Picks come every 0.25 s and the standard area is
+        // updated every 0.25 s (kHurryPeriod) in the same combat update; the longest healthy wait of 81 orders was 291 ms.
+        static constexpr std::uint64_t kDeadAreaMs      = 1000;   // his area cannot carry the order for this long AND ...
+        static constexpr std::uint32_t kDeadAreaPicks   = 3;      // ... this many picks in a row said so: the claim ends
+        static constexpr std::uint64_t kExcuseSilentMs  = 1500;   // picks still running this long after the area's last update AND ...
+        static constexpr std::uint32_t kExcusePicks     = 6;      // ... this many of them: a dead area, not a paused combat update
     };
 
     inline constexpr float kCoordBound = 4000000.0f;   // channels/CombatApproach.h kPointCoordBound (asserted there)
@@ -186,6 +195,246 @@ namespace apmf::movelogic {
         return !a_outranked && a_rank != Rank::kStood ? Pick::kDenyOnly : Pick::kOrig;
     }
 
+    // ---- WHY an uncarried pick was uncarried (2026-12-22, plan-orders-never-start F-C.1) -------------------------------
+    // What the pick reads of his combat areas on his own combat thread (combatapproach::FactsOf); the game thread prints it.
+    enum class AreaKind : std::uint32_t { kNone = 0, kHisStandard = 1, kOther = 2 };
+    struct AreaFacts {
+        AreaKind      current    = AreaKind::kNone;   // the controller's current area
+        std::int32_t  priority   = 0;                 // its priority (the engine's pick key; the standard area's is 1)
+        bool          own        = false;             // a standard area of this controller is in its areas array
+        std::uint32_t ownActive  = 0;                 // that area's +0x2C: 0 = the engine never updates or picks it
+        std::uint32_t ownEnabled = 0;                 // that area's +0x2D
+    };
+    // Append-only (the client reads it: APMF_API::MoveNotCarriedWhy has the same numbers).
+    enum class NotWhy : std::uint32_t {
+        kNone        = 0,   // carried, or the engine was passed Flight / Exit Water / Essential Down
+        kNoArea      = 1,   // no standard area of his own exists: nothing can carry the order
+        kOtherArea   = 2,   // another area is current
+        kOff         = 3,   // his standard area is switched OFF (+0x2C == 0)
+        kDisabled    = 4,   // the engine disabled it (fleeing, or not high process)
+        kWaiting     = 5,   // on and enabled: it waits for S1's next update
+        kStoodDown   = 6,   // Harbinger 1b: the claim does not outrank the area's source
+        kNotAsked    = 7,   // no pick for MoveTuning::kStaleMs, or a foreign movement tree: nothing newer is known (ReportedWhy)
+    };
+    static_assert(static_cast<std::uint32_t>(NotWhy::kNone) == APMF_API::kMoveNotCarried_None &&
+                  static_cast<std::uint32_t>(NotWhy::kNoArea) == APMF_API::kMoveNotCarried_NoArea &&
+                  static_cast<std::uint32_t>(NotWhy::kOtherArea) == APMF_API::kMoveNotCarried_OtherArea &&
+                  static_cast<std::uint32_t>(NotWhy::kOff) == APMF_API::kMoveNotCarried_AreaOff &&
+                  static_cast<std::uint32_t>(NotWhy::kDisabled) == APMF_API::kMoveNotCarried_AreaDisabled &&
+                  static_cast<std::uint32_t>(NotWhy::kWaiting) == APMF_API::kMoveNotCarried_Waiting &&
+                  static_cast<std::uint32_t>(NotWhy::kStoodDown) == APMF_API::kMoveNotCarried_StoodDown &&
+                  static_cast<std::uint32_t>(NotWhy::kNotAsked) == APMF_API::kMoveNotCarried_NotAsked);
+    constexpr NotWhy WhyNot(const AreaFacts& a_f, Rank a_rank) {
+        if (a_f.current == AreaKind::kOther) return NotWhy::kOtherArea;
+        if (!a_f.own) return NotWhy::kNoArea;
+        if (a_f.ownActive == 0) return NotWhy::kOff;
+        if (a_f.ownEnabled == 0) return NotWhy::kDisabled;
+        return a_rank == Rank::kStood ? NotWhy::kStoodDown : NotWhy::kWaiting;
+    }
+
+    // ---- THE TAIL OF A RETURN LEAF (2026-12-22, plan-orders-never-start F-A) --------------------------------------------
+    // The engine's Return To Combat Area leaf switches the area off when its path fails, whoever's point it was walking to. A
+    // leaf that set out towards a bound of ch.24's is ch.24's until it ends, whether or not the claim still stands: such an
+    // actor has an open TAIL. Open (GAME THREAD: channels/CombatApproach.cpp, every time a carried bound stops being live) and
+    // Reset; closed by the leaf's end or its next act() (his own combat thread), or when he leaves combat (game thread).
+    // Lock-free: a slot is one atomic FormID, only the game thread fills an empty one, whoever closes takes it by compare-exchange.
+    // The table does not know WHOSE walk a slot stands for (Open on an open one keeps it, for both): a combat thread that closes
+    // because the bound is a live claim's holds the claims' lock across that answer and Close, or the claim could end in between.
+    class TailTable {
+    public:
+        static constexpr std::size_t kSlots = APMF_API::kMoveMaxOrders;
+        bool Any() const { return m_open.load(std::memory_order_relaxed) != 0; }   // the hot path's one load
+        bool IsOpen(std::uint32_t a_fid) const {
+            if (a_fid == 0 || !Any()) return false;
+            for (const auto& s : m_fid)
+                if (s.load(std::memory_order_acquire) == a_fid) return true;
+            return false;
+        }
+        // Game thread. False = no room (nothing is tracked for him: the caller says it).
+        bool Open(std::uint32_t a_fid) {
+            if (a_fid == 0) return false;
+            if (IsOpen(a_fid)) return true;
+            for (auto& s : m_fid) {
+                std::uint32_t none = 0;
+                m_open.fetch_add(1, std::memory_order_acq_rel);   // first: a reader that sees the slot sees Any()
+                if (s.compare_exchange_strong(none, a_fid, std::memory_order_acq_rel)) return true;
+                m_open.fetch_sub(1, std::memory_order_acq_rel);
+            }
+            return false;
+        }
+        bool Close(std::uint32_t a_fid) {
+            if (a_fid == 0) return false;
+            for (auto& s : m_fid) {
+                std::uint32_t fid = a_fid;
+                if (s.compare_exchange_strong(fid, 0, std::memory_order_acq_rel)) {
+                    m_open.fetch_sub(1, std::memory_order_acq_rel);
+                    return true;
+                }
+            }
+            return false;
+        }
+        std::uint32_t At(std::size_t a_i) const { return m_fid[a_i].load(std::memory_order_acquire); }
+        std::uint32_t Count() const { return m_open.load(std::memory_order_relaxed); }
+
+    private:
+        std::array<std::atomic<std::uint32_t>, kSlots> m_fid{};
+        std::atomic<std::uint32_t>                     m_open{ 0 };
+    };
+
+    // The leaf of an actor with an open tail ended (path status 0, 4 or 5). `a_was` / `a_now`: the area's active byte before and
+    // after the engine's own update (-1 = not a standard area). `a_stillBound`: his current area STILL carries the bound of a
+    // claim that is over (at most one combat update after a release, until S3 or S1 puts the engine's own geometry back): the
+    // leaf's next run would set out to our point again, so the tail stays open.
+    struct TailStep {
+        bool repair = false;   // this very update switched the area off: the write is ours to deny
+        bool close  = false;
+    };
+    constexpr TailStep TailEnd(std::int32_t a_status, int a_was, int a_now, bool a_stillBound) {
+        if (a_status != 0 && a_status != 4 && a_status != 5) return {};
+        return { a_status == 5 && a_was == 1 && a_now == 0, !a_stillBound };
+    }
+    // The bound his area carries now is a finished one: marked for the put-back (its claim ended), or a claim's that no live claim
+    // declares any more (a re-point, whose record is not marked). A Harbinger-internal bound that is not marked is live.
+    // The live claim's own: it declares exactly that geometry now, or it was carried at least once since it was declared (Apply
+    // zeroes `applied`). S1 erases an area's record before it writes the next one, so from the first carry on every unmarked claim
+    // record is this declaration's. Geometry alone does not say it: a plain claim's X moves, and Poll (100 ms) rewrites `want`
+    // between two of S1's writes (250 ms).
+    constexpr bool LiveClaimsOwn(bool a_live, bool a_sameGeo, std::uint32_t a_applied) { return a_live && (a_sameGeo || a_applied != 0); }
+    constexpr bool FinishedBound(bool a_putBackDue, bool a_internal, bool a_liveClaimsOwn) {
+        return a_putBackDue || (!a_internal && !a_liveClaimsOwn);
+    }
+    // The leaf's act(): a new run. The engine's own, on its own area, unless the area still carries the finished bound.
+    constexpr bool TailActCloses(bool a_stillBound) { return !a_stillBound; }
+
+    // ---- AN AREA FOUND OFF WHEN A CLAIM STARTS (2026-12-22, plan-orders-never-start F-B) -------------------------------
+    // Under a live claim an area that is off is a competing state with total influence on the claimed facet: S3 switches it on
+    // (once per declaration) before the same combat update's UpdateAreas, and it is switched off again when the claim ends.
+    enum class OffStep : std::uint8_t {
+        kNone,      // no live claim, or his standard area is on
+        kMend,      // off, and nothing of ours touched it: on now, off again at the claim's end (FoundOffTable)
+        kMendOwn,   // off under the record of this actor's PREVIOUS declaration (a re-point): the walk to our old point did it, on
+                    //   for good, as M3 and F3 do
+        kRefuse,    // it cannot be mended: no standard area of his own, or it went off again after this declaration was carried
+                    //   or mended (a second repair would hide a failure): the order ends by CannotStart
+    };
+    struct OffFacts {
+        bool live    = false;   // his ch.24 claim is live
+        bool strict  = false;
+        bool own     = false;   // a standard area of this controller exists
+        bool active  = false;
+        bool record  = false;   // the touched-area table holds a record of his for it
+        bool carried = false;   // the area carried this declaration's bound at least once
+        bool mended  = false;   // this declaration was mended already
+    };
+    constexpr OffStep FoundOff(const OffFacts& a_f) {
+        if (!a_f.live || (a_f.own && a_f.active)) return OffStep::kNone;
+        if (!a_f.own || a_f.mended) return OffStep::kRefuse;
+        if (a_f.record) return a_f.carried ? OffStep::kRefuse : OffStep::kMendOwn;
+        // Carried, and no record any more: the engine's own update took the area back (it was disabled) and the engine's own
+        // walk failed. A plain claim that was carried ends by the stall floor, as designed: only a strict one is mended.
+        return a_f.carried && !a_f.strict ? OffStep::kRefuse : OffStep::kMend;
+    }
+
+    // The areas FoundOff switched on, until they are off again. The caller holds the area lock (unique) for every call but Due.
+    // In its own table: an area's own record is erased by every update of the area (S1's step 1) and rewritten by CarryNow.
+    class FoundOffTable {
+    public:
+        std::uint32_t Due() const { return m_due.load(std::memory_order_relaxed); }   // records Step has work for (lock-free gate)
+        std::size_t   Size() const { return m_map.size(); }
+        std::vector<std::uint32_t> Actors() const {
+            std::vector<std::uint32_t> v;
+            for (const auto& [area, r] : m_map) v.push_back(r.actor);
+            return v;
+        }
+        void          Note(void* a_area, std::uint32_t a_actor, const void* a_ctl) { m_map[a_area] = Rec{ a_actor, a_ctl, false, false }; Count(); }
+        void          End(std::uint32_t a_actor) {   // his claim is over
+            for (auto& [area, r] : m_map)
+                if (r.actor == a_actor) r.off = true;
+            Count();
+        }
+        // A new claim of his goes live before Step ran (S3 can be late: a selector of higher priority answered first): the area is
+        // the new claim's from here on, and goes off when THAT one ends. A pending `saved` stays due (Step switches it on again).
+        void          Inherit(std::uint32_t a_actor) {
+            for (auto& [area, r] : m_map)
+                if (r.actor == a_actor) r.off = false;
+            Count();
+        }
+        // His own combat thread, controller `a_ctl` running. a_alive(area): it is one of the controller's areas and a standard
+        // one. a_set(area, byte) writes its active byte. Returns the areas switched off for good.
+        template <class Alive, class Set>
+        std::uint32_t Step(const void* a_ctl, Alive a_alive, Set a_set) {
+            std::uint32_t n = 0;
+            for (auto it = m_map.begin(); it != m_map.end();) {
+                if (it->second.ctl != a_ctl || (!it->second.off && !it->second.saved)) { ++it; continue; }
+                const bool alive = a_alive(it->first);
+                if (alive) a_set(it->first, it->second.off ? 0 : 1);
+                if (it->second.off && alive) ++n;
+                if (it->second.off || !alive) it = m_map.erase(it);
+                else { it->second.saved = false; ++it; }
+            }
+            Count();
+            return n;
+        }
+        // Before the game writes a save: the engine's own state (off) in every one; Step switches those of a standing claim on
+        // again. a_alive(area, actor, ctl).
+        template <class Alive, class Set>
+        void Save(Alive a_alive, Set a_set) {
+            for (auto it = m_map.begin(); it != m_map.end();) {
+                if (!a_alive(it->first, it->second.actor, it->second.ctl)) { it = m_map.erase(it); continue; }
+                a_set(it->first, 0);
+                it->second.saved = true;
+                ++it;
+            }
+            Count();
+        }
+        template <class Over>
+        void Drop(Over a_over) {   // a_over(actor): his fight is over, the controller and its areas are gone
+            for (auto it = m_map.begin(); it != m_map.end();) it = a_over(it->second.actor) ? m_map.erase(it) : std::next(it);
+            Count();
+        }
+
+    private:
+        struct Rec { std::uint32_t actor = 0; const void* ctl = nullptr; bool off = false, saved = false; };
+        void Count() {
+            std::uint32_t n = 0;
+            for (const auto& [area, r] : m_map) n += r.off || r.saved ? 1u : 0u;
+            m_due.store(n, std::memory_order_relaxed);
+        }
+        std::unordered_map<void*, Rec> m_map;
+        std::atomic<std::uint32_t>     m_due{ 0 };
+    };
+
+    // ---- AN ORDER THAT CANNOT START ENDS SOON (F-C.2, F-C.3) ----
+    constexpr bool CannotCarry(NotWhy a_w) { return a_w == NotWhy::kNoArea || a_w == NotWhy::kOff; }
+    // The run of uncarried picks in a row whose reason no waiting cures (the pick writes it, Poll reads it).
+    struct DeadRun {
+        std::uint64_t sinceMs = 0;
+        std::uint32_t picks   = 0;
+        constexpr void Pick(NotWhy a_w, std::uint64_t a_now) {
+            if (!CannotCarry(a_w)) { sinceMs = 0; picks = 0; return; }
+            if (picks++ == 0) sinceMs = a_now;
+        }
+    };
+    // `a_refusedMs`: S3 last looked at his area and could not mend it (0 = never): the repair comes first, always.
+    constexpr bool CannotStart(const DeadRun& a_r, std::uint64_t a_refusedMs, std::uint64_t a_now) {
+        return a_r.picks >= MoveTuning::kDeadAreaPicks && a_now >= a_r.sinceMs && a_now - a_r.sinceMs >= MoveTuning::kDeadAreaMs &&
+               a_refusedMs != 0 && a_refusedMs >= a_r.sinceMs;
+    }
+    // The picks since the area's last update, counted at every sweep (GAME THREAD).
+    struct PickWatch {
+        std::uint64_t sinceMs = 0;
+        std::uint32_t base    = 0;
+        constexpr std::uint32_t Since(std::uint64_t a_sinceMs, std::uint32_t a_picks) {
+            if (a_sinceMs != sinceMs || a_picks < base) { sinceMs = a_sinceMs; base = a_picks; }   // an update, or a new order's counters
+            return a_picks - base;
+        }
+    };
+    // A scripted move excuses the stall floor because the whole combat update stands still in it. UpdateAreas runs in the same
+    // update as the movement pick, right before it: picks that keep running while the area is not updated mean a dead area.
+    constexpr bool ExcuseHolds(std::uint32_t a_picksSince, std::uint64_t a_lastPickMs, std::uint64_t a_sinceMs) {
+        return !(a_picksSince >= MoveTuning::kExcusePicks && a_lastPickMs >= a_sinceMs + MoveTuning::kExcuseSilentMs);
+    }
+
     // One return's walking time. A return that has not ended, or that ended anywhere but Standing, is in no mean.
     struct WalkBack {
         std::uint64_t openMs = 0, doneMs = 0;
@@ -218,6 +467,17 @@ namespace apmf::movelogic {
             return a_phase;   // Unreachable stays: the claim is ending on it (channels/CombatApproach.cpp Poll)
         return (a_passed & kMovePass_EssentialDown) != 0 ? static_cast<std::uint32_t>(kMovePhase_Yielded)
                                                          : static_cast<std::uint32_t>(kMovePhase_NotCarried);
+    }
+
+    // ... and the reason with it (APMF_MoveOrderInfo::notCarriedWhy). `a_phase`: PhaseNow's answer.
+    constexpr NotWhy ReportedWhy(std::uint32_t a_phase, NotWhy a_last, std::uint64_t a_silentMs) {
+        if (a_phase == APMF_API::kMovePhase_NotCarried) return a_silentMs > MoveTuning::kStaleMs ? NotWhy::kNotAsked : a_last;
+        return a_phase == APMF_API::kMovePhase_Yielded && a_silentMs <= MoveTuning::kStaleMs ? a_last : NotWhy::kNone;
+    }
+    // How much of an APMF_MoveOrderInfo a caller's `size` gets: whole versions only.
+    constexpr std::uint32_t InfoBytes(std::uint32_t a_callerSize) {
+        return a_callerSize >= APMF_API::kMoveOrderInfoV51Size ? APMF_API::kMoveOrderInfoV51Size
+               : a_callerSize >= APMF_API::kMoveOrderInfoV48Size ? APMF_API::kMoveOrderInfoV48Size : 0u;
     }
 
     // H-M1 P-B (review F1 of c476a91): a return path M3 saw end or fail is THIS order's only when the last pick was our

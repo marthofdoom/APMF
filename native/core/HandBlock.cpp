@@ -759,11 +759,46 @@ namespace apmf::handblock {
             return true;
         }
 
-        // The steps after the hand-claim block, in order: ch.15's weapon admission, then ch.17's declared set.
+        // THE PRODUCT HOLD at selection time (2026-12-23, core/ProductGrant.h): the combat AI does not pick another weapon for a hand
+        // that holds a cast claim's conjured one. The same answer the equip sink gives (equipgate::ProductHold), so the AI is not told
+        // yes here and refused there. The source is this seat's own (InsideSource); a claim's client cannot ask through it.
+        bool ProductHoldRefuses(RE::FormID a_fid, RE::Actor* a_actor, RE::TESForm* a_item, RE::FormID a_itemId, std::uint32_t a_cats,
+                                CheckShouldEquip_t a_orig, const char* a_tag, std::uintptr_t a_retRva) {
+            if (!apmf::equipgate::AnyProductGrant()) return false;
+            try {
+                const auto facet = apmf::sources::FacetForEquipCats(a_cats);
+                const auto src   = apmf::facetattr::InsideSource(reinterpret_cast<std::uintptr_t>(a_orig));
+                const auto a     = apmf::equipgate::ProductHold(a_actor, a_itemId, a_cats, facet, src, /*playerMenu*/ false);
+                if (a.ask != apmf::productgrant::HoldAsk::kRank) return false;
+                if (src != apmf::sources::kNoSource) {
+                    apmf::sources::NoteHit(src, facet);
+                    if (a.refuse) apmf::sources::NoteOverruled(src, facet);
+                    else apmf::sources::NoteStood(src, facet);
+                }
+                if (a.refuse) apmf::sources::NoteServed(a.v.client, facet);
+                std::uint32_t dropped = 0;
+                if (LineDue(a_fid, a_itemId, dropped))
+                    spdlog::info("[product hold 0x0F] 0x{} '{}' CheckShouldEquip {} item=0x{} '{}' -> {}: {}; {} priority {}, asked by {} "
+                                 "priority {}. site={}",
+                                 apmf::log::Hex(a_fid), a_actor->GetName() ? a_actor->GetName() : "?", a_tag, apmf::log::Hex(a_itemId),
+                                 a_item->GetName() ? a_item->GetName() : "?", a.refuse ? "NO" : "the engine's YES stands",
+                                 apmf::equipgate::HeldText(a.held), apmf::facetattr::NameOr(a.v.client, "the claim"), a.v.claimPrio,
+                                 apmf::facetattr::NameOr(a.v.src, "?"), a.v.srcPrio, SiteName(a_retRva));
+                return a.refuse;
+            } catch (...) {
+                return false;   // the degrade direction; the sink asks again
+            }
+        }
+
+        // The steps after the hand-claim block, in order: the product hold, ch.15's weapon admission, then ch.17's declared set.
         bool AfterHandBlock(RE::FormID a_fid, RE::Actor* a_actor, RE::CombatController* a_cc, RE::TESForm* a_item,
                             RE::FormID a_itemId,
                             std::uint32_t a_cats, CheckShouldEquip_t a_orig, const char* a_tag, std::uintptr_t a_retRva,
                             bool a_engine) {
+            if (a_engine && ProductHoldRefuses(a_fid, a_actor, a_item, a_itemId, a_cats, a_orig, a_tag, a_retRva)) {
+                t_last.refused = true;
+                return false;
+            }
             if (a_engine && Ch15Refuses(a_fid, a_actor, a_cc, a_item, a_itemId, a_cats, a_orig, a_tag, a_retRva)) {
                 t_last.refused = true;
                 return false;
@@ -805,7 +840,8 @@ namespace apmf::handblock {
                 apmf::equipgate::AskRebuildForItemlessClaim(a_cc);
             if (!engine) return false;                 // nothing to narrow
             if (!a_cc) return engine;
-            if (apmf::ControlMap::Get().ControlledCount() == 0) return engine;   // nothing claimed anywhere
+            if (apmf::ControlMap::Get().ControlledCount() == 0 && !apmf::equipgate::AnyProductGrant())
+                return engine;   // nothing claimed anywhere, no conjured weapon to protect
             // Two narrowing steps share this seat: the hand-claim block (HeldFor already answers
             // "nothing held" while [HandBlock] bHandClaimBlocksEquip=0) and, since 2026-10-13, the
             // ch.17 declared-set refusal at SELECTION time (below). Either may turn YES to NO.

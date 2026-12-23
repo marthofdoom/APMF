@@ -180,6 +180,58 @@ int main() {
         CHECK(Decide(true, kNoSource, kMfo, false) == Verdict::kOtherClient);
     }
 
+    // ---- THE PRODUCT HOLD (2026-12-23) ----
+    constexpr SourceId kEngine = 0, kDirect = 1, kSpid = 9;
+    constexpr Form     kDagger = 0x0001397E, kTorch = 0x0001D4EC, kBoundSword = 0x000424F9;
+    {   // which hands a product fills: a bow both, whichever hand shows it; a one-hander only its own
+        CHECK(HandsFilled(kBow, kBow, 0, true) == (kHandR | kHandL));
+        CHECK(HandsFilled(kBow, 0, kBow, true) == (kHandR | kHandL));
+        CHECK(HandsFilled(kBoundSword, kBoundSword, kDagger, false) == kHandR);
+        CHECK(HandsFilled(kBoundSword, kDagger, kBoundSword, false) == kHandL);
+        CHECK(HandsFilled(kBoundSword, kBoundSword, kBoundSword, false) == (kHandR | kHandL));
+        CHECK(HandsFilled(kBow, kSword, 0, true) == 0);      // not held
+        CHECK(HandsFilled(0, 0, 0, true) == 0);              // empty hands are no product
+    }
+    {   // Deck 2026-12-22 22:08:46: the bow is conjured, 88 ms later the outfit apply (the engine), the combat node (the engine), a
+        // script and another plugin want a hand. Each is ranked, with the grant's client in the claim's place.
+        Table t;
+        Sink(t, kActor, kBow, mine);
+        Held h[2]{};
+        CHECK(t.HeldNow(kActor, kBow, true, 0, false, h) == 1);
+        CHECK(h[0].item == kBow && h[0].hands == (kHandR | kHandL) && h[0].grant.client == kMfo && h[0].grant.castHandle == 98);
+        for (const SourceId src : { kEngine, kDirect, kSpid, kElse, kNoSource })
+            for (const std::uint32_t c : { kHandR, kHandL, kHandR | kHandL })
+                CHECK(AskHold(h[0], kSword, c, src, false) == HoldAsk::kRank);
+        CHECK(AskHold(h[0], kTorch, kHandL | (1u << 5), kEngine, false) == HoldAsk::kRank);
+        CHECK(AskHold(h[0], kSword, kHandR, kMfo, false) == HoldAsk::kOwnClient);      // it may replace its own
+        CHECK(AskHold(h[0], kSword, kHandR, kEngine, true) == HoldAsk::kPlayerMenu);   // the player's menu
+        CHECK(AskHold(h[0], kBow, kHandR | kHandL, kEngine, false) == HoldAsk::kNone); // the bow itself (the AI re-equips it)
+        CHECK(AskHold(h[0], kSword, 1u << 0, kEngine, false) == HoldAsk::kNone);       // armor
+        CHECK(AskHold(h[0], kSword, 0, kEngine, false) == HoldAsk::kNone);
+        // The spell ended: the bow is out of the hand and the sword may go in, with the grant still on record.
+        CHECK(t.Size() == 1);
+        CHECK(t.HeldNow(kActor, 0, false, 0, false, h) == 0);
+        CHECK(t.HeldNow(kActor, kDagger, false, kTorch, false, h) == 0);
+        CHECK(t.HeldNow(kOther, kBow, true, 0, false, h) == 0);                         // his own conjured bow, nobody's claim
+        CHECK(AskHold(Held{}, kSword, kHandR, kEngine, false) == HoldAsk::kNone);
+    }
+    {   // a grant whose client is unknown is not anybody's own: an unnamed asker does not pass as its client
+        const Held h{ kHandR, kBoundSword, Grant{ kNoSource, 1, 2 } };
+        CHECK(AskHold(h, kSword, kHandR, kNoSource, false) == HoldAsk::kRank);
+    }
+    {   // one conjured one-hander: the other hand stays free. Two different ones: each guards its own hand
+        Table t;
+        t.Record(kActor, kBoundSword, Grant{ kMfo, 1, 5 });
+        Held h[2]{};
+        CHECK(t.HeldNow(kActor, kBoundSword, false, kDagger, false, h) == 1);
+        CHECK(AskHold(h[0], kDagger, kHandL, kEngine, false) == HoldAsk::kNone);
+        CHECK(AskHold(h[0], kDagger, kHandR, kEngine, false) == HoldAsk::kRank);
+        t.Record(kActor, kDagger, Grant{ kElse, 2, 6 });
+        CHECK(t.HeldNow(kActor, kBoundSword, false, kDagger, false, h) == 2);
+        CHECK(h[0].hands == kHandR && h[0].grant.client == kMfo && h[1].hands == kHandL && h[1].grant.client == kElse);
+        CHECK(t.HeldNow(kActor, kBoundSword, false, kBoundSword, false, h) == 1 && h[0].hands == (kHandR | kHandL));
+    }
+
     if (g_fail) { std::printf("%d failure(s)\n", g_fail); return 1; }
     std::printf("product_grant: all checks passed\n");
     return 0;

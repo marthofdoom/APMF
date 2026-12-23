@@ -175,6 +175,9 @@ namespace apmf::equipsink {
     //   refuse   = blacked || (ownedCat && count != 0 && !inSet)   (rule 5)
     //   observe  = the INI bEquipObserveOnly=1, or the claim's kEquipAuth_ObserveOnly bit:
     //              a refusal is logged `would-deny` and not applied
+    // Both hands whatever the slot says: a two-hander, a bow, a crossbow. Categorize's own rule. Null = no.
+    bool TwoHanded(const RE::TESObjectWEAP* a_weap);
+
     struct DeclaredVerdict {
         bool inSet    = false;
         bool blacked  = false;

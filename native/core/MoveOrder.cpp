@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/Log.h"
+#include "core/ActionGate.h"           // ActSeatOn: the act seat that closes ch.24's return-leaf tail
 #include "core/Allowance.h"
 #include "core/BehaviorTreeCatalog.h"
 #include "core/Hook.h"
@@ -185,6 +186,11 @@ namespace apmf::moveorder {
             std::atomic<std::uint32_t> seenChain{ 0 };   // the chain (Snapshot::chain) of the order this block runs
             std::atomic<std::uint32_t> seenMode{ 0 };    // its mode (Begin: a successor of a kMove_Free order, Renew's a_prevFree)
             std::array<std::atomic<float>, 3> tgt{};
+            // The last uncarried pick's reason (movelogic::NotWhy) and what it read (movelogic::AreaFacts): the pick writes, Poll prints.
+            std::atomic<std::uint32_t> notWhy{ 0 }, areaKind{ 0 }, areaOwn{ 0 }, areaActive{ 0 }, areaEnabled{ 0 };
+            std::atomic<std::int32_t>  areaPrio{ 0 };
+            std::atomic<std::uint64_t> deadSinceMs{ 0 };   // movelogic::DeadRun
+            std::atomic<std::uint32_t> deadPicks{ 0 }, picks{ 0 };   // picks: every pick under this order
         };
         struct Book {   // GAME THREAD only
             Snapshot      snap{};
@@ -241,6 +247,28 @@ namespace apmf::moveorder {
             case APMF_API::kMoveBlock_ShortPath:  return "ShortPath";
             default:                              return "?";
             }
+        }
+        // Why his area did not carry the order at the last uncarried pick (movelogic::WhyNot), with what the pick read.
+        std::string NotCarriedText(const Run& a_r, std::uint64_t a_silentMs = 0) {
+            if (a_silentMs > MoveTuning::kStaleMs)
+                return fmt::format("the engine has not asked for his movement for {} ms; its last answer: {}", a_silentMs, NotCarriedText(a_r));
+            const auto        why  = static_cast<NotWhy>(a_r.notWhy.load(std::memory_order_relaxed));
+            const auto        kind = static_cast<AreaKind>(a_r.areaKind.load(std::memory_order_relaxed));
+            const char* const text = why == NotWhy::kNoArea      ? "he has NO standard combat area of his own"
+                                     : why == NotWhy::kOtherArea ? "another area is current"
+                                     : why == NotWhy::kOff       ? "his standard area is switched OFF"
+                                     : why == NotWhy::kDisabled  ? "the engine disabled his standard area (fleeing, or not high process)"
+                                     : why == NotWhy::kWaiting   ? "his standard area is on and waits for its next update"
+                                     : why == NotWhy::kStoodDown ? "the claim does not outrank the area's source (APMF_Sources.ini)"
+                                                                 : "not judged (carried, or the engine was passed)";
+            const std::string cur  = kind == AreaKind::kNone ? std::string{ "none" }
+                                                             : fmt::format("{}, priority {}", kind == AreaKind::kHisStandard ? "standard" : "another area",
+                                                                           a_r.areaPrio.load(std::memory_order_relaxed));
+            return fmt::format("{}; current area {}; his own standard area {}", text, cur,
+                               a_r.areaOwn.load(std::memory_order_relaxed) == 0
+                                   ? std::string{ "not found" }
+                                   : fmt::format("active={} enabled={}", a_r.areaActive.load(std::memory_order_relaxed),
+                                                 a_r.areaEnabled.load(std::memory_order_relaxed)));
         }
         std::string BodyText(std::uint32_t a_b) {
             if (a_b == 0) return "free";
@@ -340,11 +368,13 @@ namespace apmf::moveorder {
             for (auto* c : { &a_r.passed, &a_r.arrived, &a_r.displaced, &a_r.stand, &a_r.travel, &a_r.orig, &a_r.flee, &a_r.hide,
                              &a_r.down, &a_r.walkBacks, &a_r.lastPick, &a_r.denyOnly, &a_r.shortEnds, &a_r.shortStops, &a_r.shortHolds,
                              &a_r.blocked, &a_r.excused, &a_r.lastWhy, &a_r.blockN, &a_r.returnDone, &a_r.returnSeen, &a_r.lastBody,
-                             &a_r.renew, &a_r.renewKind, &a_r.interrupts, &a_r.seenChain })
+                             &a_r.renew, &a_r.renewKind, &a_r.interrupts, &a_r.seenChain, &a_r.notWhy, &a_r.areaKind, &a_r.areaOwn, &a_r.areaActive,
+                             &a_r.areaEnabled, &a_r.deadPicks, &a_r.picks })
                 c->store(0, std::memory_order_relaxed);
             for (auto& m : a_r.blockMs) m.store(0, std::memory_order_relaxed);
             for (auto& d : a_r.blockDist) d.store(0.0f, std::memory_order_relaxed);
             a_r.retryAtMs.store(0, std::memory_order_relaxed);
+            a_r.deadSinceMs.store(0, std::memory_order_relaxed);
             a_r.lastPrev.store(0, std::memory_order_relaxed);
             a_r.lastBlockDist.store(-1.0f, std::memory_order_relaxed);
             for (auto& p : a_r.phaseMs) p.store(0, std::memory_order_relaxed);
@@ -473,6 +503,27 @@ namespace apmf::moveorder {
             return t_sel.slot >= 0;
         }
 
+        void NoteDead(Run& a_r, NotWhy a_why, std::uint64_t a_now) {
+            DeadRun d{ a_r.deadSinceMs.load(std::memory_order_relaxed), a_r.deadPicks.load(std::memory_order_relaxed) };
+            d.Pick(a_why, a_now);
+            a_r.deadSinceMs.store(d.sinceMs, std::memory_order_relaxed);
+            a_r.deadPicks.store(d.picks, std::memory_order_release);
+        }
+
+        // One uncarried pick's reason, from his areas as they are now (reads only; his own combat thread). A pick the engine was
+        // passed is not judged: the order never overrides those children.
+        void NoteWhyNot(Run& a_r, bool a_passed, RE::CombatController* a_ctl, apmf::movelogic::Rank a_rank, std::uint64_t a_now) {
+            const AreaFacts f   = a_passed ? AreaFacts{} : apmf::combatapproach::FactsOf(a_ctl);
+            const NotWhy    why = a_passed ? NotWhy::kNone : WhyNot(f, a_rank);
+            a_r.areaKind.store(static_cast<std::uint32_t>(f.current), std::memory_order_relaxed);
+            a_r.areaPrio.store(f.priority, std::memory_order_relaxed);
+            a_r.areaOwn.store(f.own ? 1u : 0u, std::memory_order_relaxed);
+            a_r.areaActive.store(f.ownActive, std::memory_order_relaxed);
+            a_r.areaEnabled.store(f.ownEnabled, std::memory_order_relaxed);
+            a_r.notWhy.store(static_cast<std::uint32_t>(why), std::memory_order_relaxed);
+            NoteDead(a_r, why, a_now);
+        }
+
         Pick DecideNow() {
             Who who;
             if (!Find(&who) || !who.ctl || !who.actor) return Pick::kOrig;
@@ -493,6 +544,7 @@ namespace apmf::moveorder {
             Run&                r   = g_run[static_cast<std::size_t>(t_sel.slot)];
             const std::uint64_t now = apmf::combatapproach::WorldMs();
             Begin(r, s, now);
+            r.picks.fetch_add(1, std::memory_order_relaxed);
 
             // The engine's own answers that an order never overrides (asked through their own nodes, so hooks compose).
             std::uint32_t passed = 0;
@@ -529,6 +581,7 @@ namespace apmf::moveorder {
             }
             if (carry != Carry::kCarried) {
                 NotePick(t_sel.fid, nullptr, false, false, now);
+                NoteWhyNot(r, passed != 0, who.ctl, static_cast<apmf::movelogic::Rank>(s.rank), now);
                 if (carry == Carry::kNot && !passed && !r.hurried.load(std::memory_order_relaxed) && apmf::combatapproach::HurryArea(who.ctl))
                     r.hurried.store(true, std::memory_order_relaxed);
                 Account(r, passed || carry == Carry::kOutranked ? APMF_API::kMovePhase_Yielded : APMF_API::kMovePhase_NotCarried, now);
@@ -547,6 +600,7 @@ namespace apmf::moveorder {
                 return none;
             }
 
+            NoteDead(r, NotWhy::kNone, now);   // carried
             const auto& p  = who.actor->data.location;
             const float dx = p.x - tgt[0], dy = p.y - tgt[1], dz = p.z - tgt[2];
             const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
@@ -717,6 +771,9 @@ namespace apmf::moveorder {
         // competing source on the claimed facet: M3 puts the byte back (the deny, on the actor's own thread, the only one that
         // writes an area), and the failure becomes a BLOCK of the order (movelogic::Block: back-off, excused, Unreachable).
         // Nothing else is touched: the leaf still fails, the selector re-picks by its own rules.
+        // THE TAIL (2026-12-22): the same write by a leaf that set out for a bound whose claim is over since is denied too
+        // (combatapproach::TailEnded), after the strict order's own handling, which records the block. Also under a NEW order whose
+        // area was not carried yet: the leaf of the old one is still running then.
         // THREADING: the actor's own combat thread. Slot seqlock read, runtime block atomics (one actor, one job), and only on
         // a status 5 of a strict actor the shared g_areaMx inside combatapproach::RepairActive. No log but two one-time lines.
         // One failed path back, from M3 (his own combat thread): the engine's reason and both ends, one line per actor per
@@ -755,7 +812,9 @@ namespace apmf::moveorder {
                 return;
             }
             const auto orig = reinterpret_cast<apmf::cbt::Update_t>(g_origReturn);
-            if (g_strictLive.load(std::memory_order_relaxed) == 0 || !a_thread) return orig(a_this, a_thread);
+            // The tail is opened before the order's slot is cleared (channels/CombatApproach.cpp OpenTail; Clear releases, this acquires).
+            const bool strictLive = g_strictLive.load(std::memory_order_acquire) != 0;
+            if ((!strictLive && !apmf::combatapproach::AnyTail()) || !a_thread) return orig(a_this, a_thread);
             const std::uint32_t frameOff = At<std::uint32_t>(a_thread, 0x120);
             const std::byte*    data     = At<const std::byte*>(a_thread, 0x00);
             void* const         area     = data ? At<void*>(data + frameOff, 0x08) : nullptr;
@@ -763,7 +822,7 @@ namespace apmf::moveorder {
 
             orig(a_this, a_thread);
 
-            t_m3Calls.fetch_add(1, std::memory_order_relaxed);
+            if (strictLive) t_m3Calls.fetch_add(1, std::memory_order_relaxed);
             if (!data) return;
             if (At<std::uint32_t>(a_thread, 0x120) != frameOff || At<const std::byte*>(a_thread, 0x00) != data) {
                 t_m3Anomaly.fetch_add(1, std::memory_order_relaxed);   // the probe's rule: a moved frame is not read
@@ -778,8 +837,9 @@ namespace apmf::moveorder {
             const RE::FormID fid = who.actor->GetFormID();
             const int        i   = FindSlot(fid);
             Snapshot         s;
+            const auto       tail = [&] { return apmf::combatapproach::TailEnded(who.ctl, area, fid, status, wasActive); };
             if (i < 0 || !g_slots[static_cast<std::size_t>(i)].Read(fid, s) || !Strict(s.mode)) {
-                if (status == 5) t_m3NotOurs.fetch_add(1, std::memory_order_relaxed);
+                if (!tail() && status == 5 && strictLive) t_m3NotOurs.fetch_add(1, std::memory_order_relaxed);
                 return;
             }
             const auto k   = static_cast<std::size_t>(i);
@@ -794,6 +854,7 @@ namespace apmf::moveorder {
                 }
             }
             if (status != 5) {
+                tail();   // the leaf is over
                 r.returnDone.fetch_add(1, std::memory_order_relaxed);
                 t_m3Done.fetch_add(1, std::memory_order_relaxed);
                 return;
@@ -801,9 +862,10 @@ namespace apmf::moveorder {
             t_m3Fail.fetch_add(1, std::memory_order_relaxed);
             // Ours only when THIS update switched off the area ch.24 carries for him (wasActive 1, now 0, S1's record).
             if (wasActive != 1 || apmf::combatapproach::ActiveByte(area) != 0 || !apmf::combatapproach::RepairActive(area, fid)) {
-                t_m3NotOurs.fetch_add(1, std::memory_order_relaxed);
+                if (!tail()) t_m3NotOurs.fetch_add(1, std::memory_order_relaxed);
                 return;
             }
+            tail();   // the leaf is over (the byte is back already: nothing more to write)
             t_m3Repaired.fetch_add(1, std::memory_order_relaxed);
             // The deny above stands for any failure on the area ch.24 carries; the BLOCK is the order's only when the failed
             // path was our Travel's (TravelOwned, review F1 of c476a91). THREADING: lastPick is written by the picks on this
@@ -977,6 +1039,13 @@ namespace apmf::moveorder {
     std::uint32_t Caps() { return Served() ? static_cast<std::uint32_t>(APMF_API::kMoveCaps_Strict) : 0u; }
     std::uint32_t NextGen() { return g_gen.fetch_add(1, std::memory_order_relaxed) + 1; }
 
+    bool TailSeated() { return Served() && apmf::actiongate::ActSeatOn(g_vtReturnLeaf); }
+
+    void NoteReturnAct(void* a_node, void* a_thread) {
+        if (!a_thread || g_vtReturnLeaf == 0 || Vt(a_node) != g_vtReturnLeaf) return;
+        if (const Who who = WhoIs(a_thread); who.ctl && who.actor) apmf::combatapproach::TailActed(who.ctl, who.actor->GetFormID());
+    }
+
     bool HasRoom(RE::FormID a_fid) {
         return g_strictLive.load(std::memory_order_relaxed) < kMaxSlots || FindSlot(a_fid) >= 0;
     }
@@ -988,13 +1057,15 @@ namespace apmf::moveorder {
             const auto ms = [&](std::size_t p) { return r.phaseMs[p].load(std::memory_order_relaxed); };
             const std::uint32_t wb = r.walkBacks.load(std::memory_order_relaxed);
             spdlog::info("[move] 0x{} order #{} SUMMARY ({}): {} for {} ms; travelling {} / standing {} / returning {} / yielded {} / not "
-                         "carried {} ms; picks stand {} / travel {} / engine {}; max dist while standing {:.0f}, last arrival at {:.0f}; "
+                         "carried {} ms{}; picks stand {} / travel {} / engine {}; max dist while standing {:.0f}, last arrival at {:.0f}; "
                          "displaced {}, walked back {} (mean {} ms, {} ms in an unfinished return); Flee denied {}, Hide denied {}, essential down {}; "
                          "short stops accepted {} (last at {:.0f}), short-path blocks {}, uncarried deny-only picks {}; blocks {} counted / {} excused "
                          "(last why {}); re-point interrupts {}{}.",
                          Hex(a_fid), b.snap.gen, a_why, ModeName(b.snap.mode), a_worldMs - b.publishedMs, ms(APMF_API::kMovePhase_Travelling),
                          ms(APMF_API::kMovePhase_Standing), ms(APMF_API::kMovePhase_Returning), ms(APMF_API::kMovePhase_Yielded),
-                         ms(APMF_API::kMovePhase_NotCarried), r.stand.load(), r.travel.load(), r.orig.load(), r.maxStand.load(),
+                         ms(APMF_API::kMovePhase_NotCarried),
+                         r.notWhy.load() != 0 ? fmt::format(" (last reason: {})", NotCarriedText(r)) : std::string{}, r.stand.load(),
+                         r.travel.load(), r.orig.load(), r.maxStand.load(),
                          r.arriveDist.load(), r.displaced.load(), wb, WalkBack{ 0, r.walkBackMs.load(), wb }.MeanMs(), r.walkOpenMs.load(), r.flee.load(), r.hide.load(),
                          r.down.load(), r.shortStops.load(), r.stopError.load(), r.shortHolds.load(), r.denyOnly.load(), r.blocked.load(),
                          r.excused.load(), WhyName(r.lastWhy.load()), r.interrupts.load(),
@@ -1093,7 +1164,7 @@ namespace apmf::moveorder {
         g_slots[k].Write(Snapshot{});
         g_book[k]           = Book{};
         g_book[k].clearedMs = a_worldMs;
-        g_strictLive.fetch_sub(1, std::memory_order_relaxed);
+        g_strictLive.fetch_sub(1, std::memory_order_release);   // M3 acquires it: the tail opened before this call is visible
         EndLine(a_fid, b, g_run[k], a_why, a_worldMs, a_repoint);
     }
 
@@ -1186,8 +1257,9 @@ namespace apmf::moveorder {
                              dist, a_worldMs - b.publishedMs,
                              err > 0.0f ? fmt::format(" (SHORT STOP: the engine's path ends at {:.0f})", err) : std::string{});
             } else {
-                spdlog::info("[move] 0x{} {} -> {} (dist {:.0f}, engine passed 0x{:X}).", Hex(a_fid), PhaseName(b.phase), PhaseName(phase), dist,
-                             r.passed.load(std::memory_order_relaxed));
+                spdlog::info("[move] 0x{} {} -> {} (dist {:.0f}, engine passed 0x{:X}){}.", Hex(a_fid), PhaseName(b.phase), PhaseName(phase), dist,
+                             r.passed.load(std::memory_order_relaxed),
+                             phase == APMF_API::kMovePhase_NotCarried || phase == APMF_API::kMovePhase_Yielded ? ": " + NotCarriedText(r, silent) : std::string{});
             }
             b.phase = phase;
         }
@@ -1229,9 +1301,10 @@ namespace apmf::moveorder {
         }
         if (a_worldMs - b.lineMs < MoveTuning::kLineMs) return;
         b.lineMs = a_worldMs;
-        spdlog::info("[move] 0x{} {} {}: dist {:.0f} of {:.0f},{:.0f},{:.0f}, leash {:.0f}, arrive {:.0f}; picks stand {} / travel {} / engine "
+        spdlog::info("[move] 0x{} {} {}{}: dist {:.0f} of {:.0f},{:.0f},{:.0f}, leash {:.0f}, arrive {:.0f}; picks stand {} / travel {} / engine "
                      "{}; Flee denied {}, Hide denied {}, displaced {}, short stops {} / short-path blocks {}, uncarried deny-only picks {}, blocks {} counted / {} "
-                     "excused.", Hex(a_fid), ModeName(b.snap.mode), PhaseName(phase), dist,
+                     "excused.", Hex(a_fid), ModeName(b.snap.mode), PhaseName(phase),
+                     phase == APMF_API::kMovePhase_NotCarried ? " (" + NotCarriedText(r, silent) + ")" : std::string{}, dist,
                      b.snap.points[0][0], b.snap.points[0][1], b.snap.points[0][2], b.snap.leashR, b.snap.arriveR, r.stand.load(), r.travel.load(),
                      r.orig.load(), r.flee.load(), r.hide.load(), disp, r.shortStops.load(), r.shortHolds.load(), r.denyOnly.load(), blocked, excused);
     }
@@ -1259,6 +1332,30 @@ namespace apmf::moveorder {
         return i >= 0 && g_slots[static_cast<std::size_t>(i)].Read(a_fid, s) && Strict(s.mode) ? s.owner : APMF_API::kInvalidHandle;
     }
 
+    namespace {
+        // His runtime block when it runs the order published for him now, else nullptr. GAME THREAD.
+        const Run* RunOf(RE::FormID a_fid) {
+            const int i = FindSlot(a_fid);
+            if (i < 0) return nullptr;
+            const Run& r = g_run[static_cast<std::size_t>(i)];
+            return r.seenSerial.load(std::memory_order_acquire) == g_book[static_cast<std::size_t>(i)].snap.serial ? &r : nullptr;
+        }
+    }
+    PickFacts PicksOf(RE::FormID a_fid) {
+        PickFacts f;
+        if (const Run* r = RunOf(a_fid)) {
+            f.picks        = r->picks.load(std::memory_order_relaxed);
+            f.lastPickMs   = r->lastPickMs.load(std::memory_order_relaxed);
+            f.dead.picks   = r->deadPicks.load(std::memory_order_acquire);
+            f.dead.sinceMs = r->deadSinceMs.load(std::memory_order_relaxed);
+        }
+        return f;
+    }
+    std::string NotCarriedTextOf(RE::FormID a_fid) {
+        const Run* r = RunOf(a_fid);
+        return r ? NotCarriedText(*r) : std::string{ "his movement was never picked under this order" };
+    }
+
     std::uint32_t PhaseOf(RE::FormID a_fid) { return GetState(a_fid, nullptr); }
 
     std::uint32_t GetState(RE::FormID a_fid, APMF_API::APMF_MoveOrderInfo* a_out) {
@@ -1276,6 +1373,7 @@ namespace apmf::moveorder {
             if (r.seenSerial.load(std::memory_order_acquire) != s.serial) {
                 info.phase = g_selRefused.load(std::memory_order_relaxed) && !g_moveSel.load(std::memory_order_relaxed)
                                  ? APMF_API::kMovePhase_NotCarried : APMF_API::kMovePhase_Pending;
+                if (info.phase == APMF_API::kMovePhase_NotCarried) info.notCarriedWhy = APMF_API::kMoveNotCarried_NotAsked;
             } else {
                 const auto now      = apmf::combatapproach::WorldMs();
                 const auto lastPick = r.lastPickMs.load(std::memory_order_relaxed);
@@ -1291,11 +1389,13 @@ namespace apmf::moveorder {
                 info.blockedCount    = r.blocked.load(std::memory_order_relaxed);
                 info.lastBlockWhy    = r.lastWhy.load(std::memory_order_relaxed);
                 info.displacedBlocks = r.excused.load(std::memory_order_relaxed);
+                info.notCarriedWhy   = static_cast<std::uint32_t>(ReportedWhy(info.phase, static_cast<NotWhy>(r.notWhy.load(std::memory_order_relaxed)),
+                                                                              now - std::min(now, lastPick)));
             }
         }
-        if (a_out && a_out->size >= APMF_API::kMoveOrderInfoV48Size) {
+        if (a_out && InfoBytes(a_out->size) != 0) {
             const std::uint32_t callerSize = a_out->size;
-            std::memcpy(a_out, &info, APMF_API::kMoveOrderInfoV48Size);
+            std::memcpy(a_out, &info, InfoBytes(callerSize));   // ABI v51: a v48 client's 64 bytes, or all 68
             a_out->size = callerSize;
         }
         return info.phase;

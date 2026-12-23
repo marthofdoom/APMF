@@ -591,6 +591,7 @@ namespace {
         case 48: return "0.21.0";   // ch.24 strict movement order: the same release (confirm at the cut)
         case 49: return "a later release (reserved: the placed plan's point seat)";   // not implemented, nothing gates on 49
         case 50: return "0.21.0";   // ch.8b kCastFlag_CarrierRow (confirm at the cut)
+        case 51: return "0.21.0";   // ch.24 APMF_MoveOrderInfo::notCarriedWhy (confirm at the cut)
         default: return "a release newer than this one";
         }
     }

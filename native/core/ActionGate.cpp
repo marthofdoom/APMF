@@ -5,6 +5,7 @@
 #include "core/BehaviorTreeCatalog.h"
 #include "core/ControlMap.h"
 #include "core/MoveSuppress.h"   // the strict order: SuppressAttack at the attack leaves
+#include "core/MoveOrder.h"      // ch.24's return-leaf tail: NoteReturnAct at the leaf's act
 #include "core/CastGuard.h"      // ch.25 kCastGuard_Bystanders: HoldWeaponAttack at the attack leaves
 #include "core/CastLeafNature.h" // ch.7 hostile offense (ABI v40): the nature of the spell a cast leaf is about to cast
 #include "core/CombatMove.h"     // ch.31 block hold (ABI v43): BlockHeld at the Offense / Block / BlockAttack leaves
@@ -1486,6 +1487,9 @@ namespace apmf::actiongate {
         // deny left its paired pop pending), so a leaf a deny held (the ch.8b charge guard's Attack) is never attributed
         // as run. The entry time is read before the act. One relaxed load each while nothing is watched.
         void* ActThunk(void* a_this, void* a_control) {
+            // ch.24's return-leaf tail (core/MoveOrder.cpp NoteReturnAct): a new run of the leaf ends it. One relaxed load while none is
+            // open.
+            if (apmf::combatapproach::AnyTail()) [[unlikely]] apmf::moveorder::NoteReturnAct(a_this, a_control);
             const bool moveWatch = apmf::moveprobe::Watching();
             const bool castWatch = apmf::castobserve::AnyWatched();
             if (!moveWatch && !castWatch) [[likely]] return ActThunkProbed(a_this, a_control);
@@ -2130,6 +2134,7 @@ namespace apmf::actiongate {
 
     // ---- ch.23 PURSUIT LEASH (ABI v16): the leash table, written on the game thread only ----
 
+    bool ActSeatOn(std::uintptr_t a_vtable) { return g_installed.load(std::memory_order_acquire) && g_orig.contains(a_vtable); }
     bool PursuitArmed() { return g_pursuitArmed.load(std::memory_order_acquire); }
 
     const char* PursuitNotArmedReason() {

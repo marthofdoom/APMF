@@ -13,6 +13,30 @@ static int g_fail = 0, g_n = 0;
 static bool Near(float a, float b, float e = 0.05f) { return std::fabs(a - b) <= e; }
 
 int main() {
+    {   // P7: a line every 5 s of one unbroken stand; a walk, or another order, starts over
+        StandClock c;
+        CHECK(!c.Feed(true, 1, 0));
+        CHECK(!c.Feed(true, 1, 4999));
+        CHECK(c.Feed(true, 1, 5000) && c.StoodMs(5000) == 5000);
+        CHECK(!c.Feed(true, 1, 5250));
+        CHECK(!c.Feed(true, 1, 9999));
+        CHECK(c.Feed(true, 1, 10000));
+        CHECK(!c.Feed(false, 1, 14000) && c.StoodMs(14000) == 0);
+        CHECK(!c.Feed(true, 1, 15001));                       // 5 s after the last line, but he had walked
+        CHECK(c.Feed(true, 1, 20001) && c.StoodMs(20001) == 5000);
+        CHECK(!c.Feed(true, 2, 25001));                       // another order: its own stand
+        CHECK(c.Feed(true, 2, 30001));
+    }
+    {   // what the numbers say (Deck 2026-12-22 22:25: a skeleton 119 to 140 u away, attacks 0)
+        CHECK(ReadStand(-1.0f, 141.0f, 40.0f, false) == StandRead::kNoFoe);
+        CHECK(ReadStand(std::nanf(""), 141.0f, 40.0f, false) == StandRead::kNoFoe);
+        CHECK(ReadStand(300.0f, 141.0f, 40.0f, true) == StandRead::kAttacking);
+        CHECK(ReadStand(300.0f, 141.0f, 40.0f, false) == StandRead::kOutOfReach);
+        CHECK(ReadStand(160.0f, 141.0f, 40.0f, false) == StandRead::kNearEdge);
+        CHECK(ReadStand(119.0f, 141.0f, 40.0f, false) == StandRead::kHeldBack);
+        CHECK(ReadStand(119.0f, 0.0f, 40.0f, false) == StandRead::kOutOfReach);   // no reach read: never "held back"
+        CHECK(GroupValueCounts(0.5f, true) && !GroupValueCounts(0.5f, false) && !GroupValueCounts(1.0f, true));
+    }
     {   // displacement against the point
         const V3 p{ 100, 0, 0 };
         Move m = MoveOf({ 0, 0, 0 }, { 40, 0, 0 }, p);

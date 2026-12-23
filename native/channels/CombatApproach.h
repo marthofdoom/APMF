@@ -1,6 +1,8 @@
 #pragma once
 #include "APMF_API.h"
 
+namespace apmf::movelogic { struct AreaFacts; }   // core/MoveOrderLogic.h
+
 // ch.24 COMBAT APPROACH (kIntent_CombatApproach, ABI v19). See channels/CombatApproach.cpp.
 namespace apmf::combatapproach {
 
@@ -76,6 +78,16 @@ namespace apmf::combatapproach {
     // area ch.24 carries for `a_fid` now (S1's record, bit-equal geometry, not a finished claim's). Shared g_areaMx. The
     // actor's own combat thread (the only thread that writes his area). True = written.
     bool RepairActive(void* a_area, RE::FormID a_fid);
+    // What `a_ctl`'s areas are right now, for the reason of an uncarried pick (movelogic::WhyNot). Reads only. The actor's OWN
+    // combat thread (never Poll: a queued StopCombat may free the controller, INVARIANTS #4a).
+    movelogic::AreaFacts FactsOf(RE::CombatController* a_ctl);
+    // THE TAIL (movelogic::TailTable, plan-orders-never-start F-A): a return leaf that set out towards a bound of ch.24's stays
+    // ch.24's until it ends, also after the claim. AnyTail: one relaxed load. TailEnded: his leaf ended with path `a_status`
+    // (core/MoveOrder.cpp M3, after the engine's own update); true = this update had switched his standard area off and it was
+    // switched on again. TailActed: his leaf's act(). Both on the actor's OWN combat thread.
+    bool AnyTail();
+    bool TailEnded(RE::CombatController* a_ctl, void* a_area, RE::FormID a_fid, std::int32_t a_status, int a_wasActive);
+    void TailActed(RE::CombatController* a_ctl, RE::FormID a_fid);
     // The actor's own combat thread: make the engine's next area update due now (one period write, see the .cpp). False =
     // nothing written (not the standard area, switched off, or already that short).
     bool HurryArea(RE::CombatController* a_ctl);

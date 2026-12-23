@@ -2,8 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
-namespace RE { class Actor; class TESBoundObject; }
+#include "core/FacetAttribution.h"
+#include "core/ProductGrant.h"
+
+namespace RE { class Actor; class TESBoundObject; class TESForm; }
 
 // T2a -- CheckShouldEquip allowance (the per-item combat equip gate). See
 // EquipGate.cpp for the design; Docs/ALLOWANCE-TEMPLATE.md §3/§7.
@@ -102,6 +106,30 @@ namespace apmf::equipgate {
     // erases the grant for (actor, item). With NoteProductEquip above, a grant never answers for a later uncontrolled
     // conjure of the same base WEAP into empty hands. Any thread, leaf lock, never throws.
     void ForgetProductGrant(std::uint32_t a_actor, std::uint32_t a_item);
+    // ---- THE PRODUCT HOLD (2026-12-23; the rule: core/ProductGrant.h) ----
+    // The ONE answer both hand seats use (the equip sink on every path, the weapon 0x0F selection): is `a_item`, competing for
+    // `a_competes` (EquipCategory hand bits), refused because the hand holds a cast claim's product? `a_src`: who asks (kNoSource =
+    // could not be named: the degrade rule, refused only under [UnknownSources] override). Off with [HandBlock]
+    // bHandClaimBlocksEquip=0. Two actor-local hand reads, the grant leaf lock, the source registry's shared lock. No counter, no
+    // log. Any thread, never throws (a throw refuses nothing).
+    struct HoldAnswer {
+        apmf::productgrant::HoldAsk ask = apmf::productgrant::HoldAsk::kNone;
+        apmf::productgrant::Held    held{};      // the product at stake (`ask` not kNone)
+        bool                        refuse = false;
+        apmf::facetattr::Verdict    v{};         // the ranking (kRank)
+    };
+    HoldAnswer ProductHold(RE::Actor* a_actor, std::uint32_t a_item, std::uint32_t a_competes, apmf::sources::Facet a_facet,
+                           apmf::sources::SourceId a_src, bool a_playerMenu);
+    bool AnyProductGrant();   // one relaxed load
+    bool HoldsProduct(RE::Actor* a_actor);   // any product in a hand (the sink's governed test); one relaxed load while no grant exists
+    // A grant for (actor, item), held or not (the unequip observer: the item is out of the hand by then).
+    bool ProductGrantOf(std::uint32_t a_actor, std::uint32_t a_item, apmf::productgrant::Grant& a_out);
+    inline constexpr std::uint64_t kHoldLineMs = 1000;   // the hold's lines, per (actor, item)
+    // "hand R+L holds 0x.. 'Bound Bow' (cast claim h=.., spell 0x.., client MFO, conjured 88 ms ago)"
+    std::string HeldText(const apmf::productgrant::Held& a_held);
+    void          NoteHoldRefused();   // the counter behind the enforce pass line's `product-hold-refused`
+    std::uint64_t HoldRefusals();
+
     // The once-per-(actor, item, site) gate of the call sites' lines. Any thread, leaf lock.
     bool ProductSiteFirst(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_site);
 
