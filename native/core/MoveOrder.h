@@ -33,6 +33,10 @@ namespace apmf::moveorder {
     // block's excuse (M3 reads it on the combat thread, where the graph is never read).
     void NoteAnimDriven(RE::FormID a_fid, bool a_animDriven);
 
+    // The Return To Combat Area leaf's act(), from core/ActionGate.cpp's act seat BEFORE the engine's own (combat thread; any
+    // other node returns at once). A new run: his open tail (movelogic::TailTable) closes. Called only while a tail is open.
+    void NoteReturnAct(void* a_node, void* a_thread);
+
     // GAME THREAD (ch.24 Poll): the phase-change lines, the BLOCKED lines and the per-actor status line.
     void PollLines(RE::FormID a_fid, std::uint64_t a_worldMs);
     void HeartbeatLine();

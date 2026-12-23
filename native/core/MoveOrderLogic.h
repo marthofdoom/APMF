@@ -186,6 +186,96 @@ namespace apmf::movelogic {
         return !a_outranked && a_rank != Rank::kStood ? Pick::kDenyOnly : Pick::kOrig;
     }
 
+    // ---- WHY an uncarried pick was uncarried (2026-12-22, plan-orders-never-start F-C.1) -------------------------------
+    // What the pick reads of his combat areas on his own combat thread (combatapproach::FactsOf); the game thread prints it.
+    enum class AreaKind : std::uint32_t { kNone = 0, kHisStandard = 1, kOther = 2 };
+    struct AreaFacts {
+        AreaKind      current    = AreaKind::kNone;   // the controller's current area
+        std::int32_t  priority   = 0;                 // its priority (the engine's pick key; the standard area's is 1)
+        bool          own        = false;             // a standard area of this controller is in its areas array
+        std::uint32_t ownActive  = 0;                 // that area's +0x2C: 0 = the engine never updates or picks it
+        std::uint32_t ownEnabled = 0;                 // that area's +0x2D
+    };
+    // Append-only (the client reads it: APMF_API::MoveNotCarriedWhy has the same numbers).
+    enum class NotWhy : std::uint32_t {
+        kNone        = 0,   // carried, or the engine was passed Flight / Exit Water / Essential Down
+        kNoArea      = 1,   // no standard area of his own exists: nothing can carry the order
+        kOtherArea   = 2,   // another area is current
+        kOff         = 3,   // his standard area is switched OFF (+0x2C == 0)
+        kDisabled    = 4,   // the engine disabled it (fleeing, or not high process)
+        kWaiting     = 5,   // on and enabled: it waits for S1's next update
+        kStoodDown   = 6,   // Harbinger 1b: the claim does not outrank the area's source
+    };
+    constexpr NotWhy WhyNot(const AreaFacts& a_f, Rank a_rank) {
+        if (a_f.current == AreaKind::kOther) return NotWhy::kOtherArea;
+        if (!a_f.own) return NotWhy::kNoArea;
+        if (a_f.ownActive == 0) return NotWhy::kOff;
+        if (a_f.ownEnabled == 0) return NotWhy::kDisabled;
+        return a_rank == Rank::kStood ? NotWhy::kStoodDown : NotWhy::kWaiting;
+    }
+
+    // ---- THE TAIL OF A RETURN LEAF (2026-12-22, plan-orders-never-start F-A) --------------------------------------------
+    // The engine's Return To Combat Area leaf switches the area off when its path fails, whoever's point it was walking to. A
+    // leaf that set out towards a bound of ch.24's is ch.24's until it ends, whether or not the claim still stands: such an
+    // actor has an open TAIL. Open (GAME THREAD: channels/CombatApproach.cpp, every time a carried bound stops being live) and
+    // Reset; closed by the leaf's end or its next act() (his own combat thread), or when he leaves combat (game thread).
+    // Lock-free: a slot is one atomic FormID, only the game thread fills an empty one, whoever closes takes it by compare-exchange.
+    class TailTable {
+    public:
+        static constexpr std::size_t kSlots = APMF_API::kMoveMaxOrders;
+        bool Any() const { return m_open.load(std::memory_order_relaxed) != 0; }   // the hot path's one load
+        bool IsOpen(std::uint32_t a_fid) const {
+            if (a_fid == 0 || !Any()) return false;
+            for (const auto& s : m_fid)
+                if (s.load(std::memory_order_acquire) == a_fid) return true;
+            return false;
+        }
+        // Game thread. False = no room (nothing is tracked for him: the caller says it).
+        bool Open(std::uint32_t a_fid) {
+            if (a_fid == 0) return false;
+            if (IsOpen(a_fid)) return true;
+            for (auto& s : m_fid) {
+                std::uint32_t none = 0;
+                m_open.fetch_add(1, std::memory_order_acq_rel);   // first: a reader that sees the slot sees Any()
+                if (s.compare_exchange_strong(none, a_fid, std::memory_order_acq_rel)) return true;
+                m_open.fetch_sub(1, std::memory_order_acq_rel);
+            }
+            return false;
+        }
+        bool Close(std::uint32_t a_fid) {
+            if (a_fid == 0) return false;
+            for (auto& s : m_fid) {
+                std::uint32_t fid = a_fid;
+                if (s.compare_exchange_strong(fid, 0, std::memory_order_acq_rel)) {
+                    m_open.fetch_sub(1, std::memory_order_acq_rel);
+                    return true;
+                }
+            }
+            return false;
+        }
+        std::uint32_t At(std::size_t a_i) const { return m_fid[a_i].load(std::memory_order_acquire); }
+        std::uint32_t Count() const { return m_open.load(std::memory_order_relaxed); }
+
+    private:
+        std::array<std::atomic<std::uint32_t>, kSlots> m_fid{};
+        std::atomic<std::uint32_t>                     m_open{ 0 };
+    };
+
+    // The leaf of an actor with an open tail ended (path status 0, 4 or 5). `a_was` / `a_now`: the area's active byte before and
+    // after the engine's own update (-1 = not a standard area). `a_stillBound`: his current area STILL carries the bound of a
+    // claim that is over (at most one combat update after a release, until S3 or S1 puts the engine's own geometry back): the
+    // leaf's next run would set out to our point again, so the tail stays open.
+    struct TailStep {
+        bool repair = false;   // this very update switched the area off: the write is ours to deny
+        bool close  = false;
+    };
+    constexpr TailStep TailEnd(std::int32_t a_status, int a_was, int a_now, bool a_stillBound) {
+        if (a_status != 0 && a_status != 4 && a_status != 5) return {};
+        return { a_status == 5 && a_was == 1 && a_now == 0, !a_stillBound };
+    }
+    // The leaf's act(): a new run. The engine's own, on its own area, unless the area still carries the finished bound.
+    constexpr bool TailActCloses(bool a_stillBound) { return !a_stillBound; }
+
     // One return's walking time. A return that has not ended, or that ended anywhere but Standing, is in no mean.
     struct WalkBack {
         std::uint64_t openMs = 0, doneMs = 0;

@@ -627,6 +627,85 @@ int main() {
         // the selector stopped for seconds (another fight): a fresh leg
         CHECK(c.Pick(true, false, 0, 0, 0, 60000, e) && c.legMs == 60000);
     }
+    {   // H1 F-C.1: the reason of an uncarried pick, every case.
+        AreaFacts f;
+        CHECK(WhyNot(f, Rank::kRanks) == NotWhy::kNoArea);
+        f.own = true;   // no current area and his own switched off: Cicero h=70 / h=71
+        CHECK(WhyNot(f, Rank::kUnjudged) == NotWhy::kOff);
+        f.ownActive = 1;
+        CHECK(WhyNot(f, Rank::kUnjudged) == NotWhy::kDisabled);
+        f.ownEnabled = 1;
+        CHECK(WhyNot(f, Rank::kUnjudged) == NotWhy::kWaiting && WhyNot(f, Rank::kRanks) == NotWhy::kWaiting);
+        CHECK(WhyNot(f, Rank::kStood) == NotWhy::kStoodDown);
+        f.current = AreaKind::kHisStandard;
+        CHECK(WhyNot(f, Rank::kRanks) == NotWhy::kWaiting);
+        f.current = AreaKind::kOther;
+        f.priority = 3;
+        CHECK(WhyNot(f, Rank::kStood) == NotWhy::kOtherArea);
+        f.ownActive = 0;   // a package's area wins whatever his own is
+        CHECK(WhyNot(f, Rank::kRanks) == NotWhy::kOtherArea);
+    }
+    {   // H1 F-A: the tail of a return leaf. The world as core/MoveOrder.cpp (M3, NoteReturnAct) and channels/CombatApproach.cpp drive it.
+        struct World {
+            TailTable t;
+            int       active = 1;
+            bool      bound  = false;   // his area still carries the finished claim's bound (S3 has not put the engine's back yet)
+            void Release() { t.Open(0x14); bound = true; }
+            void PutBack() { bound = false; }
+            void Act() { if (t.IsOpen(0x14) && TailActCloses(bound)) t.Close(0x14); }
+            bool End(int a_status) {   // the engine's own update, then M3
+                const int was = active;
+                if (a_status == 5) active = 0;
+                if (!t.IsOpen(0x14)) return false;
+                const auto s = TailEnd(a_status, was, active, bound);
+                if (s.repair) active = 1;
+                if (s.close) t.Close(0x14);
+                return s.repair;
+            }
+        };
+        {   // the bug: a leaf running at the release, its path fails after S3 put the area back
+            World w; w.Act(); w.Release(); w.PutBack();
+            CHECK(!w.End(2) && !w.End(1) && w.t.IsOpen(0x14));   // still walking
+            CHECK(w.End(5) && w.active == 1 && !w.t.IsOpen(0x14) && !w.t.Any());
+            CHECK(!w.End(5) && w.active == 0);   // the engine's own later failure stands
+        }
+        {   // a new run after the release is the engine's own, on its own area: never repaired (trap T3)
+            World w; w.Act(); w.Release(); w.PutBack(); w.Act();
+            CHECK(!w.t.IsOpen(0x14) && !w.End(5) && w.active == 0);
+        }
+        {   // ... unless it set out while the area still carried our point: that one is still ours
+            World w; w.Release(); w.Act(); w.PutBack();
+            CHECK(w.t.IsOpen(0x14) && w.End(5) && w.active == 1 && !w.t.IsOpen(0x14));
+            World v; v.Release(); v.End(0); v.Act(); v.PutBack();   // the first run ended inside that same frame
+            CHECK(v.End(5) && v.active == 1 && !v.t.IsOpen(0x14));
+        }
+        for (const int s : { 0, 4 }) {
+            World w; w.Release(); w.PutBack();
+            CHECK(!w.End(s) && !w.t.IsOpen(0x14));
+        }
+        {   // only the write of THIS update on a standard area is denied
+            CHECK(!TailEnd(5, 0, 0, false).repair && !TailEnd(5, -1, -1, false).repair && !TailEnd(5, 1, 1, false).repair);
+            CHECK(TailEnd(5, 0, 0, false).close && !TailEnd(3, 1, 1, false).close && !TailEnd(6, 1, 0, false).repair);
+        }
+        {   // combat end / reset: closed by the game thread, a second close and a foreign id do nothing
+            TailTable t;
+            CHECK(!t.Any() && !t.Open(0) && t.Open(7) && t.Open(7) && t.Count() == 1 && t.Any() && !t.IsOpen(8));
+            CHECK(t.Close(7) && !t.Close(7) && !t.Close(0) && t.Count() == 0 && !t.IsOpen(7));
+            for (std::uint32_t i = 1; i <= TailTable::kSlots; ++i) CHECK(t.Open(i));
+            CHECK(!t.Open(1000) && t.Count() == TailTable::kSlots && t.Close(9) && t.Open(1000) && t.IsOpen(1000));
+        }
+        {   // the game thread opens while two combat threads close: the count never drifts and never reads "none" with one open
+            auto              t = std::make_unique<TailTable>();
+            std::atomic<bool> stop{ false };
+            std::thread       a([&] { while (!stop) { t->Close(1); t->Close(3); } }), b([&] { while (!stop) { t->Close(2); t->Close(1); } });
+            for (int i = 0; i < 300000; ++i) t->Open(1 + static_cast<std::uint32_t>(i % 3));
+            stop = true;
+            a.join();
+            b.join();
+            for (std::uint32_t i = 1; i <= 3; ++i) t->Close(i);
+            CHECK(t->Count() == 0 && !t->Any());
+        }
+    }
     {   // Seqlock: one writer rewriting the slot 1e6 times against 4 readers, 0 mixed snapshots.
         auto              slot = std::make_unique<Slot>();
         std::atomic<bool> stop{ false };

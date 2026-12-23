@@ -395,6 +395,22 @@ namespace {
             }
     }
 
+    // THE TAIL (movelogic::TailTable, 2026-12-22 plan-orders-never-start F-A). The engine's Return To Combat Area leaf switches
+    // the area off when its path fails (AE 0x8AD2F2 / SE 0x81040A / 1.7.104 0x8C2862), and an area that is off is never updated
+    // and never picked again (UpdateAreas), so one failure AFTER a release (F3's record is gone) left the actor without a
+    // standard area for the rest of that fight and every later claim uncarried (field 12-22, Cicero h=70 and h=71). The deny
+    // of that write therefore lasts as long as the LEAF, not as long as the claim: opened wherever a carried bound stops being
+    // live, BEFORE the order's slot is cleared, so M3 always sees the one or the other. Strict and plain claims alike.
+    apmf::movelogic::TailTable g_tails;
+    std::atomic<std::uint64_t> g_tailOpened{ 0 }, g_tailRepaired{ 0 }, g_tailRefused{ 0 };
+    std::atomic<bool>          g_tailSeen{ false };
+    void OpenTail(RE::FormID a_id, const Entry& a_e) {   // GAME THREAD, g_entryMx held (either way)
+        if (!a_e.live || a_e.applied.load(std::memory_order_relaxed) == 0 || !apmf::moveorder::Served()) return;   // no M3, no reader
+        if (g_tails.Open(a_id)) g_tailOpened.fetch_add(1, std::memory_order_relaxed);
+        else spdlog::warn("[ch.24] 0x{} no room for his return leaf's tail (64 are open): a path of it that fails after this claim can "
+                          "leave his combat area switched off.", Hex(a_id));
+    }
+
     thread_local int t_view = 0;   // > 0: a deny bracket (S3/S4) is open on this thread
 
     // ---- RULE C counters (printed even at zero) ----
@@ -841,6 +857,11 @@ namespace {
     // Game thread.
     // ======================================================================
 
+    void OpenTailOf(RE::FormID a_id) {   // GAME THREAD, no lock held
+        std::shared_lock lk(g_entryMx);
+        if (const auto it = g_entries.find(a_id); it != g_entries.end()) OpenTail(a_id, *it->second);
+    }
+
     // End the WINNING claim this entry belongs to: Harbinger releases it (the ch.20 model).
     // Caller holds NO lock.
     void End(RE::FormID a_id, std::uint32_t a_state, const char* a_why) {
@@ -859,6 +880,7 @@ namespace {
             if (it == g_entries.end() || it->second->ending || it->second->released) return;
             Entry& e = *it->second;
             if (winner && h != e.owner && e.owner != APMF_API::kInvalidHandle) return;   // the claim moved
+            OpenTail(a_id, e);
             SetLive(e, false);
             e.ending = true;
             SetState(e, a_state, apmf::clock::MonotonicMs());
@@ -892,6 +914,7 @@ namespace {
     void Apply(RE::FormID a_id, const APMF_API::APMF_Param& a_param, const char* a_what) {
         const std::uint64_t now = apmf::clock::MonotonicMs();
         std::uint32_t moveGen = 0;
+        OpenTailOf(a_id);   // a re-point: the leaf that walks to the old one
         apmf::moveorder::Clear(a_id, a_what, WorldNow(), true);   // the previous declaration's order, if any
         {
             std::unique_lock lk(g_entryMx);
@@ -961,6 +984,7 @@ namespace {
         // Relinquish (INVARIANTS #5a): the seats stop carrying the bound; the next area update
         // (<= 0.25 s) puts the engine's own geometry back first and recomputes from it.
         void Release(RE::FormID id, RE::Actor* /*actor*/) override {
+            OpenTailOf(id);   // before Clear: M3 must see the order or the tail
             apmf::moveorder::Clear(id, "released", WorldNow());
             apmf::moveprobe::Finish(id, "released");   // [Probe] bMoveProbe P1 summary
             std::uint32_t applied = 0;
@@ -1188,6 +1212,14 @@ namespace apmf::combatapproach {
                 g_touchedCount.store(g_touched.size(), std::memory_order_relaxed);
             }
         }
+
+        // A tail ends with the fight it belongs to: his controller and its areas are gone.
+        if (g_tails.Any())
+            for (std::size_t i = 0; i < apmf::movelogic::TailTable::kSlots; ++i)
+                if (const RE::FormID fid = g_tails.At(i); fid != 0) {
+                    auto* const a = RE::TESForm::LookupByID<RE::Actor>(fid);
+                    if (!a || !apmf::combatops::InCombat(a)) g_tails.Close(fid);
+                }
 
         std::vector<RE::FormID> ids;
         {
@@ -1431,6 +1463,7 @@ namespace apmf::combatapproach {
                 gaitLine = GaitSample(e, id, actor, live && applied != 0 && inCombat, inside, dist, now);
                 if (!endWhy) {
                     e.want = Geo{ posX.x, posX.y, posX.z, spaceX, boundR };
+                    if (!live) OpenTail(id, e);   // leashed: the claim stands but its bound is not carried any more
                     SetLive(e, live);
                     prevState = e.state;
                     SetState(e, next, now);
@@ -1523,6 +1556,9 @@ namespace apmf::combatapproach {
                      g_s1Disabled.load(), g_s1Stood.load(), g_s1Drift.load(), g_s2Vanilla.load(), g_s3Brackets.load(), g_s4Brackets.load(),
                      g_s5Brackets.load(), g_s5FindBrackets.load(), g_s6Verdicts.load(), g_s6Outside.load(), g_ended.load(), g_s3PutBack.load(),
                      g_touchedCount.load());
+        spdlog::info("[ch.24] heartbeat tails: return leaves followed past the end of the bound they set out for {} (open now {}); areas such a "
+                     "leaf's failed path switched off and Harbinger switched on again {}, left off (not his standard area) {}.",
+                     g_tailOpened.load(), g_tails.Count(), g_tailRepaired.load(), g_tailRefused.load());
         apmf::moveorder::HeartbeatLine();
     }
 
@@ -1590,6 +1626,7 @@ namespace apmf::combatapproach {
             g_touchedCount.store(0, std::memory_order_relaxed);
             g_reactivateCount.store(0, std::memory_order_relaxed);
         }
+        for (std::size_t i = 0; i < apmf::movelogic::TailTable::kSlots; ++i) g_tails.Close(g_tails.At(i));
         if (n != 0 || a != 0)
             spdlog::info("[ch.24] {} -- dropped {} combat-approach entr{} and {} area record(s).", why, n,
                          n == 1 ? "y" : "ies", a);
@@ -1638,6 +1675,78 @@ namespace apmf::combatapproach {
         const Geo g = ReadGeo(cur);
         const float have[4] = { g.x, g.y, g.z, g.radius }, want[4] = { a_pos[0], a_pos[1], a_pos[2], a_radius };
         return std::memcmp(have, want, sizeof(have)) == 0 ? Carry::kCarried : Carry::kNot;
+    }
+
+    namespace {
+        // The standard area of `a_ctl`, from its own areas array (alive because the controller is running), or nullptr. The
+        // actor's OWN combat thread.
+        void* StandardAreaOf(RE::CombatController* a_ctl) {
+            if (!a_ctl) return nullptr;
+            for (auto* a : a_ctl->GetRuntimeData().areas) {
+                void* const p = static_cast<void*>(a);
+                if (p && *reinterpret_cast<const std::uintptr_t*>(p) == g_vtStd && At<void*>(p, kAreaCtl) == static_cast<void*>(a_ctl)) return p;
+            }
+            return nullptr;
+        }
+        // His current area still carries the bound of a claim that is over (S3 or S1 puts the engine's own back within one
+        // combat update): a return leaf that starts now sets out to OUR point. Lock order entries, then areas.
+        bool CarriesFinishedBound(RE::CombatController* a_ctl, RE::FormID a_fid) {
+            void* const cur = a_ctl ? static_cast<void*>(a_ctl->GetRuntimeData().currentArea) : nullptr;
+            if (!cur || g_touchedCount.load(std::memory_order_relaxed) == 0) return false;
+            std::shared_lock elk(g_entryMx);
+            if (const auto e = g_entries.find(a_fid); e != g_entries.end() && e->second->live) return false;   // a live claim's: M3's own deny
+            std::shared_lock lk(g_areaMx);
+            const auto       it = g_touched.find(cur);
+            return it != g_touched.end() && it->second.ctl == static_cast<void*>(a_ctl) && it->second.actor == a_fid &&
+                   SameGeo(ReadGeo(cur), it->second.ours);
+        }
+    }
+
+    movelogic::AreaFacts FactsOf(RE::CombatController* a_ctl) {
+        movelogic::AreaFacts f;
+        if (!a_ctl) return f;
+        void* const own = StandardAreaOf(a_ctl);
+        void* const cur = static_cast<void*>(a_ctl->GetRuntimeData().currentArea);
+        if (cur) {
+            f.current  = cur == own ? movelogic::AreaKind::kHisStandard : movelogic::AreaKind::kOther;
+            f.priority = At<std::int32_t>(cur, kAreaPriority);
+        }
+        if (own) {
+            f.own        = true;
+            f.ownActive  = At<std::uint8_t>(own, kAreaActive);
+            f.ownEnabled = At<std::uint8_t>(own, kAreaEnabled);
+        }
+        return f;
+    }
+
+    bool AnyTail() { return g_tails.Any(); }
+
+    bool TailEnded(RE::CombatController* a_ctl, void* a_area, RE::FormID a_fid, std::int32_t a_status, int a_wasActive) {
+        if (!g_tails.IsOpen(a_fid)) return false;
+        const auto step = movelogic::TailEnd(a_status, a_wasActive, ActiveByte(a_area), CarriesFinishedBound(a_ctl, a_fid));
+        bool       done = false;
+        if (step.repair) {
+            done = a_area == StandardAreaOf(a_ctl);   // alive, a standard one, this controller's
+            if (done) At<std::uint8_t>(a_area, kAreaActive) = 1;
+            (done ? g_tailRepaired : g_tailRefused).fetch_add(1, std::memory_order_relaxed);
+            try {
+                if (done && !g_tailSeen.exchange(true, std::memory_order_relaxed))
+                    spdlog::info("[ch.24] seat OBSERVED: a return leaf outlived the bound it set out for and its failed path switched the "
+                                 "combat area off, on 0x{} (first of the session; principle 5).", Hex(a_fid));
+                spdlog::log(done ? spdlog::level::info : spdlog::level::warn,
+                            "[ch.24] 0x{} LEAF TAIL: his return path to a point that is not claimed any more FAILED (status 5) and the engine "
+                            "switched his combat area off (active {} -> 0); {} (session: {} switched on again, {} left off).", Hex(a_fid), a_wasActive,
+                            done ? "switched on again, active 1" : "LEFT OFF, it is not this controller's standard area", g_tailRepaired.load(),
+                            g_tailRefused.load());
+            } catch (...) {
+            }
+        }
+        if (step.close) g_tails.Close(a_fid);
+        return done;
+    }
+
+    void TailActed(RE::CombatController* a_ctl, RE::FormID a_fid) {
+        if (g_tails.IsOpen(a_fid) && movelogic::TailActCloses(CarriesFinishedBound(a_ctl, a_fid))) g_tails.Close(a_fid);
     }
 
     // H-M1 P-C (hm1-seat-brief 8.1). S1's steps for `a_ctl`'s current area WITHOUT the engine update, inside the movement
