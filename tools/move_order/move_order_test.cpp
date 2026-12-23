@@ -867,13 +867,44 @@ int main() {
     }
     {   // H3: notCarriedWhy, and how much of the block a caller's size gets (a v48 client's struct is 64 bytes: never past it)
         CHECK(InfoBytes(0) == 0 && InfoBytes(63) == 0 && InfoBytes(64) == 64 && InfoBytes(67) == 64 && InfoBytes(68) == 68 && InfoBytes(200) == 68);
-        CHECK(ReportedWhy(kMovePhase_NotCarried, NotWhy::kOff, 250) == NotWhy::kOff);
-        CHECK(ReportedWhy(kMovePhase_NotCarried, NotWhy::kOff, MoveTuning::kStaleMs + 1) == NotWhy::kNotAsked);   // old news
-        CHECK(ReportedWhy(kMovePhase_Yielded, NotWhy::kOtherArea, 250) == NotWhy::kOtherArea);
-        CHECK(ReportedWhy(kMovePhase_Yielded, NotWhy::kOtherArea, 5000) == NotWhy::kNone);
+        CHECK(ReportedWhy(kMovePhase_NotCarried, NotWhy::kOff, 250, true) == NotWhy::kOff);
+        CHECK(ReportedWhy(kMovePhase_NotCarried, NotWhy::kOff, MoveTuning::kStaleMs + 1, true) == NotWhy::kNotAsked);   // old news
+        CHECK(ReportedWhy(kMovePhase_Yielded, NotWhy::kOtherArea, 250, false) == NotWhy::kOtherArea);
+        CHECK(ReportedWhy(kMovePhase_Yielded, NotWhy::kOtherArea, 5000, false) == NotWhy::kNone);
         for (const auto p : { kMovePhase_None, kMovePhase_Pending, kMovePhase_Travelling, kMovePhase_Standing, kMovePhase_Returning,
                               kMovePhase_Blocked, kMovePhase_Unreachable })
-            CHECK(ReportedWhy(p, NotWhy::kOff, 0) == NotWhy::kNone);   // the reason of an earlier stretch is not this phase's
+            CHECK(ReportedWhy(p, NotWhy::kOff, 0, true) == NotWhy::kNone);   // the reason of an earlier stretch is not this phase's
+        for (const auto w : { NotWhy::kOtherArea, NotWhy::kDisabled, NotWhy::kWaiting, NotWhy::kStoodDown })
+            CHECK(ReportedWhy(kMovePhase_NotCarried, w, 250, false) == w && ReportedWhy(kMovePhase_NotCarried, w, 250, true) == w);
+    }
+    {   // MFO review F3: Off / NoArea are said only once S3 looked in THIS run of dead picks and refused. One combat update every 50 ms:
+        // S3 first, then (every 250 ms) the pick. Returns when a client first reads a reason that ends the order (0 = never).
+        // a_live: the claim is live from here on (S3 sees nothing before). a_mendAt: S3 mends from here on (~0 = it refuses).
+        const auto run = [](NotWhy a_why, std::uint64_t a_live, std::uint64_t a_mendAt, std::uint64_t a_looksFrom, std::uint64_t a_refused = 0) {
+            DeadRun d;
+            NotWhy  last = NotWhy::kNone;
+            bool    mended = false;
+            for (std::uint64_t t = 1000; t <= 3000; t += 10) {
+                if (t % 50 == 0 && t >= a_live && t >= a_looksFrom && !mended) {
+                    if (t >= a_mendAt) mended = true;
+                    else a_refused = t;
+                }
+                if (t % 250 == 0) { last = mended ? NotWhy::kNone : a_why; d.Pick(last, t); }
+                const auto say = ReportedWhy(kMovePhase_NotCarried, last, t % 250, RepairRefused(a_refused, d.sinceMs));
+                if (CannotCarry(say)) return t;
+                CHECK(say == (last == NotWhy::kNone ? NotWhy::kNone : NotWhy::kWaiting));
+            }
+            return std::uint64_t{ 0 };
+        };
+        for (const auto w : { NotWhy::kOff, NotWhy::kNoArea }) {
+            CHECK(run(w, 0, ~0ull, 0) == 1000);        // S3 refused in the same update as the pick: said at once
+            CHECK(run(w, 1001, ~0ull, 0) == 1050);     // the claim went live between S3 and the pick: one update later
+            CHECK(run(w, 1001, 1050, 0) == 0);         // ... and that update mends it: a healthy order, never said
+            CHECK(run(w, 0, 0, 1100) == 0);            // another selector answered first for two updates, then S3 mends it
+            CHECK(run(w, 0, ~0ull, ~0ull) == 0);       // S3 never looks: the 3 s stall floor's
+            CHECK(run(w, 0, ~0ull, ~0ull, 400) == 0);  // a refusal from before this run of dead picks does not count
+        }
+        CHECK(!RepairRefused(500, 0) && !RepairRefused(0, 0) && !RepairRefused(0, 500) && RepairRefused(500, 500) && !RepairRefused(499, 500));
     }
     {   // Seqlock: one writer rewriting the slot 1e6 times against 4 readers, 0 mixed snapshots.
         auto              slot = std::make_unique<Slot>();

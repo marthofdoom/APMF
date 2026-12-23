@@ -43,6 +43,9 @@ namespace apmf::moveorder {
         apmf::movelogic::DeadRun    dead{};           // the uncarried picks in a row whose reason no waiting cures
     };
     PickFacts   PicksOf(RE::FormID a_fid);
+    // S3 (channels/CombatApproach.cpp MendOff, his own combat thread) looked at his area, found it off or missing and could not mend
+    // it: from here on GetState may name that reason (movelogic::ReportedWhy). Lock-free; nothing when he has no order.
+    void        NoteRepairRefused(RE::FormID a_fid, std::uint64_t a_worldMs);
     std::string NotCarriedTextOf(RE::FormID a_fid);   // the last uncarried pick's reason, in words (GAME THREAD)
     // The Return To Combat Area leaf's act(), from core/ActionGate.cpp's act seat BEFORE the engine's own (combat thread; any
     // other node returns at once). A new run: his open tail (movelogic::TailTable) closes. Called only while a tail is open.

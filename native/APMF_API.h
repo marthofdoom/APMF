@@ -4149,15 +4149,17 @@ namespace APMF_API {
 
     // APMF_MoveOrderInfo::notCarriedWhy (ABI v51): why his combat area does not carry the order, as of the engine's last
     // choice. Not 0 only in kMovePhase_NotCarried and kMovePhase_Yielded. APPEND-ONLY.
-    // No waiting cures NoArea and AreaOff: Harbinger repairs an area it finds off at once, so a client that reads one of
-    // these reads an order that cannot start. The claim ends about 1 s later (kApproachState_EngineDropped).
+    // No waiting cures NoArea and AreaOff: they are said only once Harbinger's own repair has looked at his area and could
+    // not mend it (Waiting until then), so a client that reads one of these reads an order that cannot start. The claim
+    // ends about 1 s later (kApproachState_EngineDropped).
     enum MoveNotCarriedWhy : std::uint32_t {
         kMoveNotCarried_None         = 0,   // carried, or the engine was passed (passedThrough says for what)
         kMoveNotCarried_NoArea       = 1,   // he has no standard combat area of his own
         kMoveNotCarried_OtherArea    = 2,   // another combat area is current (a package's hold position)
         kMoveNotCarried_AreaOff      = 3,   // his standard area is switched off and could not be repaired
         kMoveNotCarried_AreaDisabled = 4,   // the engine disabled it (he flees, or is not in high process)
-        kMoveNotCarried_Waiting      = 5,   // it is on and waits for its next update: normal for about 0.3 s
+        kMoveNotCarried_Waiting      = 5,   // it is on and waits for its next update, or it was just found off or missing
+                                            //   and the repair has not looked yet: normal for about 0.3 s
         kMoveNotCarried_StoodDown    = 6,   // the claim does not outrank the area's source (APMF_Sources.ini)
         kMoveNotCarried_NotAsked     = 7,   // the engine has not asked for his movement for 1 s (or its movement tree was
                                             //   rebuilt by another mod): nothing newer is known

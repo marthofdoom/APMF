@@ -2396,7 +2396,8 @@ earlier order's point exists; CarryNow writing an area whose record is not ours 
     (`kMend`; a new claim that goes live before S3 ran `Inherit`s it, so it goes off at THAT one's end), or kept on when the actor's own previous bound broke it (`kMendOwn`). `RestoreBeforeSave` puts the engine's 0 in the save.
   - Poll: `CannotStart` (`kDeadAreaMs` and `kDeadAreaPicks` of NoArea / Off that nothing mended) ends the claim EngineDropped; `ExcuseHolds`
     takes the scripted-move excuse away once his movement is picked while S1 stays silent. Strict orders only.
-  - `ReportedWhy` / `InfoBytes`: `APMF_MoveOrderInfo::notCarriedWhy` (ABI v51). A caller's 64 bytes are never overrun.
+  - `ReportedWhy` / `InfoBytes`: `APMF_MoveOrderInfo::notCarriedWhy` (ABI v51). A caller's 64 bytes are never overrun. NoArea / Off read
+    Waiting until S3 has looked in this run of dead picks and refused (`RepairRefused`, `NoteRepairRefused`): a client gives up on them.
   - **What breaks:** opening the tail in a second lock section (a failure in between is nobody's); closing it outside the shared
     `g_entryMx` section `CarriesFinishedBound` was asked in (a claim that ends in between loses its watch); repairing on every pick (a watchdog: an area that
     goes off again under a live claim is M3's to name); ending a claim on `kWaiting` (every healthy order waits for one update).

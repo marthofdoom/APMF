@@ -415,10 +415,14 @@ namespace apmf::movelogic {
             if (picks++ == 0) sinceMs = a_now;
         }
     };
-    // `a_refusedMs`: S3 last looked at his area and could not mend it (0 = never): the repair comes first, always.
+    // The repair comes first, always: S3 looked at his area in THIS run of dead picks (`a_sinceMs`: DeadRun, 0 = none) and could not
+    // mend it. `a_refusedMs`: when it last did (0 = never; S3 runs before the pick, a refusal in the same combat update has the same ms).
+    constexpr bool RepairRefused(std::uint64_t a_refusedMs, std::uint64_t a_sinceMs) {
+        return a_refusedMs != 0 && a_sinceMs != 0 && a_refusedMs >= a_sinceMs;
+    }
     constexpr bool CannotStart(const DeadRun& a_r, std::uint64_t a_refusedMs, std::uint64_t a_now) {
         return a_r.picks >= MoveTuning::kDeadAreaPicks && a_now >= a_r.sinceMs && a_now - a_r.sinceMs >= MoveTuning::kDeadAreaMs &&
-               a_refusedMs != 0 && a_refusedMs >= a_r.sinceMs;
+               RepairRefused(a_refusedMs, a_r.sinceMs);
     }
     // The picks since the area's last update, counted at every sweep (GAME THREAD).
     struct PickWatch {
@@ -469,8 +473,10 @@ namespace apmf::movelogic {
                                                          : static_cast<std::uint32_t>(kMovePhase_NotCarried);
     }
 
-    // ... and the reason with it (APMF_MoveOrderInfo::notCarriedWhy). `a_phase`: PhaseNow's answer.
-    constexpr NotWhy ReportedWhy(std::uint32_t a_phase, NotWhy a_last, std::uint64_t a_silentMs) {
+    // ... and the reason with it (APMF_MoveOrderInfo::notCarriedWhy). `a_phase`: PhaseNow's answer. A client gives an order up on the
+    // two reasons no waiting cures, so they are said only once the repair has refused (`a_refused`: RepairRefused); until then he waits.
+    constexpr NotWhy ReportedWhy(std::uint32_t a_phase, NotWhy a_last, std::uint64_t a_silentMs, bool a_refused) {
+        if (CannotCarry(a_last) && !a_refused) a_last = NotWhy::kWaiting;
         if (a_phase == APMF_API::kMovePhase_NotCarried) return a_silentMs > MoveTuning::kStaleMs ? NotWhy::kNotAsked : a_last;
         return a_phase == APMF_API::kMovePhase_Yielded && a_silentMs <= MoveTuning::kStaleMs ? a_last : NotWhy::kNone;
     }

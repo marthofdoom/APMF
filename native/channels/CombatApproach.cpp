@@ -883,7 +883,9 @@ namespace {
             }
         }
         if (step == OffStep::kRefuse) {   // said by the claim's end (the pick's own reason), counted here once per declaration
-            if (e.refusedMs.exchange(WorldNow(), std::memory_order_relaxed) == 0) g_offRefused.fetch_add(1, std::memory_order_relaxed);
+            const auto now = WorldNow();
+            if (e.refusedMs.exchange(now, std::memory_order_relaxed) == 0) g_offRefused.fetch_add(1, std::memory_order_relaxed);
+            apmf::moveorder::NoteRepairRefused(fid, now);
             return;
         }
         (step == OffStep::kMend ? g_offMended : g_offMendedOwn).fetch_add(1, std::memory_order_relaxed);

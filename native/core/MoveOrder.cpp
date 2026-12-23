@@ -190,6 +190,7 @@ namespace apmf::moveorder {
             std::atomic<std::uint32_t> notWhy{ 0 }, areaKind{ 0 }, areaOwn{ 0 }, areaActive{ 0 }, areaEnabled{ 0 };
             std::atomic<std::int32_t>  areaPrio{ 0 };
             std::atomic<std::uint64_t> deadSinceMs{ 0 };   // movelogic::DeadRun
+            std::atomic<std::uint64_t> refusedMs{ 0 };     // NoteRepairRefused; never reset (RepairRefused: only one of THIS run of dead picks counts)
             std::atomic<std::uint32_t> deadPicks{ 0 }, picks{ 0 };   // picks: every pick under this order
         };
         struct Book {   // GAME THREAD only
@@ -520,8 +521,8 @@ namespace apmf::moveorder {
             a_r.areaOwn.store(f.own ? 1u : 0u, std::memory_order_relaxed);
             a_r.areaActive.store(f.ownActive, std::memory_order_relaxed);
             a_r.areaEnabled.store(f.ownEnabled, std::memory_order_relaxed);
-            a_r.notWhy.store(static_cast<std::uint32_t>(why), std::memory_order_relaxed);
-            NoteDead(a_r, why, a_now);
+            NoteDead(a_r, why, a_now);   // before the reason: whoever reads the reason (GetState) sees its run's start
+            a_r.notWhy.store(static_cast<std::uint32_t>(why), std::memory_order_release);
         }
 
         Pick DecideNow() {
@@ -1351,6 +1352,9 @@ namespace apmf::moveorder {
         }
         return f;
     }
+    void NoteRepairRefused(RE::FormID a_fid, std::uint64_t a_worldMs) {
+        if (const int i = FindSlot(a_fid); i >= 0) g_run[static_cast<std::size_t>(i)].refusedMs.store(a_worldMs, std::memory_order_relaxed);
+    }
     std::string NotCarriedTextOf(RE::FormID a_fid) {
         const Run* r = RunOf(a_fid);
         return r ? NotCarriedText(*r) : std::string{ "his movement was never picked under this order" };
@@ -1389,8 +1393,10 @@ namespace apmf::moveorder {
                 info.blockedCount    = r.blocked.load(std::memory_order_relaxed);
                 info.lastBlockWhy    = r.lastWhy.load(std::memory_order_relaxed);
                 info.displacedBlocks = r.excused.load(std::memory_order_relaxed);
-                info.notCarriedWhy   = static_cast<std::uint32_t>(ReportedWhy(info.phase, static_cast<NotWhy>(r.notWhy.load(std::memory_order_relaxed)),
-                                                                              now - std::min(now, lastPick)));
+                const auto why       = static_cast<NotWhy>(r.notWhy.load(std::memory_order_acquire));
+                info.notCarriedWhy   = static_cast<std::uint32_t>(ReportedWhy(info.phase, why, now - std::min(now, lastPick),
+                                                                              RepairRefused(r.refusedMs.load(std::memory_order_relaxed),
+                                                                                            r.deadSinceMs.load(std::memory_order_relaxed))));
             }
         }
         if (a_out && InfoBytes(a_out->size) != 0) {
