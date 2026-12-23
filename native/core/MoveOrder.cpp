@@ -598,7 +598,7 @@ namespace apmf::moveorder {
             Account(r, rt.phase, now);
             NotePick(t_sel.fid, who.actor.get(),
                      pick == Pick::kTravel || HoldsBlocked(rt.phase == APMF_API::kMovePhase_Blocked, dist, s.leashR),
-                     rt.phase == APMF_API::kMovePhase_Standing, now, body != 0);
+                     rt.phase == APMF_API::kMovePhase_Standing, now, FinishingSwing(body));
             switch (pick) {
             case Pick::kStand:  r.stand.fetch_add(1, std::memory_order_relaxed);  t_stand.fetch_add(1, std::memory_order_relaxed);  break;
             case Pick::kTravel: r.travel.fetch_add(1, std::memory_order_relaxed); t_travel.fetch_add(1, std::memory_order_relaxed); break;

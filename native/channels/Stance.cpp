@@ -212,7 +212,7 @@ namespace {
         void Engage(RE::FormID id, RE::Actor* actor, const APMF_API::APMF_Param& /*param*/) override {
             if (!actor) return;
             m_pendingStop.erase(id);   // a fresh claim cancels any release confirm still running
-            if (SourceEngage(id)) {
+            if (!actor->IsPlayerRef() && SourceEngage(id)) {   // the player has no NPC update to serve the slot (review F3)
                 spdlog::info("[ch.3] 0x{} sneak engaged (source write; engine IsSneaking={}): the engine sneaks him by its own "
                              "action from his next update.", apmf::log::Hex(id), actor->IsSneaking());
                 return;
@@ -386,8 +386,11 @@ namespace apmf::stance {
         if (!s) return;
         SlotLock l(*s);
         if (s->fid.load(std::memory_order_relaxed) != id || g_saveHold.load(std::memory_order_acquire)) return;
+        // Released between this update's PreUpdate (which SET the inputs) and here: put them back before any FreeSlot below
+        // forgets them, or forceSneak stays for good and reaches the save (review F1). Nothing to do when they are clear.
+        if (!s->want) ClearInputs(*s, a_actor);
         if (!a_actor->Is3DLoaded() || a_actor->IsDead()) {   // the reconciler does not run for him: nothing to read back
-            if (!s->want) FreeSlot(*s);                      // PreUpdate has put his inputs back already
+            if (!s->want) FreeSlot(*s);
             return;
         }
         const bool now = a_actor->IsSneaking();
@@ -434,7 +437,7 @@ namespace apmf::stance {
                     ClearInputs(s, a);
                     ++cleared;
                 }
-                if (a_drop || !a) FreeSlot(s);
+                if (a_drop || !a || !s.want) FreeSlot(s);   // released and never updated again: do not keep the slot (review F4)
             }
             return cleared;
         }

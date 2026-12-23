@@ -111,6 +111,9 @@ namespace apmf::movelogic {
         return ((a_attackState >= 1 && a_attackState <= 6) ? kBodyAttack : 0u) | (a_knockState != 0 ? kBodyKnock : 0u) |
                (a_staggered ? kBodyStagger : 0u) | (a_animDriven ? kBodyScripted : 0u);
     }
+    // The one busy state that pauses the melee refusal's STALL clock (MoveSuppressLogic.h Pick): the swing he is finishing. A stagger
+    // or a knock-down does not: a man who is beaten and cannot get away hits back after kStallMs (review F2 of feat/chain-sneak).
+    constexpr bool FinishingSwing(std::uint32_t a_body) { return (a_body & kBodyAttack) != 0; }
 
     // The block's why from the failed path's status at its last update's entry (CombatPath +0x18, core/MoveProbe.cpp P2):
     // 2 (following) or 3 (paused) = a path that ran and was lost; anything else (1 never followed, 6 the async build) = none

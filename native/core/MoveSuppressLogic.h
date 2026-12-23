@@ -60,8 +60,8 @@ namespace apmf::movelogic {
         float         x = 0.0f, y = 0.0f, z = 0.0f;
 
         // One movement pick. `a_travel` = this pick sends him to the point (Travelling or Returning, or HoldsBlocked),
-        // `a_stood` = he stands on it, `a_busy` = his body is not free to walk (the swing he is finishing, a stagger, a
-        // knock-down, a scripted move): that time is not a stall, the leg bound still runs. Returns: new melee attacks are refused until the next pick.
+        // `a_stood` = he stands on it, `a_busy` = he is still in the swing he is finishing
+        // (FinishingSwing; NOT a stagger or a knock-down): that time is not a stall, the leg bound still runs. Returns: new melee attacks are refused until the next pick.
         bool Pick(bool a_travel, bool a_stood, float a_x, float a_y, float a_z, std::uint64_t a_now, SuppressEnd& a_end,
                   bool a_busy = false) {
             a_end = SuppressEnd::kNone;

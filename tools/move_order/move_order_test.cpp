@@ -611,6 +611,11 @@ int main() {
         for (t = 1000; t <= 5000; t += 250) CHECK(c.Pick(true, false, 0, 0, 0, t, e, true));
         for (; t <= 7500; t += 250) CHECK(c.Pick(true, false, 0, 0, 0, t, e));
         CHECK(!c.Pick(true, false, 0, 0, 0, t, e) && e == SuppressEnd::kStall);
+        // staggered again and again on the spot is a stall: he may hit back after kStallMs
+        CHECK(FinishingSwing(BodyBits(3, 0, true, false)) && !FinishingSwing(BodyBits(0, 1, true, true)));
+        c = {};
+        for (t = 1000; t <= 3500; t += 250) CHECK(c.Pick(true, false, 0, 0, 0, t, e, FinishingSwing(BodyBits(0, 0, true, false))));
+        CHECK(!c.Pick(true, false, 0, 0, 0, t, e, FinishingSwing(BodyBits(0, 0, true, false))) && e == SuppressEnd::kStall);
         c = {};
         leg = false;
         for (t = 1000; t <= 17000; t += 250) { c.Pick(true, false, 0, 0, 0, t, e, true); leg = leg || e == SuppressEnd::kLeg; }

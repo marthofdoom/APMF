@@ -1686,3 +1686,14 @@ Plan's text (2.1): "Ammo | not an item | none | no | Ammo rides on the ranged it
 ### APMF-B348 (SEV-5, same review F4 to F6) -- CLOSED 2026-12-22 (feat/chain-sneak) -- three small ones on the staff road
 `native/core/HandBlock.cpp:291, 324, 344`: the product line can say YES before the engine was asked, and the deny counters read a little high. `Docs/DENY-COMPLETENESS-AUDIT.md:329` does not name the staff road.
 Closed as: B346 the line names both causes. B347 the census reads the registration list itself (`SEAT_LIST`), each symbol exactly once, no extra symbol; planted Restore -> Ward fails with 5 lines. B348 the product line says "the declaration lets it pass, the engine decides" on that road, its refusals no longer count in `g_declDenies` (the facet attribution still counts them, said in the audit row), the audit row names both roads.
+
+## feat/chain-sneak (swing chain, sneak source), Opus tier-3 review of 5a994074: F1 to F4 fixed on the branch, the rest deferred
+
+### APMF-B349 (SEV-5, review F5) -- two single melee starts pass the swing-chain seat
+MoveSuppress.cpp MeleeStart: "bare left action with two empty hands (left punch) reads as a block and passes; a BFCO bow bash whose idle sends plain `attackStart` passes for an archer (the map entry is no bash). Both are single actions, not a chain."
+
+### APMF-B350 (SEV-5, review F6 to F8) -- comments and log cost
+MoveOrder.cpp: NoteFailedPath stands between ReturnUpdateThunk's comment block and the function; ReadFailed formats its text before LineDue on every failure. Stance.cpp: spdlog runs under the slot's spin flag. MoveSuppress.cpp header "NOT covered": also name a mod that calls Process (AE 41557 / SE 40551) or the mediator (AE 38949) by address id.
+
+### APMF-B351 (SEV-3, a new card) -- ch.7 Offense, ch.8b's charge guard and ch.25's hold refuse leaves only
+A SCAR swing passes all three (review answer 6, with the shape of the fix: a row of holds in ProcessThunk; ch.8b needs its answer published by the combat thread; the bound-weapon caster also needs a bounded hold from BUILT).
