@@ -26,6 +26,8 @@ namespace apmf::movelogic {
         static constexpr std::uint64_t kPickGapMs      = 1000;    // a pick-to-pick gap counts at most this much phase time
         static constexpr std::uint64_t kStaleMs        = 1000;    // no pick for this long (the selector re-picks every 0.25 s): the
                                                                   //   phase of the last one is not reported any more
+        static constexpr std::uint64_t kFailLineMs     = 2000;    // a failed path back: the engine's reason, per actor
+        static constexpr std::uint64_t kFailMeshMs     = 10000;   // ... and what the navmesh is at both ends (it walks the loaded meshes)
         static constexpr std::uint64_t kChangeLineMs   = 500;     // phase-change / displaced lines, per order
         static constexpr std::uint64_t kRepointLineMs  = 1000;    // PUBLISHED / re-point SUMMARY lines, per actor
         static constexpr std::uint32_t kShortStopEnds  = 2;       // ended returns in a row without progress
@@ -109,6 +111,9 @@ namespace apmf::movelogic {
         return ((a_attackState >= 1 && a_attackState <= 6) ? kBodyAttack : 0u) | (a_knockState != 0 ? kBodyKnock : 0u) |
                (a_staggered ? kBodyStagger : 0u) | (a_animDriven ? kBodyScripted : 0u);
     }
+    // The one busy state that pauses the melee refusal's STALL clock (MoveSuppressLogic.h Pick): the swing he is finishing. A stagger
+    // or a knock-down does not: a man who is beaten and cannot get away hits back after kStallMs (review F2 of feat/chain-sneak).
+    constexpr bool FinishingSwing(std::uint32_t a_body) { return (a_body & kBodyAttack) != 0; }
 
     // The block's why from the failed path's status at its last update's entry (CombatPath +0x18, core/MoveProbe.cpp P2):
     // 2 (following) or 3 (paused) = a path that ran and was lost; anything else (1 never followed, 6 the async build) = none

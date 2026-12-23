@@ -2822,6 +2822,20 @@ namespace apmf::travel {
         }
     }
 
+    std::string NavmeshText(RE::Actor* a_actor, const RE::NiPoint3& a_p) {
+        static const bool s_ok = apmf::allowance::RuntimeSupported() &&
+                                 apmf::allowance::SeatVerified(REL::Relocation<std::uintptr_t>{ RELOCATION_ID(13177, 13322) }.address(),
+                                                               "Travel.TES.GetCell (the navmesh words)");
+        auto* const cell = a_actor ? a_actor->GetParentCell() : nullptr;
+        if (!s_ok || !cell) return "NOT READ";
+        std::vector<RE::TESObjectCELL*> cells;
+        P2Cells(cell, a_p, cells);
+        MeshSpot    spot;
+        std::size_t work = 0;
+        P2Locate(cells, a_p, spot, work);
+        return P2SpotText(spot);
+    }
+
     void ResetAll(const char* why) {
         RestoreMarkerSlots(why);
         // ABI v12: the leg-state mirror and the gate-probe watches describe the world being

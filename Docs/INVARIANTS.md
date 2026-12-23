@@ -1231,7 +1231,9 @@ deny channel relinquishes.
 
 **#6 — Version-robust hooks only; VR-refused.** Hook VIRTUAL vtable indices
 (`Actor::Update` `0xAD`), never non-virtual call-site offsets (that is the whole
-reason `0xAD` is safe — design.md §3, §8). Install once, idempotent. VR is refused
+reason `0xAD` is safe — design.md §3, §8). The engine's update runs before every step that reads, asks or arbitrates;
+the ONE step in front of it (`BeforeEngineUpdate`, 2026-12-22) may only write an INPUT the engine reads inside that
+same update (ch.3's sneak source). Install once, idempotent. VR is refused
 at install: the `0xAD` index is unverified for VR (`REL::Module::IsVR()` guard),
 and Address-Library IDs like `StartCombat` have no sourced VR id.
 
@@ -1916,6 +1918,11 @@ thing that derails one. Concretely:
   `CheckShouldEquip` seat, where the original is structurally un-redirectable and
   chaining would answer nothing at all. #20 states its three conditions; a second
   exception needs the same argument made explicitly, not an appeal to the first.
+  **A NO WITHOUT ASKING is allowed where asking IS the act (2026-12-22, `core/MoveSuppress.cpp` ProcessThunk on
+  `TESActionData::Process`).** The seat has no question to answer: the original starts the swing and its bool is the
+  result, so "engine first, then flip" would be an undo. The refusal comes before the call, only ever as NO, only for a
+  melee attack start of an actor whose strict order travels, and it is an answer the callers already get (a busy or
+  refused action). Everything else goes to the original untouched. It is not a YES and needs none of #20's conditions.
 - **Verify at install.** RTTI-derivation check per vtable symbol before installing
   (`core/Allowance.h`'s `DerivesFrom`, the `CombatMagicCasterArmor` lesson) — a symbol
   that doesn't derive the expected class is skipped, not installed blind. At the hot

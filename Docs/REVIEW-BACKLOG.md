@@ -1677,11 +1677,23 @@ Plan's text (2.1): "Scroll, T<Scroll> x15 | 15 | none (only the ch.24 bracket on
 ### APMF-B345 (SEV-3, a new plan) -- F2: a denied ammo is refused at the sink only
 Plan's text (2.1): "Ammo | not an item | none | no | Ammo rides on the ranged item (+0x30) and is equipped by the ranged leaf (id 48126). A denied AMMO is refused at the sink only. INFERRED hole. Follow-up F2." Slice table: "F2 | denied ammo at the source (the ranged item's +0x30) | new plan". The sink's `LOOP ... (class Ranged, its ammo)` line names it.
 
-### APMF-B346 (SEV-4, raised against cfcf5ea, review-bow-ammo-denied-staff.md F2) -- the LOOP line can blame a seat that did its job
+### APMF-B346 (SEV-4, raised against cfcf5ea, review-bow-ammo-denied-staff.md F2) -- CLOSED 2026-12-22 (feat/chain-sneak) -- the LOOP line can blame a seat that did its job
 `native/core/EquipSink.cpp:1212`: the line also counts hand-claim and ch.26 refusals. When short cast claims come and go it says "a selection seat is not asking the deny" although the seat answered. Not seen in the 12-22 log. Fix: say "either no selection seat asks this deny for the class, or the deny keeps coming and going".
 
-### APMF-B347 (SEV-4, same review F3) -- the item road census only looks for the symbol somewhere in the file
+### APMF-B347 (SEV-4, same review F3) -- CLOSED 2026-12-22 (feat/chain-sneak) -- the item road census only looks for the symbol somewhere in the file
 `tools/item_road_census.py`: with Staff Restore replaced by a second Ward in `kVtables` the census still passes, and so do the static_assert and `StaffSeats()`. The shipped list is correct. Fix: require each symbol exactly once inside the `kVtables` body.
 
-### APMF-B348 (SEV-5, same review F4 to F6) -- three small ones on the staff road
+### APMF-B348 (SEV-5, same review F4 to F6) -- CLOSED 2026-12-22 (feat/chain-sneak) -- three small ones on the staff road
 `native/core/HandBlock.cpp:291, 324, 344`: the product line can say YES before the engine was asked, and the deny counters read a little high. `Docs/DENY-COMPLETENESS-AUDIT.md:329` does not name the staff road.
+Closed as: B346 the line names both causes. B347 the census reads the registration list itself (`SEAT_LIST`), each symbol exactly once, no extra symbol; planted Restore -> Ward fails with 5 lines. B348 the product line says "the declaration lets it pass, the engine decides" on that road, its refusals no longer count in `g_declDenies` (the facet attribution still counts them, said in the audit row), the audit row names both roads.
+
+## feat/chain-sneak (swing chain, sneak source), Opus tier-3 review of 5a994074: F1 to F4 fixed on the branch, the rest deferred
+
+### APMF-B349 (SEV-5, review F5) -- two single melee starts pass the swing-chain seat
+MoveSuppress.cpp MeleeStart: "bare left action with two empty hands (left punch) reads as a block and passes; a BFCO bow bash whose idle sends plain `attackStart` passes for an archer (the map entry is no bash). Both are single actions, not a chain."
+
+### APMF-B350 (SEV-5, review F6 to F8) -- comments and log cost
+MoveOrder.cpp: NoteFailedPath stands between ReturnUpdateThunk's comment block and the function; ReadFailed formats its text before LineDue on every failure. Stance.cpp: spdlog runs under the slot's spin flag. MoveSuppress.cpp header "NOT covered": also name a mod that calls Process (AE 41557 / SE 40551) or the mediator (AE 38949) by address id.
+
+### APMF-B351 (SEV-3, a new card) -- ch.7 Offense, ch.8b's charge guard and ch.25's hold refuse leaves only
+A SCAR swing passes all three (review answer 6, with the shape of the fix: a row of holds in ProcessThunk; ch.8b needs its answer published by the combat thread; the bound-weapon caster also needs a bounded hold from BUILT).

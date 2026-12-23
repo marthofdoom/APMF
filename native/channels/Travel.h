@@ -33,6 +33,10 @@ namespace apmf::travel {
     // gone / stuck).
     void Poll();
 
+    // GAME THREAD: where a_p lies on the loaded navmesh around a_actor, in words (probe 2's locator; reads only, bounded).
+    // For a log line that is rare: it walks the loaded meshes of up to nine cells.
+    std::string NavmeshText(RE::Actor* a_actor, const RE::NiPoint3& a_p);
+
     // Drop every travel leg and free every package slot WITHOUT releasing the
     // internal ch.9 offer (the world is being replaced). For the kPreLoadGame /
     // revert boundary, beside castproxy::ResetAll(): ControlMap::Clear() makes no

@@ -540,6 +540,17 @@ int main() {
         CHECK(!MeleeLeaf(kLeafRanged, true) && !MeleeLeaf(kLeafRanged, false) && !MeleeLeaf(0, false));
         CHECK(MeleeLeaf(kLeafMelee | kLeafRanged, false) && !MeleeLeaf(kLeafMelee | kLeafRanged, true));
     }
+    {   // The swing chain: which start-of-action is a melee swing.
+        const HandsNow sword{ false, true, false }, dual{ false, true, true }, bow{ true, false, false }, spell{ false, false, false };
+        const ActionAsk swing{ AttackAction::kOther, true, false }, bash{ AttackAction::kRight, true, true };
+        CHECK(MeleeStart(swing, sword) && MeleeStart(bash, sword) && MeleeStart(bash, bow));   // a map attack; an archer's bash
+        CHECK(!MeleeStart(swing, bow));
+        const ActionAsk right{ AttackAction::kRight }, both{ AttackAction::kDual }, left{ AttackAction::kLeft }, other{};
+        CHECK(MeleeStart(right, sword) && MeleeStart(both, dual) && MeleeStart(left, dual));   // the engine picks the idle
+        CHECK(!MeleeStart(left, sword));                              // the left action is his block
+        CHECK(!MeleeStart(right, bow) && !MeleeStart(right, spell) && !MeleeStart(both, spell));
+        CHECK(!MeleeStart(other, sword) && !MeleeStart(other, dual));   // a dodge, a draw, a release
+    }
     {   // No new attack while travelling, and no way to strand him.
         SuppressClock c;
         SuppressEnd   e;
@@ -595,6 +606,24 @@ int main() {
         CHECK(!c.Pick(true, false, 0, 0, 0, 4250, e));
         c.Pick(false, true, 0, 0, 0, 4500, e);
         CHECK(c.Pick(true, false, 0, 0, 0, 4750, e));
+        // the swing he was in when the order came (up to 4 s on the spot) is not a stall; the leg bound still runs
+        c = {};
+        for (t = 1000; t <= 5000; t += 250) CHECK(c.Pick(true, false, 0, 0, 0, t, e, true));
+        for (; t <= 7500; t += 250) CHECK(c.Pick(true, false, 0, 0, 0, t, e));
+        CHECK(!c.Pick(true, false, 0, 0, 0, t, e) && e == SuppressEnd::kStall);
+        // staggered again and again on the spot is a stall: he may hit back after kStallMs
+        CHECK(FinishingSwing(BodyBits(3, 0, true, false)) && !FinishingSwing(BodyBits(0, 1, true, true)));
+        c = {};
+        for (t = 1000; t <= 3500; t += 250) CHECK(c.Pick(true, false, 0, 0, 0, t, e, FinishingSwing(BodyBits(0, 0, true, false))));
+        CHECK(!c.Pick(true, false, 0, 0, 0, t, e, FinishingSwing(BodyBits(0, 0, true, false))) && e == SuppressEnd::kStall);
+        c = {};
+        leg = false;
+        for (t = 1000; t <= 17000; t += 250) { c.Pick(true, false, 0, 0, 0, t, e, true); leg = leg || e == SuppressEnd::kLeg; }
+        CHECK(leg);
+        // the back-off of a failed path: refused outside the leash, he fights inside it
+        CHECK(HoldsBlocked(true, 197.0f, 150.0f) && !HoldsBlocked(true, 100.0f, 150.0f) && !HoldsBlocked(false, 197.0f, 150.0f));
+        CHECK(HoldsBlocked(true, std::numeric_limits<float>::quiet_NaN(), 150.0f));
+        c = {};
         // the selector stopped for seconds (another fight): a fresh leg
         CHECK(c.Pick(true, false, 0, 0, 0, 60000, e) && c.legMs == 60000);
     }

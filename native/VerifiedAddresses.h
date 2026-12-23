@@ -22,7 +22,7 @@
 
 namespace apmf::VerifiedAddresses
 {
-	// 1.6.1170.0: 322 rows
+	// 1.6.1170.0: 324 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_6_1170[] = {
 		{ 207886, 0x18A5558, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x18A5FE8, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -346,9 +346,11 @@ namespace apmf::VerifiedAddresses
 		{ 213965, 0x18E57A0, 0x0, 0, {  }, "MoveOrder.Link.Flight.vtable" },
 		{ 213971, 0x18E58C0, 0x0, 0, {  }, "MoveOrder.Link.ExitWater.vtable" },
 		{ 212176, 0x18D8EB8, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
+		{ 37348, 0x667D40, 0x54C, 14, { 0x49, 0x8B, 0x86, 0x60, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0xDB, 0x40, 0x38, 0x78, 0x34 }, "Stance.Reconciler.CcHide" },
+		{ 37348, 0x667D40, 0x4F9, 13, { 0x41, 0x8B, 0x8E, 0xCC, 0x00, 0x00, 0x00, 0xC1, 0xE9, 0x02, 0xF6, 0xC1, 0x01 }, "Stance.Reconciler.ForceSneak" },
 	};
 
-	// 1.5.97.0: 321 rows
+	// 1.5.97.0: 323 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_5_97[] = {
 		{ 261397, 0x165DA40, 0x0, 0, {  }, "Character" },
 		{ 261402, 0x165E4D0, 0x0, 0, {  }, "Character.ActorValueOwner.SE" },
@@ -671,10 +673,12 @@ namespace apmf::VerifiedAddresses
 		{ 266898, 0x169FF50, 0x0, 0, {  }, "MoveOrder.Link.Flight.vtable" },
 		{ 266901, 0x16A0070, 0x0, 0, {  }, "MoveOrder.Link.ExitWater.vtable" },
 		{ 265758, 0x1692240, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
+		{ 36357, 0x5D6FB0, 0x579, 14, { 0x48, 0x8B, 0x87, 0x58, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0xDB, 0x44, 0x38, 0x78, 0x34 }, "Stance.Reconciler.CcHide.SE" },
+		{ 36357, 0x5D6FB0, 0x528, 12, { 0x8B, 0x8F, 0xC4, 0x00, 0x00, 0x00, 0xC1, 0xE9, 0x02, 0xF6, 0xC1, 0x01 }, "Stance.Reconciler.ForceSneak.SE" },
 	};
 
-	// 1.7.104.0: 322 rows
-	// 85 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
+	// 1.7.104.0: 324 rows
+	// 89 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
 	//   Character.ActorValueOwner.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
 	//   ActionGate.Hold.ParallelDataPush (1.6.1170 id 47532): id 47532 is not in the idmap
 	//   TargetPin.CombatController.SetTarget (1.6.1170 id 33235): id 33235 is not in the idmap
@@ -760,6 +764,10 @@ namespace apmf::VerifiedAddresses
 	//   CombatStyle.ExtraDataList.GetCombatStyle (1.6.1170 id 12017): id 12017 is not in the idmap
 	//   CombatStyle.CombatController.UpdateCombatStyle (1.6.1170 id 33239): id 33239 is not in the idmap
 	//   CombatOps.TaskQueue.QueueStopCombat (1.6.1170 id 36960): id 36960 is not in the idmap
+	//   Stance.Reconciler.CcHide (1.6.1170 id 37348): id 37348 is not in the idmap
+	//   Stance.Reconciler.ForceSneak (1.6.1170 id 37348): id 37348 is not in the idmap
+	//   Stance.Reconciler.CcHide.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
+	//   Stance.Reconciler.ForceSneak.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
 	inline constexpr REL::SelfCheck::Row kRows_1_7_104[] = {
 		{ 207886, 0x1923258, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x1923CE8, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -1083,9 +1091,11 @@ namespace apmf::VerifiedAddresses
 		{ 0, 0x28C450, 0x0, 0, {  }, "ProjectileAim.WeaponFire.1_7_104" },
 		{ 0, 0x28D2C0, 0x0, 0, {  }, "ProjectileAim.Site.Launch.1_7_104" },
 		{ 0, 0x80CC26, 0x0, 0, {  }, "ProjectileAim.AimSolve.1_7_104" },
+		{ 0, 0x67AD3F, 0x0, 0, {  }, "Stance.Reconciler.CcHide.1_7_104" },
+		{ 0, 0x67ACEC, 0x0, 0, {  }, "Stance.Reconciler.ForceSneak.1_7_104" },
 	};
 
-	// 1.6.1179.0: 322 rows
+	// 1.6.1179.0: 324 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_6_1179[] = {
 		{ 207886, 0x18A6908, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x18A7398, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -1409,6 +1419,8 @@ namespace apmf::VerifiedAddresses
 		{ 213965, 0x18E6B50, 0x0, 0, {  }, "MoveOrder.Link.Flight.vtable" },
 		{ 213971, 0x18E6C70, 0x0, 0, {  }, "MoveOrder.Link.ExitWater.vtable" },
 		{ 212176, 0x18DA268, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
+		{ 37348, 0x669F70, 0x54C, 14, { 0x49, 0x8B, 0x86, 0x60, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0xDB, 0x40, 0x38, 0x78, 0x34 }, "Stance.Reconciler.CcHide" },
+		{ 37348, 0x669F70, 0x4F9, 13, { 0x41, 0x8B, 0x8E, 0xCC, 0x00, 0x00, 0x00, 0xC1, 0xE9, 0x02, 0xF6, 0xC1, 0x01 }, "Stance.Reconciler.ForceSneak" },
 	};
 
 	inline constexpr REL::SelfCheck::Table kTables[] = {

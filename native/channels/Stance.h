@@ -12,6 +12,24 @@
 
 namespace apmf::stance {
 
+    // THE SOURCE WRITE ([Stance] bSneakSourceWrite, channels/Stance.cpp header). kDataLoaded, after hook::Install. Refused =
+    // one line, and a sneak claim uses the graph event (he crouches, the engine does not hide him).
+    void Install();
+
+    // core/Hook.cpp's Character::Update thunk, whatever thread updates the NPC. PreUpdate runs BEFORE the engine's update
+    // (it sets the two inputs the engine's own sneak reconciler reads inside it), PostUpdate after it (read-back lines).
+    // One relaxed load while no sneak claim stands.
+    void PreUpdate(RE::Actor* a_actor);
+    void PostUpdate(RE::Actor* a_actor);
+
+    // Game thread. SweepForSave at kSaveGame: forceSneak is written to the .ess, so nothing of ours may be set then. The
+    // inputs stay clear until ResumeAfterSave (the co-save callback; a pump task as the backstop when none comes).
+    void SweepForSave();
+    void ResumeAfterSave(const char* a_when);
+
+    // Game thread. kPreLoadGame (a_restore: the actors still live, their inputs go back) / revert (memory only).
+    void ResetAll(const char* a_why, bool a_restore);
+
     // kSaveGame: one line per actor that holds a Harbinger-started sneak right now (graph
     // variable, engine state). Game thread.
     void LogAtSave();

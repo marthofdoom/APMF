@@ -492,8 +492,35 @@ namespace apmf::moveprobe::events {
         }
     }
 
+    void InstallReads() {
+        if (!g_pathingName) g_pathingName.emplace("IMovementQueryPathingState");
+    }
+
+    // The request: +0x10 the start and +0x58 the goal, two BSPathingLocations (position +0x00, triangle index u16 +0x28; the
+    // copy AE 90351). The start is written there by CombatPath's re-request (1.6.1170 0x8C4F55, 1.6.1179 0x8C7185, 1.7.104
+    // 0x8DA555, 1.5.97 0x82DB4E: `lea rcx,[rdi+10h]` of the actor's own location). Memory the path owns a reference to.
+    FailedPath ReadFailed(RE::Actor* a_actor, const void* a_path) {
+        FailedPath out;
+        if (!a_actor || !a_path || !g_pathingName) {
+            out.answer = "not read";
+            return out;
+        }
+        const auto*   rq     = RequestOf(a_path);
+        std::uint32_t unread = 0;
+        const Answer  ans    = Ask(a_actor, rq, unread);
+        out.answer           = AnswerLine(ans);
+        if (rq) {
+            out.request  = true;
+            out.start    = At<FailedPath::Point>(rq, 0x10);
+            out.goal     = At<FailedPath::Point>(rq, 0x58);
+            out.startTri = At<std::uint16_t>(rq, 0x10 + 0x28);
+            out.goalTri  = At<std::uint16_t>(rq, 0x58 + 0x28);
+        }
+        return out;
+    }
+
     void Install() {
-        g_pathingName.emplace("IMovementQueryPathingState");
+        InstallReads();
         g_followingName.emplace("IMovementQueryPathFollowing");
         spdlog::info("[moveprobe] P4 attack displacement, P5 travel and path, P6 order to first step ON for strict orders: no seat of "
                      "their own; lines per claim at most P4 {} + {} far ones, P5 {} + {} failures, P6 {} + {} slow ones, and one summary.",

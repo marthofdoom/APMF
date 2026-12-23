@@ -292,7 +292,8 @@ namespace apmf::handblock {
                                      "client's own cast claim h={}, spell 0x{}, {}). Logged once per (actor, item).",
                                      apmf::log::Hex(a_fid), a_tag, apmf::log::Hex(a_itemId),
                                      a_item->GetName() ? a_item->GetName() : "?",
-                                     pw.admit ? "YES" : "NO stands: the client DENIES a category or item its own cast's "
+                                     pw.admit ? (a_preEngine ? "the declaration lets it pass, the engine decides" : "YES")
+                                              : "NO stands: the client DENIES a category or item its own cast's "
                                                         "product needs",
                                      pw.castHandle, apmf::log::Hex(pw.spell), pw.live ? "live" : "held grant");
                     } catch (...) {
@@ -341,7 +342,9 @@ namespace apmf::handblock {
             } catch (...) {
                 // A registry throw keeps the claim's answer (the hand block's rule above).
             }
-            g_declDenies.fetch_add(1, std::memory_order_relaxed);
+            // The staff road asks before the engine: a staff the engine would have refused itself is not counted here (it
+            // still counts in the facet attribution's own numbers, which only know who was asked).
+            if (!a_preEngine) g_declDenies.fetch_add(1, std::memory_order_relaxed);
             if (hands && !a_preEngine) NoteHandAnswer(a_fid, hands, /*yes*/ false, set);   // review F2 (never throws)
             if (!a_preEngine) t_last.refused = true;
             try {

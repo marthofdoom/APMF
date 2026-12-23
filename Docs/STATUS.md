@@ -13,6 +13,27 @@ change. Proven by comparing the two executables (`tools/verified_addresses/prove
 "1.6.1179 (GOG) proof"). The tables for 1.6.1170, 1.5.97 and 1.7.104 are byte-identical. Field observable on GOG:
 `[runtime] 1.6.1179.0: SUPPORTED` and `[selfcheck] ... 322/322 verified`.
 
+## HEAD OF WORK 2026-12-22 -- THE SWING CHAIN AND THE SNEAK THAT HIDES, branch `feat/chain-sneak`, NOT field run
+Agentlog `_agentlogs/apmf/chain-sneak.md`. No ABI change, no co-save change.
+**A. The swing chain.** Field 12-22: under a strict order he finished up to 11 more swings and drifted up to 400 units, with every attack leaf
+refused. Cause (disassembly of SCAR.dll and the executables): the combo framework starts the next swing from a clip event through the engine's
+PlayIdle. New seat `TESActionData::Process` (`core/MoveSuppress.cpp`): the swing he is in ends, the next one is refused at its start.
+**Look for:** `[move] swing-chain seat on TESActionData::Process` at start; `[move] 0x.. NEXT SWING REFUSED at its start (event '..', ..: a chain, he
+is in a swing)`; heartbeat `swings refused at their start <n> (chain seat on, asked <n>)`; the first step within about one swing of the order.
+**Wrong if** he still chains and `asked` grows while `refused at their start` stays 0 (the start does not read as a melee attack: the event is in
+the line of `[moveprobe P4]`), or `asked` stays 0 (another road).
+**B. The sneak (plan S3).** ch.3 now sets what the engine's own sneak decision reads, so he is hidden and not only crouched.
+`[Stance] bSneakSourceWrite=1`. **Look for:** `[ch.3] sneak SOURCE WRITE on`; `[ch.3] 0x.. sneaking by the engine after <n> updates (combat=1
+byte34=1 force=1)`; `released (source write): .. stood up 0 times`; `stood up by the engine after the release`; at a save `[ch.3] save: both sneak
+inputs cleared` then `set again`. **Wrong if** `NOT sneaking after 120 updates` in combat with byte34=1, a high stood-up count (then plan S3b),
+or a follower still sneaking after the release with force=0 byte34=0.
+**C. The failed path back.** `[move] 0x.. PATH BACK FAILED` now says what the movement controller answered and both ends, and a second line what the
+navmesh is there. The two field failures came right after a swing had moved him and the same path was found a second later; WHY the search
+failed is still open, that is what the lines are for. Fixed: in the back-off after a failure he was allowed to attack OUTSIDE his leash (196 to
+364 units). He now stays on the way back; the 2.5 s stall bound still lets a man who cannot get back fight.
+**D.** APMF-B346, B347, B348 closed. **Seen, not done:** ch.7 Offense, ch.8b's charge guard and ch.25's hold refuse attack LEAVES only, so a
+running combo passes them. The likely reason a built bound-weapon caster never got to charge (12-22 diagnosis 2b): own card.
+
 ## HEAD OF WORK 2026-12-22 -- THE BOW THAT STOPS (S1) AND THE REFUSED STAFF (S2), branch `fix/bow-ammo-and-denied-staff`, NOT field run
 Plan `Docs/research/2026-12/deny-sneak-bow-plan.md`, slice S1. Agentlog `_agentlogs/apmf/bow-ammo-denied-staff.md` (the disassembly on
 1.6.1170, 1.5.97, 1.7.104 and 1.6.1179, and the self-test spec for MFO). Field 12-22: an archer shot once and then stood with a drawn
