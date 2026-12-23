@@ -4,6 +4,7 @@
 #include "core/Arbiter.h"
 #include "core/Clock.h"          // review F2: the frame-critical ERROR rate limit
 #include "core/CombatOps.h"       // H1: the StopCombat ops (the engine's road) (Poll)
+#include "channels/Stance.h"
 #include "core/CastProxy.h"       // castproxy::OnOwnerUpdate (self-flip landing watch, owner seat)
 #include "core/ControlMap.h"
 #include "core/CasterTypeCensus.h"
@@ -148,6 +149,8 @@ namespace apmf {
         // Self-flip landing watch (feat/apmf-self-delivery-proxy, review F4): checked on the
         // owner's OWN update, after its Actor::Update. One relaxed load when nothing is armed.
         APMF_ACTOR_STAGE(apmf::castproxy::OnOwnerUpdate(actor));
+        // ch.3 sneak source write: did the engine take it (read-back lines). One relaxed load when nobody claims a sneak.
+        APMF_ACTOR_STAGE(apmf::stance::PostUpdate(actor));
     }
 
     void Arbiter::OncePerFrame(float a_delta) {

@@ -10,7 +10,7 @@ nothing when one does not. At startup `REL::SelfCheck::Run` repeats the comparis
 game actually loaded. A row that fails refuses THAT seat by name in the log; the expected RVA is never
 used in place of the library's answer.
 
-Offline result of this generation: 1.6.1170.0 322/322 verified, 0 refused, 1.5.97.0 321/321 verified, 0 refused, 1.6.1179.0 322/322 verified, 0 refused.
+Offline result of this generation: 1.6.1170.0 324/324 verified, 0 refused, 1.5.97.0 323/323 verified, 0 refused, 1.6.1179.0 324/324 verified, 0 refused.
 
 1.6.1179.0 is the GOG build. Its rows are the 1.6.1170 seats (same ids), each derived again from the 1.6.1179
 executable. That everything behind them (call targets, vtable slots, data references, layouts) is the 1.6.1170
@@ -21,7 +21,7 @@ run on a GOG install.
 (`data/mit-idtable-v1-1-7-104-0.bin`, revision 5, 17792 records, SkyrimSE.exe TimeDateStamp 0x6A8C7046; built into every plugin, it is
 what SelfCheck queries at runtime; authoritative) with the evidence CSVs beside it, keyed by
 the 1.6.1170 id, re-verified against the plaintext 1.7.104 executable by the same row-kind checks (see the script
-docstring). Offline result: 1.7.104.0 322/407 verified, 85 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
+docstring). Offline result: 1.7.104.0 324/413 verified, 89 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
 so `IsVerifiedAddress` is false and the seat is refused by name. The table of `Not verified on 1.7.104` is below.
 
 These rows prove the ADDRESSES. That each hooked slot holds the same function body on 1.7.104, and that every
@@ -353,6 +353,8 @@ CommonLib layout APMF reads is the same there, is proven separately in the "1.7.
 | MoveOrder.Link.Flight.vtable | vtable | 213965 | 0x18E57A0 | 266898 | 0x169FF50 | 213965 | 0x1963D68 | 213965 | 0x18E6B50 | RTTI .?AV?$CombatBehaviorTreeValueNodeT@IV?$CombatBehaviorExpression@V?$CombatBehaviorBinaryExpression@V?$CombatBehaviorMemberFunc@VActor@@P81@EAA_NXZ@@V?$CombatBehaviorExpression@V?$CombatBehaviorBinaryExpression@V?$CombatBehaviorMemberFunc@VActor@@P8ActorState@@EBA?AW4FLY_STATE@@XZ@@W4FLY_STATE@@UOpNotEquals@@@@@@UOpOr@@@@@@@@ (COL offset 0) |  | native/core/MoveOrder.cpp (child 1 of the Movement Selector: identity) | MFO Docs/research/2026-11/hm1-seat-brief.md 3.2; agentlog harbinger/hm1-pa.md |
 | MoveOrder.Link.ExitWater.vtable | vtable | 213971 | 0x18E58C0 | 266901 | 0x16A0070 | 213971 | 0x1963E88 | 213971 | 0x18E6C70 | RTTI .?AV?$CombatBehaviorTreeValueNodeT@IV?$CombatBehaviorExpression@V?$CombatBehaviorBinaryExpression@V?$CombatBehaviorMemberFunc@VActor@@P81@EBA_NXZ@@V?$CombatBehaviorExpression@V?$CombatBehaviorUnaryExpression@V?$CombatBehaviorMemberFunc@VActor@@P81@EAA_NXZ@@UOpNot@@@@@@UOpAnd@@@@@@@@ (COL offset 0) |  | native/core/MoveOrder.cpp (child 5 of the Movement Selector: identity) | MFO Docs/research/2026-11/hm1-seat-brief.md 3.2; agentlog harbinger/hm1-pa.md |
 | MoveOrder.LinkNode.vtable | vtable | 212176 | 0x18D8EB8 | 265758 | 0x1692240 | 212176 | 0x1957480 | 212176 | 0x18DA268 | RTTI .?AVCombatBehaviorTreeLinkNode@@ (COL offset 0) |  | native/core/MoveOrder.cpp (identity only: what the Return link's +0x28 points at; its +0x28 is the tree name) | agentlog harbinger/hm1-pa.md; builder AE 0x8AD8E5 -> 0x85EEC0, act AE 0x860610 / SE 0x7C9130 / 1.7.104 0x875840 |
+| Stance.Reconciler.CcHide | callsite | 37348 | 0x667D40 +0x54C 49 8B 86 60 01 00 00 0F B6 DB 40 38 78 34 | - | - | - | - | 37348 | 0x669F70 +0x54C 49 8B 86 60 01 00 00 0F B6 DB 40 38 78 34 | signature (36 bytes, unique in .text) |  | native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there) | Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md |
+| Stance.Reconciler.ForceSneak | callsite | 37348 | 0x667D40 +0x4F9 41 8B 8E CC 00 00 00 C1 E9 02 F6 C1 01 | - | - | - | - | 37348 | 0x669F70 +0x4F9 41 8B 8E CC 00 00 00 C1 E9 02 F6 C1 01 | signature (36 bytes, unique in .text) |  | native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there) | Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md |
 | Character.ActorValueOwner.SE | vtable | - | - | 261402 | 0x165E4D0 | - | - | - | - | RTTI .?AVCharacter@@ (COL offset 176) | 0x04: - / 0x621070 / - / -<br>0x05: - / 0x6210B0 / - / -<br>0x06: - / 0x6210F0 / - / -<br>0x07: - / 0x36D280 / - / - | native/core/ActorValueObserve.cpp (1.5.97: the ActorValueOwner sub-object sits at 0xB0, so its COL offset differs from the AE row's 0xB8) | agentlogs/apmf-1b-observe.md (2026-10-12); AE twin row Character.ActorValueOwner carries the 1.7.104 fact |
 | EquipSink.Path.OutfitApply.24234 | function | - | - | 24234 | 0x364710 | - | - | - | - | signature (21 bytes, unique in .text) |  | native/core/EquipSink.cpp:158 |  |
 | EquipSink.Path.AddWornOutfit.19266 | function | - | - | 19266 | 0x28DDA0 | - | - | - | - | signature (17 bytes, unique in .text) |  | native/core/EquipSink.cpp:159 |  |
@@ -382,6 +384,8 @@ CommonLib layout APMF reads is the same there, is proven separately in the "1.7.
 | EquipSink.Path.ProcedureEat.27700 | function | - | - | 27700 | 0x403280 | - | - | - | - | signature (17 bytes, unique in .text) |  | native/core/EquipSink.cpp:186 |  |
 | EquipSink.Path.InventoryReequip.40241 | function | - | - | 40241 | 0x6CFC00 | - | - | - | - | signature (27 bytes, unique in .text) |  | native/core/EquipSink.cpp:187 |  |
 | EquipSink.Path.StartCombat.37608 | function | - | - | 37608 | 0x6251B0 | - | - | - | - | signature (39 bytes, unique in .text) |  | native/core/EquipSink.cpp:188 |  |
+| Stance.Reconciler.CcHide.SE | callsite | - | - | 36357 | 0x5D6FB0 +0x579 48 8B 87 58 01 00 00 0F B6 DB 44 38 78 34 | - | - | - | - | signature (39 bytes, unique in .text) |  | native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there) | Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md |
+| Stance.Reconciler.ForceSneak.SE | callsite | - | - | 36357 | 0x5D6FB0 +0x528 8B 8F C4 00 00 00 C1 E9 02 F6 C1 01 | - | - | - | - | signature (39 bytes, unique in .text) |  | native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there) | Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md |
 | AiCastSeats.Melee.CalculateScore | raw rva | - | - | - | - | - | 0x82D2C0 | - | - | raw RVA: 1.6.1170 0x8183E0 signature (35 bytes) unique at the idmap RVA |  | AiCastSeats Melee calcScore slot 0x0C |  |
 | AiCastSeats.Ranged.CalculateScore | raw rva | - | - | - | - | - | 0x82D790 | - | - | raw RVA: 1.6.1170 0x8188B0 signature (16 bytes) unique at the idmap RVA |  | AiCastSeats Ranged calcScore slot 0x0C |  |
 | AiCastSeats.Shield.CalculateScore | raw rva | - | - | - | - | - | 0x82DCD0 | - | - | raw RVA: 1.6.1170 0x818DF0 signature (33 bytes) unique at the idmap RVA |  | AiCastSeats Shield calcScore slot 0x0C |  |
@@ -418,6 +422,8 @@ CommonLib layout APMF reads is the same there, is proven separately in the "1.7.
 | ProjectileAim.WeaponFire.1_7_104 | raw rva | - | - | - | - | - | 0x28C450 | - | - | raw RVA: 1.6.1170 0x286C90 signature (28 bytes) unique at the idmap RVA |  | core/ProjectileAim.cpp k17 fireRva (1.7.104 raw 0x28C450; AE id 18102 has no MIT-table row) |  |
 | ProjectileAim.Site.Launch.1_7_104 | raw rva | - | - | - | - | - | 0x28D2C0 | - | - | raw RVA: 1.6.1170 0x287AF0 signature (16 bytes) unique at the idmap RVA |  | core/ProjectileAim.cpp k17 fireRva + siteOff (1.7.104 raw 0x28D2C0 = 0x28C450+0xE70; AE id 18102 has no MIT-table row) |  |
 | ProjectileAim.AimSolve.1_7_104 | raw rva | - | - | - | - | - | 0x80CC26 | - | - | raw RVA: 1.6.1170 0x7F7EE6 signature (19 bytes) unique at the idmap RVA |  | core/ProjectileAim.cpp k17 solveRva + gravityOff: the gravity-scale reader; the code decodes its displacement (1.7.104 raw 0x80CC26 = 0x80C980+0x2A6; AE id 44396 / global 405286 have no MIT-table row) |  |
+| Stance.Reconciler.CcHide.1_7_104 | raw rva | - | - | - | - | - | 0x67AD3F | - | - | raw RVA: 1.6.1170 0x66828C signature (17 bytes) unique at the idmap RVA |  | channels/Stance.cpp (1.7.104 only: AE id 37348 has no MIT-table row; the code compares the instruction bytes itself) |  |
+| Stance.Reconciler.ForceSneak.1_7_104 | raw rva | - | - | - | - | - | 0x67ACEC | - | - | raw RVA: 1.6.1170 0x668239 signature (18 bytes) unique at the idmap RVA |  | channels/Stance.cpp (1.7.104 only: AE id 37348 has no MIT-table row; the code compares the instruction bytes itself) |  |
 
 ## Not verified on 1.7.104
 
@@ -511,6 +517,10 @@ for them and the seat is refused. Nothing here is a failure on 1.6.1170 or 1.5.9
 | CombatStyle.ExtraDataList.GetCombatStyle | 12017 | id 12017 is not in the idmap |
 | CombatStyle.CombatController.UpdateCombatStyle | 33239 | id 33239 is not in the idmap |
 | CombatOps.TaskQueue.QueueStopCombat | 36960 | id 36960 is not in the idmap |
+| Stance.Reconciler.CcHide | 37348 | id 37348 is not in the idmap |
+| Stance.Reconciler.ForceSneak | 37348 | id 37348 is not in the idmap |
+| Stance.Reconciler.CcHide.SE | - | no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat) |
+| Stance.Reconciler.ForceSneak.SE | - | no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat) |
 
 ## Slots and offsets that are not Address Library ids
 

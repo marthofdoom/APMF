@@ -229,6 +229,12 @@ ABI v19. "Get within this distance of that actor, and keep fighting." A mod name
 - **`bCombatApproach`** (default `1`). 0 = kIntent_CombatApproach claims are REFUSED (logged at startup with the reason).
 - **`bApproachGaitProbe`** (default `1` while testing, 2026-11-11). Passive probe, no deny, no write: while a ch.24 bound is carried and the actor moves, one `[ch.24] 0x<actor> GAIT PROBE (H3, passive)` line per second with its speed, the angle between its heading and its velocity (under 45 degrees a forward run, over 135 a backpedal, else a strafe) and the game's own movement bits (forward / back / left / right, walking / running / sprinting / sneaking), and one `SUMMARY` line when the claim ends. It answers whether the engine's Return To Combat Area movement runs facing forward. Position and heading reads on the game thread only.
 
+### [Stance]
+
+Facet reference: [ch.3 Stance](FACETS.md#ch3-stance-kintent_stance).
+
+- **`bSneakSourceWrite`** (default `1`). 1 = a sneak claim sets the two inputs the game's own sneak decision reads (his forced sneak bit, and in combat one byte of his combat controller), so the game itself sneaks him and he is hidden by its rules. 0 = the old animation event: he crouches and the game does not count him as sneaking. Read once at start. One line at startup says which.
+
 ### [MoveOrder]
 
 ABI v48, the strict movement order of ch.24 (`kApproach_Strict`).

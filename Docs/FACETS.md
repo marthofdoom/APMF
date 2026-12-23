@@ -98,7 +98,7 @@ struct Heartbeat {
 |---|---|---|---|---|---|
 | [`kIntent_MovementBlock`](#ch1-movement-block-kintent_movementblock) | 1 | Movement block | Stand the actor still | 1 | Field-proven (in use by MFO) |
 | [`kIntent_Gait`](#ch1a-gait-kintent_gait) | 1a | Gait | Halve the actor's speed | 1 | Field-proven |
-| [`kIntent_Stance`](#ch3-stance-kintent_stance) | 3 | Stance | Make the actor sneak | 1 | Field-proven |
+| [`kIntent_Stance`](#ch3-stance-kintent_stance) | 3 | Stance | Make the actor sneak | 1 | Crouch field-proven; the engine-side sneak (2026-12-22) built, not yet tested in game |
 | [`kIntent_WeaponDrawn`](#ch4-weapon-drawn-kintent_weapondrawn) | 4 | Weapon drawn | Draw the weapon, sheathe on release | 1 | Built |
 | [`kIntent_Headtrack`](#ch5-headtrack-kintent_headtrack) | 5 | Headtrack | Make the actor look straight up | 1 | Field-proven, known incomplete |
 | [`kIntent_CombatTarget`](#ch6-combat-target-kintent_combattarget) | 6 | Combat target | Record who owns the target facet | 1 | Field-proven (arbitration only) |
@@ -294,11 +294,11 @@ ABI 1. `iActorValueSeat` in `[ActorValueObserve]` switches the watch only. Field
 
 ### ch.3 Stance (`kIntent_Stance`)
 
-*A sneak is one animation event each way, and Harbinger only sends the second if it sent the first.*
+*Harbinger tells the engine to want the sneak. The engine does the sneaking, so the actor is hidden and not only crouched.*
 
 #### What it is for
 
-Make the actor sneak. The player sees the follower crouch.
+Make the actor sneak. The player sees the follower crouch, and the engine counts him as sneaking (detection, sneak attacks).
 
 #### Arguments
 
@@ -310,11 +310,15 @@ Handle h = g_apmf->Request(actor, kIntent_Stance, kBasis);
 
 #### What Harbinger enforces
 
-One animation event. If the actor is not already sneaking, Harbinger sends `SneakStart`. It remembers whether it started the sneak. On `Release` it sends `SneakStop` only if it was the one who started it. There is no re-assert. The event is additive over the package's own crouch decision, so a package that forces a stance can undo it. For the common case it stands as a clean toggle.
+The engine decides once per update whether an NPC should sneak, and runs its own sneak action when he does not match. In combat it reads one byte of his combat controller, out of combat his "forced sneak" bit (or his package, or the player sneaking). While the claim stands Harbinger sets both inputs right before that decision. On `Release` it puts back what it changed and the engine stands him up by the same road, a moment later if he is in a swing. If he was sneaking for another reason (his package, the player sneaks), he goes on. Harbinger never plays the sneak itself.
+
+It is not taken while he is mounted: the engine refuses. The log says so once (`NOT sneaking after 120 updates`).
+
+When the source write is not available (`[Stance] bSneakSourceWrite=0`, or a self-check that failed, said once at startup), the old way is used: one `SneakStart` / `SneakStop` animation event. He crouches, and the engine does NOT count him as sneaking.
 
 #### Lifetime
 
-Ended by `Release`. Nothing is saved.
+Ended by `Release`. Nothing is saved: both inputs are cleared for the moment of a save and set again after it.
 
 #### Priority and conflicts
 
@@ -336,16 +340,16 @@ void Sneak(RE::FormID actor, Handle& h) {
 }
 ```
 
-**Check.** The follower crouches at engage and stands at release. If it stands up on its own while the claim is live, the running package forced its stance, which this facet does not deny.
+**Check.** The follower crouches at engage and stands at release, and `IsSneaking` on him answers true in between. The release line says how often he stood up during the claim.
 
 #### Version, INI and field status
 
-ABI 1. No key. Field-proven.
+ABI 1. `[Stance] bSneakSourceWrite` (default 1). The animation event was field-proven to crouch him and not to hide him. The source write (2026-12-22) is built and not yet tested in game.
 
 **Check Your Understanding: ch.3**
 
 1. The follower was already sneaking when you claimed ch.3. What happens at your release?
-2. Is a sneak re-asserted if a package stands the actor up?
+2. Who stands him up after your release, and why can it take a moment?
 
 ### ch.4 Weapon drawn (`kIntent_WeaponDrawn`)
 

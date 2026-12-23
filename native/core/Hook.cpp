@@ -6,6 +6,7 @@
 #include "core/Arbiter.h"
 #include "core/ControlMap.h"
 #include "core/Clock.h"
+#include "channels/Stance.h"   // the one pre-step: ch.3's sneak inputs
 
 #include <exception>
 #include <iterator>
@@ -17,6 +18,10 @@
 // per-frame tick through the arbiter -- no per-actor hooks. Version-robust: a
 // vtable index is a single source constant across runtimes (unlike a call-site
 // offset), and True Directional Movement hooks this exact slot at scale.
+//
+// ORDER. The engine's update runs first and every Harbinger step after it, with ONE named exception: BeforeEngineUpdate, for
+// a write to an INPUT the engine reads inside that same update (ch.3's sneak source). Nothing else goes there: a step that
+// reads state, asks the engine anything or arbitrates belongs after the original.
 // ============================================================================
 
 // Win32 thread id for the [threadcheck] detector below. Declared by hand
@@ -83,10 +88,14 @@ namespace apmf::hook {
                           a_stage, a_what ? a_what : "a non-standard exception");
         }
 
+        // The pre-step (file header "ORDER"): plain writes to engine inputs, one relaxed load when nobody claims a sneak.
+        void BeforeEngineUpdate(RE::Actor* a_this) { apmf::stance::PreUpdate(a_this); }
+
         struct CharacterUpdateHook {
             static void thunk(RE::Actor* a_this, float a_delta) {
                 const NpcUpdateCount counted;           // P0: this thread is inside an NPC's update
-                func(a_this, a_delta);                  // original AI tick FIRST
+                BeforeEngineUpdate(a_this);             // input writes only
+                func(a_this, a_delta);                  // original AI tick, before everything that reads or decides
                 try {
                     apmf::Arbiter::Get().OnActorUpdate(a_this);   // per-sub-stage guards inside (core/Arbiter.cpp)
                 } catch (const std::exception& e) {

@@ -5722,6 +5722,74 @@
    "slots": [],
    "source": "native/core/MoveOrder.cpp (identity only: what the Return link's +0x28 points at; its +0x28 is the tree name)",
    "doc": "agentlog harbinger/hm1-pa.md; builder AE 0x8AD8E5 -> 0x85EEC0, act AE 0x860610 / SE 0x7C9130 / 1.7.104 0x875840"
+  },
+  {
+   "seat": "Stance.Reconciler.CcHide",
+   "kind": "callsite",
+   "construct": "Actor::Update's own sneak reconciler, in combat: wanted = combatController->byte[+0x34] != 0 (the byte CombatBehaviorHide raises)",
+   "ids": {
+    "1.6.1170": 37348
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 48 FE FF FF 48 81 EC 80 02 00 00 48 C7 45 00 FE FF FF FF"
+   },
+   "offset": {
+    "1.6.1170": "0x54C"
+   },
+   "bytes": "49 8B 86 60 01 00 00 0F B6 DB 40 38 78 34",
+   "source": "native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there)",
+   "doc": "Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md"
+  },
+  {
+   "seat": "Stance.Reconciler.ForceSneak",
+   "kind": "callsite",
+   "construct": "Actor::Update's own sneak reconciler, out of combat: wanted = actorState2 bit 2 (forceSneak), or the package / teammate reasons after it",
+   "ids": {
+    "1.6.1170": 37348
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 48 FE FF FF 48 81 EC 80 02 00 00 48 C7 45 00 FE FF FF FF"
+   },
+   "offset": {
+    "1.6.1170": "0x4F9"
+   },
+   "bytes": "41 8B 8E CC 00 00 00 C1 E9 02 F6 C1 01",
+   "source": "native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there)",
+   "doc": "Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md"
+  },
+  {
+   "seat": "Stance.Reconciler.CcHide.SE",
+   "kind": "callsite",
+   "construct": "Actor::Update's own sneak reconciler, in combat: wanted = combatController->byte[+0x34] != 0 (the byte CombatBehaviorHide raises)",
+   "ids": {
+    "1.5.97": 36357
+   },
+   "sig": {
+    "1.5.97": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 48 FE FF FF 48 81 EC 80 02 00 00 48 C7 85 00 01 00 00 FE FF FF FF"
+   },
+   "offset": {
+    "1.5.97": "0x579"
+   },
+   "bytes": "48 8B 87 58 01 00 00 0F B6 DB 44 38 78 34",
+   "source": "native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there)",
+   "doc": "Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md"
+  },
+  {
+   "seat": "Stance.Reconciler.ForceSneak.SE",
+   "kind": "callsite",
+   "construct": "Actor::Update's own sneak reconciler, out of combat: wanted = actorState2 bit 2 (forceSneak), or the package / teammate reasons after it",
+   "ids": {
+    "1.5.97": 36357
+   },
+   "sig": {
+    "1.5.97": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 48 FE FF FF 48 81 EC 80 02 00 00 48 C7 85 00 01 00 00 FE FF FF FF"
+   },
+   "offset": {
+    "1.5.97": "0x528"
+   },
+   "bytes": "8B 8F C4 00 00 00 C1 E9 02 F6 C1 01",
+   "source": "native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there)",
+   "doc": "Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md"
   }
  ],
  "layout_facts": [
@@ -6412,6 +6480,16 @@
    "seat": "ProjectileAim.AimSolve.1_7_104",
    "rva": "0x7F7EE6",
    "source": "core/ProjectileAim.cpp k17 solveRva + gravityOff: the gravity-scale reader; the code decodes its displacement (1.7.104 raw 0x80CC26 = 0x80C980+0x2A6; AE id 44396 / global 405286 have no MIT-table row)"
+  },
+  {
+   "seat": "Stance.Reconciler.CcHide.1_7_104",
+   "rva": "0x66828C",
+   "source": "channels/Stance.cpp (1.7.104 only: AE id 37348 has no MIT-table row; the code compares the instruction bytes itself)"
+  },
+  {
+   "seat": "Stance.Reconciler.ForceSneak.1_7_104",
+   "rva": "0x668239",
+   "source": "channels/Stance.cpp (1.7.104 only: AE id 37348 has no MIT-table row; the code compares the instruction bytes itself)"
   }
  ],
  "raw_pairs_1_6_1179": [

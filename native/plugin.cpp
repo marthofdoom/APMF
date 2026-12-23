@@ -85,6 +85,7 @@ namespace {
         // ABI v11: record every live APMF XMarker (position casts + ch.19 position
         // legs) so the load of THIS save can delete the ones it captured.
         apmf::poscast::SaveMarkers(intf);
+        apmf::stance::ResumeAfterSave("co-save callback");   // the actor records are written: ch.3's inputs may stand again
         // Only when no kSaveGame message came first (the check then swept late, and said so):
         // the re-teach that message would have posted.
         if (sweptLate) apmf::mainthread::Post([] { apmf::castproxy::ReteachLive(); });
@@ -127,6 +128,7 @@ namespace {
         apmf::idle::ResetAll("revert/new game");
         // ch.22: same, for the re-entry deny entries of the outgoing world.
         apmf::reentrydeny::ResetAll("revert/new game");
+        apmf::stance::ResetAll("revert/new game", false);   // ch.3 source write: memory only, the actors are being replaced
         apmf::castseats::ResetFireOnce("revert/new game");   // ABI v47: no fire record outlives its claims
         apmf::combatsubstrate::ResetAll("revert/new game");   // S2a: the outgoing world's substrates (no engine call)
         apmf::combatops::ResetAll("revert/new game");   // H1: queued StopCombats dropped unrun (completions: the Discard below)
@@ -187,6 +189,7 @@ namespace {
             break;
         case SKSE::MessagingInterface::kDataLoaded:
             apmf::hook::Install();
+            apmf::stance::Install();             // ch.3 sneak SOURCE WRITE: no seat of its own, steps of the 0xAD seat above
             apmf::castgate::Install();           // T2c CheckCast allowance (Docs/ALLOWANCE-TEMPLATE.md)
             apmf::castclassify::Install();       // ch.8b SEAT 0: classify a heal/buff-OTHER spell into
                                                   // the SAME table row a self-heal uses (CombatMagicItemData
@@ -459,6 +462,7 @@ namespace {
             apmf::idle::ResetAll("kPreLoadGame");
             // ch.22: same -- no re-entry deny crosses the load.
             apmf::reentrydeny::ResetAll("kPreLoadGame");
+            apmf::stance::ResetAll("kPreLoadGame", true);   // ch.3 source write: inputs put back while the actors still live
             apmf::castseats::ResetFireOnce("kPreLoadGame");   // ABI v47: no fire record crosses the load
             apmf::combatsubstrate::ResetAll("kPreLoadGame");   // S2a: forget every substrate (no co-save)
             apmf::combatops::ResetAll("kPreLoadGame");   // H1: queued StopCombats dropped unrun (completions: the Discard below)
@@ -542,6 +546,10 @@ namespace {
             // Every substrate is ended here; the load-side clean (AfterLoad) stays as the backstop. BEFORE the
             // proxy sweep: a close releases cast floors and may drop the last claim on a proxy.
             apmf::combatsubstrate::RestoreBeforeSave();
+            // ch.3 source write: forceSneak is part of the saved actor. Cleared here, set again after the write (OnSave; the
+            // pump task is the backstop for a save that never reached its co-save callback).
+            apmf::stance::SweepForSave();
+            apmf::mainthread::Post([] { apmf::stance::ResumeAfterSave("first pump after the save, no co-save callback came"); });
             apmf::stance::LogAtSave();   // ch.3 PASSIVE probe: who holds a Harbinger-started sneak as the save is written
             // INVARIANTS #19: no runtime proxy spell may be in any actor's hand, selected slot, spell
             // list, caster or active effect when the engine writes the actor records. Synchronous,
