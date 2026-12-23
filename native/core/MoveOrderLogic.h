@@ -214,7 +214,16 @@ namespace apmf::movelogic {
         kDisabled    = 4,   // the engine disabled it (fleeing, or not high process)
         kWaiting     = 5,   // on and enabled: it waits for S1's next update
         kStoodDown   = 6,   // Harbinger 1b: the claim does not outrank the area's source
+        kNotAsked    = 7,   // no pick for MoveTuning::kStaleMs, or a foreign movement tree: nothing newer is known (ReportedWhy)
     };
+    static_assert(static_cast<std::uint32_t>(NotWhy::kNone) == APMF_API::kMoveNotCarried_None &&
+                  static_cast<std::uint32_t>(NotWhy::kNoArea) == APMF_API::kMoveNotCarried_NoArea &&
+                  static_cast<std::uint32_t>(NotWhy::kOtherArea) == APMF_API::kMoveNotCarried_OtherArea &&
+                  static_cast<std::uint32_t>(NotWhy::kOff) == APMF_API::kMoveNotCarried_AreaOff &&
+                  static_cast<std::uint32_t>(NotWhy::kDisabled) == APMF_API::kMoveNotCarried_AreaDisabled &&
+                  static_cast<std::uint32_t>(NotWhy::kWaiting) == APMF_API::kMoveNotCarried_Waiting &&
+                  static_cast<std::uint32_t>(NotWhy::kStoodDown) == APMF_API::kMoveNotCarried_StoodDown &&
+                  static_cast<std::uint32_t>(NotWhy::kNotAsked) == APMF_API::kMoveNotCarried_NotAsked);
     constexpr NotWhy WhyNot(const AreaFacts& a_f, Rank a_rank) {
         if (a_f.current == AreaKind::kOther) return NotWhy::kOtherArea;
         if (!a_f.own) return NotWhy::kNoArea;
@@ -444,6 +453,17 @@ namespace apmf::movelogic {
             return a_phase;   // Unreachable stays: the claim is ending on it (channels/CombatApproach.cpp Poll)
         return (a_passed & kMovePass_EssentialDown) != 0 ? static_cast<std::uint32_t>(kMovePhase_Yielded)
                                                          : static_cast<std::uint32_t>(kMovePhase_NotCarried);
+    }
+
+    // ... and the reason with it (APMF_MoveOrderInfo::notCarriedWhy). `a_phase`: PhaseNow's answer.
+    constexpr NotWhy ReportedWhy(std::uint32_t a_phase, NotWhy a_last, std::uint64_t a_silentMs) {
+        if (a_phase == APMF_API::kMovePhase_NotCarried) return a_silentMs > MoveTuning::kStaleMs ? NotWhy::kNotAsked : a_last;
+        return a_phase == APMF_API::kMovePhase_Yielded && a_silentMs <= MoveTuning::kStaleMs ? a_last : NotWhy::kNone;
+    }
+    // How much of an APMF_MoveOrderInfo a caller's `size` gets: whole versions only.
+    constexpr std::uint32_t InfoBytes(std::uint32_t a_callerSize) {
+        return a_callerSize >= APMF_API::kMoveOrderInfoV51Size ? APMF_API::kMoveOrderInfoV51Size
+               : a_callerSize >= APMF_API::kMoveOrderInfoV48Size ? APMF_API::kMoveOrderInfoV48Size : 0u;
     }
 
     // H-M1 P-B (review F1 of c476a91): a return path M3 saw end or fail is THIS order's only when the last pick was our

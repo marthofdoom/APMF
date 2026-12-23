@@ -822,6 +822,16 @@ int main() {
         // one pick right after the last update, then a real climb: still excused
         CHECK(ExcuseHolds(1, 200, 100));
     }
+    {   // H3: notCarriedWhy, and how much of the block a caller's size gets (a v48 client's struct is 64 bytes: never past it)
+        CHECK(InfoBytes(0) == 0 && InfoBytes(63) == 0 && InfoBytes(64) == 64 && InfoBytes(67) == 64 && InfoBytes(68) == 68 && InfoBytes(200) == 68);
+        CHECK(ReportedWhy(kMovePhase_NotCarried, NotWhy::kOff, 250) == NotWhy::kOff);
+        CHECK(ReportedWhy(kMovePhase_NotCarried, NotWhy::kOff, MoveTuning::kStaleMs + 1) == NotWhy::kNotAsked);   // old news
+        CHECK(ReportedWhy(kMovePhase_Yielded, NotWhy::kOtherArea, 250) == NotWhy::kOtherArea);
+        CHECK(ReportedWhy(kMovePhase_Yielded, NotWhy::kOtherArea, 5000) == NotWhy::kNone);
+        for (const auto p : { kMovePhase_None, kMovePhase_Pending, kMovePhase_Travelling, kMovePhase_Standing, kMovePhase_Returning,
+                              kMovePhase_Blocked, kMovePhase_Unreachable })
+            CHECK(ReportedWhy(p, NotWhy::kOff, 0) == NotWhy::kNone);   // the reason of an earlier stretch is not this phase's
+    }
     {   // Seqlock: one writer rewriting the slot 1e6 times against 4 readers, 0 mixed snapshots.
         auto              slot = std::make_unique<Slot>();
         std::atomic<bool> stop{ false };

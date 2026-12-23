@@ -249,7 +249,9 @@ namespace apmf::moveorder {
             }
         }
         // Why his area did not carry the order at the last uncarried pick (movelogic::WhyNot), with what the pick read.
-        std::string NotCarriedText(const Run& a_r) {
+        std::string NotCarriedText(const Run& a_r, std::uint64_t a_silentMs = 0) {
+            if (a_silentMs > MoveTuning::kStaleMs)
+                return fmt::format("the engine has not asked for his movement for {} ms; its last answer: {}", a_silentMs, NotCarriedText(a_r));
             const auto        why  = static_cast<NotWhy>(a_r.notWhy.load(std::memory_order_relaxed));
             const auto        kind = static_cast<AreaKind>(a_r.areaKind.load(std::memory_order_relaxed));
             const char* const text = why == NotWhy::kNoArea      ? "he has NO standard combat area of his own"
@@ -1257,7 +1259,7 @@ namespace apmf::moveorder {
             } else {
                 spdlog::info("[move] 0x{} {} -> {} (dist {:.0f}, engine passed 0x{:X}){}.", Hex(a_fid), PhaseName(b.phase), PhaseName(phase), dist,
                              r.passed.load(std::memory_order_relaxed),
-                             phase == APMF_API::kMovePhase_NotCarried || phase == APMF_API::kMovePhase_Yielded ? ": " + NotCarriedText(r) : std::string{});
+                             phase == APMF_API::kMovePhase_NotCarried || phase == APMF_API::kMovePhase_Yielded ? ": " + NotCarriedText(r, silent) : std::string{});
             }
             b.phase = phase;
         }
@@ -1302,7 +1304,7 @@ namespace apmf::moveorder {
         spdlog::info("[move] 0x{} {} {}{}: dist {:.0f} of {:.0f},{:.0f},{:.0f}, leash {:.0f}, arrive {:.0f}; picks stand {} / travel {} / engine "
                      "{}; Flee denied {}, Hide denied {}, displaced {}, short stops {} / short-path blocks {}, uncarried deny-only picks {}, blocks {} counted / {} "
                      "excused.", Hex(a_fid), ModeName(b.snap.mode), PhaseName(phase),
-                     phase == APMF_API::kMovePhase_NotCarried ? " (" + NotCarriedText(r) + ")" : std::string{}, dist,
+                     phase == APMF_API::kMovePhase_NotCarried ? " (" + NotCarriedText(r, silent) + ")" : std::string{}, dist,
                      b.snap.points[0][0], b.snap.points[0][1], b.snap.points[0][2], b.snap.leashR, b.snap.arriveR, r.stand.load(), r.travel.load(),
                      r.orig.load(), r.flee.load(), r.hide.load(), disp, r.shortStops.load(), r.shortHolds.load(), r.denyOnly.load(), blocked, excused);
     }
@@ -1371,6 +1373,7 @@ namespace apmf::moveorder {
             if (r.seenSerial.load(std::memory_order_acquire) != s.serial) {
                 info.phase = g_selRefused.load(std::memory_order_relaxed) && !g_moveSel.load(std::memory_order_relaxed)
                                  ? APMF_API::kMovePhase_NotCarried : APMF_API::kMovePhase_Pending;
+                if (info.phase == APMF_API::kMovePhase_NotCarried) info.notCarriedWhy = APMF_API::kMoveNotCarried_NotAsked;
             } else {
                 const auto now      = apmf::combatapproach::WorldMs();
                 const auto lastPick = r.lastPickMs.load(std::memory_order_relaxed);
@@ -1386,11 +1389,13 @@ namespace apmf::moveorder {
                 info.blockedCount    = r.blocked.load(std::memory_order_relaxed);
                 info.lastBlockWhy    = r.lastWhy.load(std::memory_order_relaxed);
                 info.displacedBlocks = r.excused.load(std::memory_order_relaxed);
+                info.notCarriedWhy   = static_cast<std::uint32_t>(ReportedWhy(info.phase, static_cast<NotWhy>(r.notWhy.load(std::memory_order_relaxed)),
+                                                                              now - std::min(now, lastPick)));
             }
         }
-        if (a_out && a_out->size >= APMF_API::kMoveOrderInfoV48Size) {
+        if (a_out && InfoBytes(a_out->size) != 0) {
             const std::uint32_t callerSize = a_out->size;
-            std::memcpy(a_out, &info, APMF_API::kMoveOrderInfoV48Size);
+            std::memcpy(a_out, &info, InfoBytes(callerSize));   // ABI v51: a v48 client's 64 bytes, or all 68
             a_out->size = callerSize;
         }
         return info.phase;

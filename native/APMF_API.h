@@ -90,10 +90,10 @@ namespace RE {
 
 namespace APMF_API {
 
-    // ABI history (v10..v50, what each added and how an older APMF degrades). Gate every use on abiVersion >=
+    // ABI history (v10..v51, what each added and how an older APMF degrades). Gate every use on abiVersion >=
     // N.
     // History: Docs/APMF_API-HISTORY.md#abi-history
-    inline constexpr std::uint32_t kABIVersion = 50;
+    inline constexpr std::uint32_t kABIVersion = 51;
     // ABI 49 is RESERVED for the placed plan's point seat (H1) and is not implemented: nothing gates on 49.
 
     // The exported query function's undecorated name and pointer type.
@@ -4147,6 +4147,22 @@ namespace APMF_API {
         kMoveBlock_ShortPath  = 3,   // the path ended outside leashR
     };
 
+    // APMF_MoveOrderInfo::notCarriedWhy (ABI v51): why his combat area does not carry the order, as of the engine's last
+    // choice. Not 0 only in kMovePhase_NotCarried and kMovePhase_Yielded. APPEND-ONLY.
+    // No waiting cures NoArea and AreaOff: Harbinger repairs an area it finds off at once, so a client that reads one of
+    // these reads an order that cannot start. The claim ends about 1 s later (kApproachState_EngineDropped).
+    enum MoveNotCarriedWhy : std::uint32_t {
+        kMoveNotCarried_None         = 0,   // carried, or the engine was passed (passedThrough says for what)
+        kMoveNotCarried_NoArea       = 1,   // he has no standard combat area of his own
+        kMoveNotCarried_OtherArea    = 2,   // another combat area is current (a package's hold position)
+        kMoveNotCarried_AreaOff      = 3,   // his standard area is switched off and could not be repaired
+        kMoveNotCarried_AreaDisabled = 4,   // the engine disabled it (he flees, or is not in high process)
+        kMoveNotCarried_Waiting      = 5,   // it is on and waits for its next update: normal for about 0.3 s
+        kMoveNotCarried_StoodDown    = 6,   // the claim does not outrank the area's source (APMF_Sources.ini)
+        kMoveNotCarried_NotAsked     = 7,   // the engine has not asked for his movement for 1 s (or its movement tree was
+                                            //   rebuilt by another mod): nothing newer is known
+    };
+
     // APMF_MoveOrderInfo::passedThrough: what the engine was let through for at its last choice. APPEND-ONLY.
     enum MovePass : std::uint32_t {
         kMovePass_EssentialDown = 1u << 0,
@@ -4185,9 +4201,11 @@ namespace APMF_API {
     static_assert(offsetof(APMF_MoveOrder, waypointIndex) == 36, "waypointIndex at +36");
     static_assert(offsetof(APMF_MoveOrder, reserved)      == 44, "reserved at +44");
 
-    // GetMoveOrderState output. EXACT LAYOUT (byte-shared): 64 bytes, every field 4 bytes. The CALLER sets `size`;
-    // APMF fills the v48 fields when `size` >= kMoveOrderInfoV48Size (64, never changes) and writes nothing into a
-    // smaller struct. Counters run since the order (`gen`) went live and start over when it changes or resumes.
+    // GetMoveOrderState output. EXACT LAYOUT (byte-shared): 68 bytes, every field 4 bytes. The CALLER zero-initialises it
+    // and sets `size`; APMF fills the v48 fields when `size` >= kMoveOrderInfoV48Size (64, never changes), the v51 field too
+    // when `size` >= kMoveOrderInfoV51Size (68, never changes), and writes nothing into a smaller struct. An APMF under v51
+    // fills 64 bytes of a 68 byte struct: notCarriedWhy stays 0 there, and 0 in kMovePhase_NotCarried means exactly that (from
+    // v51 on it is never 0 in that phase). Counters run since the order (`gen`) went live and start over when it changes or resumes.
     struct APMF_MoveOrderInfo {
         std::uint32_t size;             // +0   the CALLER sets = sizeof(APMF_MoveOrderInfo)
         std::uint32_t mode;             // +4   a MoveMode
@@ -4205,9 +4223,11 @@ namespace APMF_API {
         std::uint32_t gen;              // +52  the order's sequence (changes with every accepted order)
         float         stopError;        // +56  distance at which a short stop was accepted, else 0
         std::uint32_t displacedBlocks;  // +60  excused blocks (his body was busy: attack, stagger, scripted move)
+        std::uint32_t notCarriedWhy;    // +64  ABI v51: a MoveNotCarriedWhy
     };
     inline constexpr std::uint32_t kMoveOrderInfoV48Size = 64;
-    static_assert(sizeof(APMF_MoveOrderInfo) == 64, "APMF_MoveOrderInfo is 64 bytes, byte-shared with clients");
+    inline constexpr std::uint32_t kMoveOrderInfoV51Size = 68;
+    static_assert(sizeof(APMF_MoveOrderInfo) == 68, "APMF_MoveOrderInfo is 68 bytes, byte-shared with clients");
     static_assert(alignof(APMF_MoveOrderInfo) == 4, "APMF_MoveOrderInfo aligns to 4");
     static_assert(offsetof(APMF_MoveOrderInfo, phase)         == 8,  "phase at +8");
     static_assert(offsetof(APMF_MoveOrderInfo, dist)          == 16, "dist at +16");
@@ -4215,6 +4235,8 @@ namespace APMF_API {
     static_assert(offsetof(APMF_MoveOrderInfo, arrivedCount)  == 40, "arrivedCount at +40");
     static_assert(offsetof(APMF_MoveOrderInfo, ownerHandle)   == 48, "ownerHandle at +48");
     static_assert(offsetof(APMF_MoveOrderInfo, stopError)     == 56, "stopError at +56");
+    static_assert(offsetof(APMF_MoveOrderInfo, displacedBlocks) == kMoveOrderInfoV48Size - 4, "the v48 fields end at 64");
+    static_assert(offsetof(APMF_MoveOrderInfo, notCarriedWhy) == kMoveOrderInfoV48Size, "notCarriedWhy at +64");
 
     // The v48 interface: APMF_API_v38's members verbatim (prefix EXTENSION, v39..v47 added no slot), then TWO
     // appended slots. BYTE-SHARED with MFO: mirror it byte-identically. Gate on `abiVersion >= 48` (INVARIANTS #14b).

@@ -1644,11 +1644,11 @@ namespace apmf::combatapproach {
                              "combat area, so the combat update is not standing still, the area is dead ({}).", Hex(id), pickedSilent,
                              apmf::moveorder::NotCarriedTextOf(id));
             if (endWhy) {
-                const std::string why = cannotStart ? fmt::format("{}: {}; {} picks in a row found it so for {} ms, and it could not be mended:",
+                const std::string text = cannotStart ? fmt::format("{}: {}; {} picks in a row found it so for {} ms, and it could not be mended:",
                                                                   endWhy, apmf::moveorder::NotCarriedTextOf(id), picks.dead.picks,
                                                                   wnow - (std::min)(wnow, picks.dead.sinceMs))
                                                     : std::string{ endWhy };
-                End(id, endState, why.c_str());
+                End(id, endState, text.c_str());
                 continue;
             }
             if (next == APMF_API::kApproachState_Yielded && prevState != next && (sf & kSeatYielded) != 0)
