@@ -189,6 +189,8 @@ namespace apmf::moveorder {
             // The last uncarried pick's reason (movelogic::NotWhy) and what it read (movelogic::AreaFacts): the pick writes, Poll prints.
             std::atomic<std::uint32_t> notWhy{ 0 }, areaKind{ 0 }, areaOwn{ 0 }, areaActive{ 0 }, areaEnabled{ 0 };
             std::atomic<std::int32_t>  areaPrio{ 0 };
+            std::atomic<std::uint64_t> deadSinceMs{ 0 };   // movelogic::DeadRun
+            std::atomic<std::uint32_t> deadPicks{ 0 }, picks{ 0 };   // picks: every pick under this order
         };
         struct Book {   // GAME THREAD only
             Snapshot      snap{};
@@ -365,11 +367,12 @@ namespace apmf::moveorder {
                              &a_r.down, &a_r.walkBacks, &a_r.lastPick, &a_r.denyOnly, &a_r.shortEnds, &a_r.shortStops, &a_r.shortHolds,
                              &a_r.blocked, &a_r.excused, &a_r.lastWhy, &a_r.blockN, &a_r.returnDone, &a_r.returnSeen, &a_r.lastBody,
                              &a_r.renew, &a_r.renewKind, &a_r.interrupts, &a_r.seenChain, &a_r.notWhy, &a_r.areaKind, &a_r.areaOwn, &a_r.areaActive,
-                             &a_r.areaEnabled })
+                             &a_r.areaEnabled, &a_r.deadPicks, &a_r.picks })
                 c->store(0, std::memory_order_relaxed);
             for (auto& m : a_r.blockMs) m.store(0, std::memory_order_relaxed);
             for (auto& d : a_r.blockDist) d.store(0.0f, std::memory_order_relaxed);
             a_r.retryAtMs.store(0, std::memory_order_relaxed);
+            a_r.deadSinceMs.store(0, std::memory_order_relaxed);
             a_r.lastPrev.store(0, std::memory_order_relaxed);
             a_r.lastBlockDist.store(-1.0f, std::memory_order_relaxed);
             for (auto& p : a_r.phaseMs) p.store(0, std::memory_order_relaxed);
@@ -498,9 +501,16 @@ namespace apmf::moveorder {
             return t_sel.slot >= 0;
         }
 
+        void NoteDead(Run& a_r, NotWhy a_why, std::uint64_t a_now) {
+            DeadRun d{ a_r.deadSinceMs.load(std::memory_order_relaxed), a_r.deadPicks.load(std::memory_order_relaxed) };
+            d.Pick(a_why, a_now);
+            a_r.deadSinceMs.store(d.sinceMs, std::memory_order_relaxed);
+            a_r.deadPicks.store(d.picks, std::memory_order_release);
+        }
+
         // One uncarried pick's reason, from his areas as they are now (reads only; his own combat thread). A pick the engine was
         // passed is not judged: the order never overrides those children.
-        void NoteWhyNot(Run& a_r, bool a_passed, RE::CombatController* a_ctl, apmf::movelogic::Rank a_rank) {
+        void NoteWhyNot(Run& a_r, bool a_passed, RE::CombatController* a_ctl, apmf::movelogic::Rank a_rank, std::uint64_t a_now) {
             const AreaFacts f   = a_passed ? AreaFacts{} : apmf::combatapproach::FactsOf(a_ctl);
             const NotWhy    why = a_passed ? NotWhy::kNone : WhyNot(f, a_rank);
             a_r.areaKind.store(static_cast<std::uint32_t>(f.current), std::memory_order_relaxed);
@@ -509,6 +519,7 @@ namespace apmf::moveorder {
             a_r.areaActive.store(f.ownActive, std::memory_order_relaxed);
             a_r.areaEnabled.store(f.ownEnabled, std::memory_order_relaxed);
             a_r.notWhy.store(static_cast<std::uint32_t>(why), std::memory_order_relaxed);
+            NoteDead(a_r, why, a_now);
         }
 
         Pick DecideNow() {
@@ -531,6 +542,7 @@ namespace apmf::moveorder {
             Run&                r   = g_run[static_cast<std::size_t>(t_sel.slot)];
             const std::uint64_t now = apmf::combatapproach::WorldMs();
             Begin(r, s, now);
+            r.picks.fetch_add(1, std::memory_order_relaxed);
 
             // The engine's own answers that an order never overrides (asked through their own nodes, so hooks compose).
             std::uint32_t passed = 0;
@@ -567,7 +579,7 @@ namespace apmf::moveorder {
             }
             if (carry != Carry::kCarried) {
                 NotePick(t_sel.fid, nullptr, false, false, now);
-                NoteWhyNot(r, passed != 0, who.ctl, static_cast<apmf::movelogic::Rank>(s.rank));
+                NoteWhyNot(r, passed != 0, who.ctl, static_cast<apmf::movelogic::Rank>(s.rank), now);
                 if (carry == Carry::kNot && !passed && !r.hurried.load(std::memory_order_relaxed) && apmf::combatapproach::HurryArea(who.ctl))
                     r.hurried.store(true, std::memory_order_relaxed);
                 Account(r, passed || carry == Carry::kOutranked ? APMF_API::kMovePhase_Yielded : APMF_API::kMovePhase_NotCarried, now);
@@ -586,6 +598,7 @@ namespace apmf::moveorder {
                 return none;
             }
 
+            NoteDead(r, NotWhy::kNone, now);   // carried
             const auto& p  = who.actor->data.location;
             const float dx = p.x - tgt[0], dy = p.y - tgt[1], dz = p.z - tgt[2];
             const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
@@ -1315,6 +1328,30 @@ namespace apmf::moveorder {
         Snapshot  s;
         const int i = FindSlot(a_fid);
         return i >= 0 && g_slots[static_cast<std::size_t>(i)].Read(a_fid, s) && Strict(s.mode) ? s.owner : APMF_API::kInvalidHandle;
+    }
+
+    namespace {
+        // His runtime block when it runs the order published for him now, else nullptr. GAME THREAD.
+        const Run* RunOf(RE::FormID a_fid) {
+            const int i = FindSlot(a_fid);
+            if (i < 0) return nullptr;
+            const Run& r = g_run[static_cast<std::size_t>(i)];
+            return r.seenSerial.load(std::memory_order_acquire) == g_book[static_cast<std::size_t>(i)].snap.serial ? &r : nullptr;
+        }
+    }
+    PickFacts PicksOf(RE::FormID a_fid) {
+        PickFacts f;
+        if (const Run* r = RunOf(a_fid)) {
+            f.picks        = r->picks.load(std::memory_order_relaxed);
+            f.lastPickMs   = r->lastPickMs.load(std::memory_order_relaxed);
+            f.dead.picks   = r->deadPicks.load(std::memory_order_acquire);
+            f.dead.sinceMs = r->deadSinceMs.load(std::memory_order_relaxed);
+        }
+        return f;
+    }
+    std::string NotCarriedTextOf(RE::FormID a_fid) {
+        const Run* r = RunOf(a_fid);
+        return r ? NotCarriedText(*r) : std::string{ "his movement was never picked under this order" };
     }
 
     std::uint32_t PhaseOf(RE::FormID a_fid) { return GetState(a_fid, nullptr); }

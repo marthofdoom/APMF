@@ -36,6 +36,14 @@ namespace apmf::moveorder {
     // Both ends of ch.24's return-leaf tail are seated: M3 (the leaf's update) and core/ActionGate.cpp's act seat on the leaf.
     // Without the act seat a tail could outlive its leaf, so none is opened. Any thread, after both Installs.
     bool TailSeated();
+    // His movement picks, for ch.24's stall floor and prompt end (GAME THREAD). Zeroes while no pick ran under his order yet.
+    struct PickFacts {
+        std::uint32_t               picks      = 0;   // under this order
+        std::uint64_t               lastPickMs = 0;   // WORLD ms
+        apmf::movelogic::DeadRun    dead{};           // the uncarried picks in a row whose reason no waiting cures
+    };
+    PickFacts   PicksOf(RE::FormID a_fid);
+    std::string NotCarriedTextOf(RE::FormID a_fid);   // the last uncarried pick's reason, in words (GAME THREAD)
     // The Return To Combat Area leaf's act(), from core/ActionGate.cpp's act seat BEFORE the engine's own (combat thread; any
     // other node returns at once). A new run: his open tail (movelogic::TailTable) closes. Called only while a tail is open.
     void NoteReturnAct(void* a_node, void* a_thread);
