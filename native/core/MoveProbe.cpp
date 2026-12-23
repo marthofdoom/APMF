@@ -4,6 +4,10 @@
 #include "core/Allowance.h"
 #include "core/MoveProbe.h"
 #include "core/MoveProbeEvents.h"
+#include "core/CombatOps.h"     // P7: no read through a controller a queued StopCombat may free (#4a)
+#include "core/CombatStyle.h"   // P7: EngineStyleOf
+#include "core/MoveOrder.h"     // P7: GetState
+#include "core/MoveProbeLogic.h"
 
 #include <algorithm>
 #include <array>
@@ -81,6 +85,8 @@ namespace apmf::moveprobe {
             RE::NiPoint3     pos{};
             float            startDist = 0.0f, dist = 0.0f, minDist = 0.0f;
             bool             bodyAtLast = false;
+            moveprobelogic::StandClock stand{};           // P7
+            moveprobelogic::Budget     standLines{};
             std::size_t      lastBody = kFree;
             std::array<Bucket, kBodyN> body{};
             std::array<Bucket, kLeafN> byLeaf{};          // by the running movement leaf
@@ -91,6 +97,9 @@ namespace apmf::moveprobe {
             std::atomic<std::uint64_t> rtcaActMs{ 0 };
             std::atomic<std::uint32_t> attackLeaf{ ~0u };  // the running attack leaf (act seen, pop not yet)
             std::atomic<std::uint64_t> attackMs{ 0 };
+            std::atomic<std::uint32_t> actLeaf{ ~0u };     // P7: the last leaf entered that moves nobody (it ran)
+            std::atomic<bool>          actRuns{ false };   // ...and its pop has not come yet
+            std::atomic<std::uint64_t> actMs{ 0 };
             std::atomic<std::uintptr_t> aimVt{ 0 };        // the current aim controller's vtable, 0 = none
             std::atomic<std::uint64_t> aimMs{ 0 };         // when S1 last read it (0 = never)
             std::atomic<std::uint32_t> aimChanges{ 0 };
@@ -274,6 +283,76 @@ namespace apmf::moveprobe {
             return out;
         }
 
+        // ---- P7 (GAME THREAD, no probe lock held on entry) ----
+        // He stands where he was told to and a fight goes on beside him: is the foe beyond his reach, or does the engine hold him
+        // back? Offsets, the same on all three builds: the weapon's reach +0x174 and the race's unarmed reach +0x14C (AE 0x6B567E,
+        // 0x6749D7; SE 0x623F5E; 1.7.104 0x6C80FE), the style's data at +0x20 with offensive +0x00 and group offensive +0x08 (AE
+        // 0x8DBFEB, 0x8DBFF3; SE 0x844C8B, 0x844C93; 1.7.104 0x8F1AEB, 0x8F1AF3).
+        static_assert(offsetof(RE::TESObjectWEAP, weaponData) + offsetof(RE::TESObjectWEAP::Data, reach) == 0x174);
+        static_assert(offsetof(RE::TESRace, data) + offsetof(RE::RACE_DATA, unarmedReach) == 0x14C);
+        static_assert(offsetof(RE::TESCombatStyle, generalData) == 0x20 && offsetof(RE::CombatStyleGeneralData, groupOffensiveMult) == 8);
+
+        std::uint32_t AlliesOn(RE::Actor* a_actor, const RE::Actor* a_foe) {
+            if (apmf::combatops::Pending(a_actor->GetFormID())) return 0;
+            auto* cc = a_actor->GetActorRuntimeData().combatController;
+            auto* g  = cc ? cc->combatGroup : nullptr;
+            if (!g) return 0;
+            std::vector<RE::ActorHandle> members;
+            {
+                RE::BSReadLockGuard guard(g->lock);
+                for (const auto& m : g->members) members.push_back(m.memberHandle);
+            }
+            std::uint32_t n = 0;
+            for (const auto& h : members)
+                if (const auto a = h.get(); a && a.get() != a_actor && !a->IsDead() && a->GetActorRuntimeData().currentCombatTarget.get().get() == a_foe) ++n;
+            return n;
+        }
+
+        void StandProbe(RE::FormID a_id, RE::Actor* a_actor, std::uint64_t a_now) {
+            using namespace apmf::moveprobelogic;
+            APMF_API::APMF_MoveOrderInfo info{};
+            info.size = sizeof(info);
+            const bool standing = apmf::moveorder::GetState(a_id, &info) == APMF_API::kMovePhase_Standing && info.mode == APMF_API::kMove_Stand;
+            std::uint32_t leaf = ~0u, h = 0;
+            std::uint64_t leafMs = 0, atkMs = 0, stoodMs = 0;
+            bool          runs = false;
+            {
+                std::unique_lock lk(g_mx);
+                const auto it = g_recs.find(a_id);
+                if (it == g_recs.end()) return;
+                Rec& r = *it->second;
+                if (!r.stand.Feed(standing, info.gen, a_now) || !r.standLines.Take(ProbeTuning::kStandLines)) return;
+                stoodMs = r.stand.StoodMs(a_now);
+                leaf    = r.actLeaf.load(std::memory_order_relaxed);
+                leafMs  = r.actMs.load(std::memory_order_relaxed);
+                runs    = r.actRuns.load(std::memory_order_relaxed);
+                atkMs   = r.attackMs.load(std::memory_order_relaxed);
+                h       = r.claim;
+            }
+            const auto  foe    = a_actor->GetActorRuntimeData().currentCombatTarget.get();
+            const float dist   = foe ? a_actor->GetPosition().GetDistance(foe->GetPosition()) : -1.0f;
+            auto*       inHand = a_actor->GetEquippedObject(/*left*/ false);
+            const auto* weap   = inHand ? inHand->As<RE::TESObjectWEAP>() : nullptr;
+            const auto* race   = a_actor->GetActorRuntimeData().race;
+            const auto* gmst   = RE::GameSettingCollection::GetSingleton() ? RE::GameSettingCollection::GetSingleton()->GetSetting("fCombatDistance") : nullptr;
+            const float reach  = weap ? (gmst ? gmst->GetFloat() * weap->weaponData.reach : 0.0f) : race ? race->data.unarmedReach : 0.0f;
+            const float slack  = ProbeTuning::kBodyWidth;
+            const auto* style  = apmf::combatstyle::EngineStyleOf(a_actor);
+            const bool  player = foe && foe->IsPlayerRef();
+            const bool  lately = atkMs != 0 && a_now - (std::min)(a_now, atkMs) < ProbeTuning::kStandLineMs;
+            const std::string leafText = leaf < kLeafN ? fmt::format("{} {} for {} ms", g_name[leaf], runs ? "RUNNING" : "ended, entered", a_now - (std::min)(a_now, leafMs)) : std::string{ "none yet" };
+            const std::string foeText  = foe ? fmt::format("0x{} '{}' at {:.0f}, {} other ally(ies) on it, it fights {}", Hex(foe->GetFormID()), foe->GetName() ? foe->GetName() : "?",
+                                                           dist, AlliesOn(a_actor, foe.get()),
+                                                           foe->GetActorRuntimeData().currentCombatTarget.get().get() == a_actor ? "HIM" : "somebody else") : std::string{ "none" };
+            const std::string styleText = style ? fmt::format("offensive {:.2f}, group offensive {:.2f} ({})", style->generalData.offensiveMult, style->generalData.groupOffensiveMult,
+                                                              GroupValueCounts(style->generalData.groupOffensiveMult, player) ? "counts: the foe is the player" : "NOT read by the engine for this foe")
+                                                : std::string{ "not read (the ch.33 seats are not installed, or he has no style)" };
+            spdlog::info("[moveprobe P7] 0x{} '{}' STANDS for {} ms (h={}): {}. Action leaf: {}. Last attack leaf {}. Foe {}. Reach {:.0f} ({}, up to {:.0f} more for the two bodies, assumed). "
+                         "Style: {}.", Hex(a_id), a_actor->GetName() ? a_actor->GetName() : "?", stoodMs, h, StandText(ReadStand(dist, reach, slack, lately)), leafText,
+                         atkMs == 0 ? std::string{ "never in this order's claim" } : fmt::format("{} ms ago", a_now - (std::min)(a_now, atkMs)), foeText, reach,
+                         weap ? (weap->GetName() ? weap->GetName() : "?") : "unarmed", slack, styleText);
+        }
+
     }
 
     bool On() { return g_on.load(std::memory_order_relaxed); }
@@ -293,6 +372,11 @@ namespace apmf::moveprobe {
         r.acts[i].fetch_add(1, std::memory_order_relaxed);
         if (a_denied) return;   // force-failed: it was entered and never ran
         if (g_kind[i] & kMove) r.lastMove.store(i, std::memory_order_relaxed);
+        if (!(g_kind[i] & kMove) || (g_kind[i] & kAttack)) {   // P7: the action half's leaves (and the few of the movement half that move nobody)
+            r.actLeaf.store(i, std::memory_order_relaxed);
+            r.actMs.store(now, std::memory_order_relaxed);
+            r.actRuns.store(true, std::memory_order_relaxed);
+        }
         if (i == g_rtcaIdx) {
             r.rtcaActMs.store(now, std::memory_order_relaxed);
             r.p2Ran.store(false, std::memory_order_relaxed);
@@ -306,13 +390,14 @@ namespace apmf::moveprobe {
     void NotePop(std::uintptr_t a_vt, RE::FormID a_actor) {
         if (a_actor == 0) return;
         const auto it = g_idx.find(a_vt);
-        if (it == g_idx.end() || g_kind[it->second] == 0) return;
+        if (it == g_idx.end()) return;
         if (it->second == g_rtcaIdx) events::TravelPop(a_actor);
         std::shared_lock lk(g_mx);
         if (const auto rit = g_recs.find(a_actor); rit != g_recs.end()) {
             auto a = it->second, m = it->second;   // an index is in at most the slots of its kinds
             rit->second->attackLeaf.compare_exchange_strong(a, ~0u, std::memory_order_relaxed);
             rit->second->lastMove.compare_exchange_strong(m, ~0u, std::memory_order_relaxed);
+            if (rit->second->actLeaf.load(std::memory_order_relaxed) == it->second) rit->second->actRuns.store(false, std::memory_order_relaxed);
         }
     }
 
@@ -373,6 +458,7 @@ namespace apmf::moveprobe {
             }
         }
         if (!line.empty()) spdlog::info("{}", line);
+        StandProbe(a_id, a_actor, now);
     }
 
     void Finish(RE::FormID a_id, const char* a_why) {
@@ -479,7 +565,7 @@ namespace apmf::moveprobe {
         events::Install();
         g_on.store(true, std::memory_order_release);
         spdlog::info("[moveprobe] ON ([Probe] bMoveProbe=1, passive): {} leaves indexed ({} movers, {} weapon attacks); P1 one "
-                     "summary per ch.24 claim, P3 on the ch.24 gait line.", k, moves, attacks);
+                     "summary per ch.24 claim, P3 on the ch.24 gait line, P7 every 5 s of a stand.", k, moves, attacks);
         if (p2) spdlog::info("[moveprobe] P2 seat on the Return To Combat Area leaf update (0x04), observe-only, chaining.");
         else spdlog::error("[moveprobe] P2 REFUSED: the Return To Combat Area leaf update seat did not verify or install.");
     }

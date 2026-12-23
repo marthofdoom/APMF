@@ -426,6 +426,10 @@ namespace apmf::combatstyle {
                      apmf::allowance::RuntimeLabel(rt->name), siteB - base, siteA - base, update - base, kMaxSlots);
     }
 
+    const RE::TESCombatStyle* EngineStyleOf(RE::Actor* a_actor) {
+        return a_actor && Installed() ? g_actorGet(a_actor) : nullptr;
+    }
+
     const char* RefuseReason(RE::FormID a_actor, const APMF_API::APMF_Param* a_param) {
         if (!Installed()) return NotInstalledReason();
         if (a_actor == 0x14) return "the actor is the player (a combat style claim serves NPCs only)";

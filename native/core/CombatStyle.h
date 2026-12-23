@@ -20,6 +20,10 @@ namespace apmf::combatstyle {
     // ControlMap::EnqueueRequest: why a kIntent_CombatStyle request must be refused (nullptr = accept). Any thread.
     const char* RefuseReason(RE::FormID a_actor, const APMF_API::APMF_Param* a_param);
 
+    // READ-ONLY, for a probe (GAME THREAD): the style the engine's own Actor::GetCombatStyle answers for him now, a live claim
+    // included. Null when the seats are not installed (the address is unproven then) or he has none.
+    const RE::TESCombatStyle* EngineStyleOf(RE::Actor* a_actor);
+
     // The channel's lifecycle (GAME THREAD). SetClaim resolves param.form to a TESCombatStyle and publishes the
     // actor's slot for the seats (not live until the next Heartbeat has ranked the claim against the Engine source).
     // `a_actor` may be null (the slot is then dropped: inert).

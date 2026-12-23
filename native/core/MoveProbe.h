@@ -13,6 +13,8 @@
 //   P1 which leaf / attack / hit reaction moved him toward or away from the claim's point;
 //   P2 why a Return To Combat Area path ends with status 5 (the area switch-off);
 //   P3 which aim controller holds his aim, and whether an attack leaf is running.
+//   P7 while he STANDS on a strict order: every 5 s which action leaf runs, how long since an attack, the foe's distance
+//      against his reach, how many allies fight the same foe, and the offensive values the engine read;
 // and per strict order, one capped line per event (core/MoveProbeEvents.h): P4 attack displacement, P5 travel and
 // path, P6 the time to the first real step.
 // Nothing here denies, writes engine state or changes a return value. P1 and P3 ride seats
