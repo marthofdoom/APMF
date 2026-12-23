@@ -1773,6 +1773,7 @@ unchanged but for the captured site, now a parameter). So the deny is ahead of t
 non-chaining YES and every other YES. INVARIANTS #20 "a NO without asking". What breaks: capturing the return address in the body
 (it is the wrapper's), or asking after any YES exit. A denied staff skips the body's `inventory->dirty = true` for a live cast
 claim; his other magic and staff items and `AskRebuildForItemlessClaim` still ask for the rebuild.
+**THE PRODUCT HOLD (2026-12-23, `fix/orders-never-start`, NOT field run).** `ProductHold(actor, item, competes, facet, src, playerMenu)` is the ONE answer to "may this item take a hand that holds a cast claim's conjured weapon": the rule is `productgrant::AskHold` / `HandsFilled`, the priority is the GRANT's client (the claim may be over). Callers: the equip sink on every path (`pHold`, step 1b, verdict "hand held by the product of a cast claim") and the weapon 0x0F seats (`ProductHoldRefuses`), so the AI is not told yes and then refused. Not refused: that client, the player's menu, an unnamed caller, any unequip. Off with `bHandClaimBlocksEquip=0`. `HoldsProduct` also makes the sink govern an actor with no claim left. `UnequipWatch` (`core/EquipSink.cpp`) names who took a conjured weapon out (the engine's equip event, passive). NOT covered: a SPELL put into the hand never enters the sink. **What breaks:** a hold that asks for a live claim (the bow outlives it), or one that forgets `TwoHanded` (a bow shows in one hand and fills both).
 **BOUND-BOW PLAN 1.3 / 2.4 (2026-12-15, NOT field run).** `ProductAdmission(actor, item, refusingClaim, blacked, allowGrant, heldNow)` is the ONE reader of "the client's own cast product": live case = `ControlMap::LiveCastClaims` + `IsClaimProduct` (called after the RCU copy-out), grant case = `core/ProductGrant.h` `Table` under the leaf `g_grantMx`, honoured only while held, NEVER erased by a read (review R2 of 188ad9ae: a combat-thread read may predate the equip), erased by the sink's `NoteProductEquip` (every non-player equip of the item while it is in neither hand, before the thunk's early return, order in `productgrant::SinkEntry`; gate = the relaxed `g_grantCount`; review R1) and `ForgetProductGrant` (a governed actor's BoundItem conjure that is not a live product, review F1 of 91c0e792): keyed by base form, so these are what end a grant with its instance, bounded 1024, emptied by `ResetProducts`. Same client (`sources::ClientForHandle`) and not `blacked` = admit. `RecordProductGrant` (sink only), `ProductSiteFirst` (per (actor, item, site) once-gate). The product cache now also holds the spell's `bothHands` (carrierlogic::ShapeOf on its equip slot) and `concentration` facts for `SpellShapeOf` / `HasWeaponProduct` (the charge guard). Callers: EquipSink (BoundItem path), HandBlock DeclaredSetAnswer + Ch15Refuses, EquipAuthority Enforce. What breaks: calling `IsClaimProduct` / `SpellShapeOf` under any APMF lock (it may LookupByID); widening the sink's live case beyond the BoundItem path; dropping the sink's `NoteProductEquip` or moving it behind the early return, or dropping the non-live `ForgetProductGrant` (a grant then answers for the AI's own later conjure of the same bow, the first for a ch.15-only or unclaimed actor); erasing a grant on a read; recording it on only one side of the worker. Also open: APMF-B331, APMF-B332, APMF-B333 (counters only). Open backlog: APMF-B330 (first match, not BetterClaim-best; also ChargeGuardHolds).
 **ABI v46 (2026-11-23, `feat/seat-unseated-casters`, NOT field run): two blocks right after the engine's answer.**
 (1) ROW EQUIP ADMISSION: on the 8 Stagger / Disarm / TargetEffect / Paralyze item vtables (`g_rowItemVts`, spell + staff),
@@ -2360,7 +2361,7 @@ earlier order's point exists; CarryNow writing an area whose record is not ours 
   Returning}` suspends the no-progress and arrived-idle ends; Free behaves as a plain ch.24 area there: review F1 of 69e5e6d) and
   `channels/CombatApproach.cpp` Poll's approach state (`movePhase` Standing -> Holding, Travelling / Returning / Blocked -> Approaching; right
   under Free too, no mode test needed). A new reader of `PhaseOf` / `GetState` decides the same question. **TRAP: `kMove_Free` == 0 == zero-init:**
-  `GetState` fills the block only when `size >= kMoveOrderInfoV48Size`, and an actor with NO order also leaves `mode` 0, so set `size` and test
+  `GetState` fills the block only when `size >= kMoveOrderInfoV48Size` (the v51 field from `kMoveOrderInfoV51Size`), and an actor with NO order also leaves `mode` 0, so set `size` and test
   the phase before reading mode 0 as Free (a missing `size` reads every order as Free and silently kills the ch.21 strict suspension; comments at
   `MoveOrder.h` GetState and the CombatEntry.cpp watchdog). Client side: MFO's `StrictOrderMoving`
   must read the mode (STATUS M-1 to-build).
@@ -2380,6 +2381,21 @@ earlier order's point exists; CarryNow writing an area whose record is not ours 
   reader for ActionGate, MoveProbe and this) may return its hypothesis A, which is not a CombatController: `WhoIs` rejects that. Writing
   `isFleeing` (the engine's context pop owns it; since fix/free-flee-hole it is not even read); denying on `kSeatStood` alone (a fleeing actor's area is disabled, S1 returns before that bit).
 
+- **THE OLD WALK'S TAIL, THE AREA FOUND OFF, THE ORDER THAT CANNOT START (`fix/orders-never-start`, 2026-12-23, NOT field run).** An area whose
+  active byte (+0x2C) is 0 is never updated and never picked again (UpdateAreas AE `0x55BF50` / SE `0x5004E0` / 1.7.104 `0x563DC0`), and the
+  one writer of that 0 is the return leaf when its path fails (AE `0x8AD2F2` / SE `0x81040A` / 1.7.104 `0x8C2862`). All state in
+  `channels/CombatApproach.cpp` under `g_areaMx`, all rules in `core/MoveOrderLogic.h`.
+  - `TailTable`: a strict claim's end (`OpenTail` in Release / Apply / End / the leash, in the SAME `g_entryMx` section as `SetLive(false)`) leaves the
+    walk it started watched until he arrives, starts a new one (`NoteReturnAct`, from the act seat) or stops fighting. A failure inside it is
+    M3's repair. `FinishedBound` says when an area still carries the finished bound. No tail without the act seat.
+  - `FoundOffTable`: S3 finds the area off at a claim's start: switched on ONCE per claim (`MendOff`), saved, switched off again at the end
+    (`kMend`), or kept on when the actor's own previous bound broke it (`kMendOwn`). `RestoreBeforeSave` puts the engine's 0 in the save.
+  - Poll: `CannotStart` (`kDeadAreaMs` and `kDeadAreaPicks` of NoArea / Off that nothing mended) ends the claim EngineDropped; `ExcuseHolds`
+    takes the scripted-move excuse away once his movement is picked while S1 stays silent. Strict orders only.
+  - `ReportedWhy` / `InfoBytes`: `APMF_MoveOrderInfo::notCarriedWhy` (ABI v51). A caller's 64 bytes are never overrun.
+  - **What breaks:** opening the tail in a second lock section (a failure in between is nobody's); repairing on every pick (a watchdog: an area that
+    goes off again under a live claim is M3's to name); ending a claim on `kWaiting` (every healthy order waits for one update).
+  - **To add** a reason: `NotWhy` + `MoveNotCarriedWhy` (static_asserts tie them) + `NotCarriedText`. A threshold: `MoveTuning`.
 ### `native/core/MoveProbe.{h,cpp}` — `[Probe] bMoveProbe`: movement probes P1 / P2 / P3 (PASSIVE, 2026-11-24)
 MFO `Docs/research/2026-11/tight-movement-plan.md` section 9. Default OFF (installs nothing, `On()` / `Watching()` false). A
 record per live ch.24 claim, made by `Sample` (ch.24 `Poll`, game thread, live + in combat), closed by `Finish` (ch.24 `End`
@@ -2404,6 +2420,9 @@ owner change without a Release (`TakeOver`), all through `core/MoveProbe.cpp`. `
   only in the TRAVEL STILL OPEN line). `NoteAct` / `NotePop` open and close a travel. Short path blocks come from `Tick`.
 - **P4 / P6** ride `Tick`: ch.24 `Poll`, every frame, BEFORE its 100 ms throttle. P6 counts a step only after the engine was sent (phase
   TRAVELLING or RETURNING; a Free order apart); an earlier one is counted apart.
+- **P7** (2026-12-23, in `MoveProbe.cpp`, `StandProbe` from `Sample`): one line every 5 s of an unbroken Stand: the action leaf, ms since an
+  attack leaf, the foe's distance and his reach, allies on the same foe, the style's offensive values. The engine reads the GROUP offensive
+  value only when the foe is the player (AE `0x8DBFD0` / SE `0x844C70` / 1.7.104 `0x8F1AD0`).
 - **To add or change** a cap or threshold: `ProbeTuning` in `MoveProbeLogic.h`. Host test `tools/move_probe`.
 - **What breaks:** reading an interface without `IsClass` (the flight follower has another layout); reading the path nodes outside the
   follower's own reader lock (+0xE8), or calling anything while it is held; calling the interfaces' `VisitNodes` (takes no lock); moving
@@ -2585,6 +2604,7 @@ engine's own ranged leaf passes it (AE 48126 / SE 46957). Anything else = 1. To 
 this function only. What breaks: a literal 1 for ammo at any equip call. The engine then splits off a worn stack of one arrow
 (AE 0x22C0BD), the first shot empties it (`Actor::UseAmmo`, slot 0xD2, AE 0x6B6000: worn ammo cleared, unequipped, nothing
 re-equips) and the archer stands with a drawn bow. Game thread (it walks the inventory, ammo only).
+**2026-12-23:** every OTHER path asks `ProductAdmission` too, with the grant (weapons only, `admit` only), as the 0x0F seats do: the sink no longer refuses the bow its selection seat admitted.
 **BOUND-BOW PLAN 1.3 (2026-12-15, NOT field run).** Before the verdict: on the `BoundItem` path only (`caller.known`, not external, not self), `equipgate::ProductAdmission` (live case). Same client and not `blacked`: step 5 is skipped (`productAdmit`, verdict `allow (the product of the client's own cast claim)`, no ranking). Another client: the ch.17 declared-set step ONLY is ranked with the cast claim's client as the source (`ch17Src`; the hand-claim block and the ch.26 force step keep `eqSrc`, review F2 of 91c0e792). A let-through of a live product records the grant before AND after the worker (`RecordProductGrant`, review R2 of 188ad9ae); a governed actor's BoundItem conjure that is not a live product forgets it (`ForgetProductGrant`, review F1); every non-player equip runs `NoteProductEquip` before the thunk's early return (`productgrant::SinkEntry`, review R1); one `[apmf][equip-obs] ... path=BoundItem: the product of the live cast claim` line per (actor, item). **`channels/EquipAuthority.cpp` Enforce:** a declared entry of any type that competes for a hand holding the same client's product (weapon, shield, torch: `competes & (Right|Left)`, review F3) is skipped (`skipped-own-product` on the pass line). The ch.26 force step is unchanged (the one same-client conflict left, DENY-COMPLETENESS-AUDIT "The claim's product").
 **ABI v33 PER-ITEM DENY (2026-11-08, ClickUp 86e3t8w23):** `SetEquipDenyItems` stores up to `kMaxEquipDeny` (16)
 base forms on the ch.17 claim (`Claim::equipDenyForms`, `PendingOp::kSetEquipDeny`, `ControlMap::ApplySetEquipDeny`:

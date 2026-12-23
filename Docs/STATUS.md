@@ -13,6 +13,20 @@ change. Proven by comparing the two executables (`tools/verified_addresses/prove
 "1.6.1179 (GOG) proof"). The tables for 1.6.1170, 1.5.97 and 1.7.104 are byte-identical. Field observable on GOG:
 `[runtime] 1.6.1179.0: SUPPORTED` and `[selfcheck] ... 322/322 verified`.
 
+## HEAD OF WORK 2026-12-23 -- ORDERS THAT NEVER START, AND THE CONJURED BOW, branch `fix/orders-never-start`, NOT field run
+Agentlog `_agentlogs/apmf/fix-orders-never-start.md`. ABI v51 (`APMF_MoveOrderInfo::notCarriedWhy`), no co-save change, no new seat.
+**A. Orders that never start.** Field 12-22: the walk to an old order's point failed after that order was over, the engine switched his combat
+area off, and no later order could be carried. The old walk is now watched to its end, an area found off is switched on and reported, and an
+order that cannot start ends after about 1 s instead of hanging. MAP.md "THE OLD WALK'S TAIL".
+**Look for:** `[ch.24] 0x.. LEAF TAIL: .. FAILED (path status 5) .. switched on again` (the cause, caught); `AREA FOUND OFF at the start of claim`
+(another road to the same state); `[move] 0x.. .. -> NOT CARRIED ..: <why>`; `the order CANNOT START`; the heartbeats `tails:` and `found-off:`.
+**Wrong if** `AREA FOUND OFF` comes often while `LEAF TAIL` stays 0 (the cause is another one), or an order hangs in NOT CARRIED for seconds.
+**B. The conjured bow.** Field 12-22: the engine's outfit apply put a sword over a bow conjured 88 ms before. The hand is now closed while the
+conjured weapon is in it. **Look for:** `[product hold] 0x.. : hand Right+Left holds .. <who> wants .. in it. REFUSED`; `[product hold 0x0F] .. -> NO`;
+`LEFT his hand <n> ms after it was conjured .. Taken out by:`; no more `[equip sink] LOOP` for the bow.
+**C. The follower who stands beside a fight.** `[Probe] bMoveProbe=1`: `[moveprobe P7]` every 5 s of a stand. OUT OF REACH = the order needs room
+to step out. IN REACH and no attack = the engine holds him back (not through the group offensive value: it is read only against the player).
+
 ## HEAD OF WORK 2026-12-22 -- THE SWING CHAIN AND THE SNEAK THAT HIDES, branch `feat/chain-sneak`, NOT field run
 Agentlog `_agentlogs/apmf/chain-sneak.md`. No ABI change, no co-save change.
 **A. The swing chain.** Field 12-22: under a strict order he finished up to 11 more swings and drifted up to 400 units, with every attack leaf
