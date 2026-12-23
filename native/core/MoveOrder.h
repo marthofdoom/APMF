@@ -33,6 +33,9 @@ namespace apmf::moveorder {
     // block's excuse (M3 reads it on the combat thread, where the graph is never read).
     void NoteAnimDriven(RE::FormID a_fid, bool a_animDriven);
 
+    // Both ends of ch.24's return-leaf tail are seated: M3 (the leaf's update) and core/ActionGate.cpp's act seat on the leaf.
+    // Without the act seat a tail could outlive its leaf, so none is opened. Any thread, after both Installs.
+    bool TailSeated();
     // The Return To Combat Area leaf's act(), from core/ActionGate.cpp's act seat BEFORE the engine's own (combat thread; any
     // other node returns at once). A new run: his open tail (movelogic::TailTable) closes. Called only while a tail is open.
     void NoteReturnAct(void* a_node, void* a_thread);

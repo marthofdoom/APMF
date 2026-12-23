@@ -679,6 +679,10 @@ int main() {
             World v; v.Release(); v.End(0); v.Act(); v.PutBack();   // the first run ended inside that same frame
             CHECK(v.End(5) && v.active == 1 && !v.t.IsOpen(0x14));
         }
+        {   // whose bound is it: marked for the put-back; a re-pointed claim's; the live claim's own; a live internal one
+            CHECK(FinishedBound(true, false, false) && FinishedBound(true, true, false) && FinishedBound(true, false, true));
+            CHECK(FinishedBound(false, false, false) && !FinishedBound(false, false, true) && !FinishedBound(false, true, false));
+        }
         for (const int s : { 0, 4 }) {
             World w; w.Release(); w.PutBack();
             CHECK(!w.End(s) && !w.t.IsOpen(0x14));

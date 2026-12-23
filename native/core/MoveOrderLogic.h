@@ -273,6 +273,11 @@ namespace apmf::movelogic {
         if (a_status != 0 && a_status != 4 && a_status != 5) return {};
         return { a_status == 5 && a_was == 1 && a_now == 0, !a_stillBound };
     }
+    // The bound his area carries now is a finished one: marked for the put-back (its claim ended), or a claim's that no live claim
+    // declares any more (a re-point, whose record is not marked). A Harbinger-internal bound that is not marked is live.
+    constexpr bool FinishedBound(bool a_putBackDue, bool a_internal, bool a_liveClaimsOwn) {
+        return a_putBackDue || (!a_internal && !a_liveClaimsOwn);
+    }
     // The leaf's act(): a new run. The engine's own, on its own area, unless the area still carries the finished bound.
     constexpr bool TailActCloses(bool a_stillBound) { return !a_stillBound; }
 

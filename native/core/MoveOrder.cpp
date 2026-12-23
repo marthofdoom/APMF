@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "core/Log.h"
+#include "core/ActionGate.h"           // ActSeatOn: the act seat that closes ch.24's return-leaf tail
 #include "core/Allowance.h"
 #include "core/BehaviorTreeCatalog.h"
 #include "core/Hook.h"
@@ -1023,6 +1024,8 @@ namespace apmf::moveorder {
     std::uint32_t Caps() { return Served() ? static_cast<std::uint32_t>(APMF_API::kMoveCaps_Strict) : 0u; }
     std::uint32_t NextGen() { return g_gen.fetch_add(1, std::memory_order_relaxed) + 1; }
 
+    bool TailSeated() { return Served() && apmf::actiongate::ActSeatOn(g_vtReturnLeaf); }
+
     void NoteReturnAct(void* a_node, void* a_thread) {
         if (!a_thread || g_vtReturnLeaf == 0 || Vt(a_node) != g_vtReturnLeaf) return;
         if (const Who who = WhoIs(a_thread); who.ctl && who.actor) apmf::combatapproach::TailActed(who.ctl, who.actor->GetFormID());
@@ -1046,7 +1049,8 @@ namespace apmf::moveorder {
                          Hex(a_fid), b.snap.gen, a_why, ModeName(b.snap.mode), a_worldMs - b.publishedMs, ms(APMF_API::kMovePhase_Travelling),
                          ms(APMF_API::kMovePhase_Standing), ms(APMF_API::kMovePhase_Returning), ms(APMF_API::kMovePhase_Yielded),
                          ms(APMF_API::kMovePhase_NotCarried),
-                         r.notWhy.load() != 0 ? fmt::format(" (last reason: {})", NotCarriedText(r)) : std::string{}, r.stand.load(), r.travel.load(), r.orig.load(), r.maxStand.load(),
+                         r.notWhy.load() != 0 ? fmt::format(" (last reason: {})", NotCarriedText(r)) : std::string{}, r.stand.load(),
+                         r.travel.load(), r.orig.load(), r.maxStand.load(),
                          r.arriveDist.load(), r.displaced.load(), wb, WalkBack{ 0, r.walkBackMs.load(), wb }.MeanMs(), r.walkOpenMs.load(), r.flee.load(), r.hide.load(),
                          r.down.load(), r.shortStops.load(), r.stopError.load(), r.shortHolds.load(), r.denyOnly.load(), r.blocked.load(),
                          r.excused.load(), WhyName(r.lastWhy.load()), r.interrupts.load(),
