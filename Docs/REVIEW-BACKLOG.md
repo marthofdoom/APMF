@@ -1697,3 +1697,6 @@ MoveOrder.cpp: NoteFailedPath stands between ReturnUpdateThunk's comment block a
 
 ### APMF-B351 (SEV-3, a new card) -- ch.7 Offense, ch.8b's charge guard and ch.25's hold refuse leaves only
 A SCAR swing passes all three (review answer 6, with the shape of the fix: a row of holds in ProcessThunk; ch.8b needs its answer published by the combat thread; the bound-weapon caster also needs a bounded hold from BUILT).
+
+### APMF-B352 (SEV-5, review-orders-never-start-2.md, against 7089b58) -- a claim that ends in the instant its walk fails can miss the tail
+`channels/CombatApproach.cpp:1887`: `IsOpen` is read before the lock. Moving it under the lock does not close the gap. S3's put-back switches the area on at his next target selection (a heartbeat count only). If the area record was erased too, he has no standard area until his next claim mends it, with a line. Say so in a comment there.
