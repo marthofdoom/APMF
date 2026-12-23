@@ -238,6 +238,8 @@ namespace apmf::movelogic {
     // actor has an open TAIL. Open (GAME THREAD: channels/CombatApproach.cpp, every time a carried bound stops being live) and
     // Reset; closed by the leaf's end or its next act() (his own combat thread), or when he leaves combat (game thread).
     // Lock-free: a slot is one atomic FormID, only the game thread fills an empty one, whoever closes takes it by compare-exchange.
+    // The table does not know WHOSE walk a slot stands for (Open on an open one keeps it, for both): a combat thread that closes
+    // because the bound is a live claim's holds the claims' lock across that answer and Close, or the claim could end in between.
     class TailTable {
     public:
         static constexpr std::size_t kSlots = APMF_API::kMoveMaxOrders;
@@ -293,6 +295,11 @@ namespace apmf::movelogic {
     }
     // The bound his area carries now is a finished one: marked for the put-back (its claim ended), or a claim's that no live claim
     // declares any more (a re-point, whose record is not marked). A Harbinger-internal bound that is not marked is live.
+    // The live claim's own: it declares exactly that geometry now, or it was carried at least once since it was declared (Apply
+    // zeroes `applied`). S1 erases an area's record before it writes the next one, so from the first carry on every unmarked claim
+    // record is this declaration's. Geometry alone does not say it: a plain claim's X moves, and Poll (100 ms) rewrites `want`
+    // between two of S1's writes (250 ms).
+    constexpr bool LiveClaimsOwn(bool a_live, bool a_sameGeo, std::uint32_t a_applied) { return a_live && (a_sameGeo || a_applied != 0); }
     constexpr bool FinishedBound(bool a_putBackDue, bool a_internal, bool a_liveClaimsOwn) {
         return a_putBackDue || (!a_internal && !a_liveClaimsOwn);
     }
@@ -343,6 +350,13 @@ namespace apmf::movelogic {
         void          End(std::uint32_t a_actor) {   // his claim is over
             for (auto& [area, r] : m_map)
                 if (r.actor == a_actor) r.off = true;
+            Count();
+        }
+        // A new claim of his goes live before Step ran (S3 can be late: a selector of higher priority answered first): the area is
+        // the new claim's from here on, and goes off when THAT one ends. A pending `saved` stays due (Step switches it on again).
+        void          Inherit(std::uint32_t a_actor) {
+            for (auto& [area, r] : m_map)
+                if (r.actor == a_actor) r.off = false;
             Count();
         }
         // His own combat thread, controller `a_ctl` running. a_alive(area): it is one of the controller's areas and a standard

@@ -142,6 +142,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 // a form (X is resolved to a position on the game thread by Poll), and the only engine call is
 // the attacker handle lookup (ActorHandle::get, the ch.23 seat precedent). Poll, Engage/Release,
 // GetState and RestoreBeforeSave run on the game thread (GetState: any thread, under the lock).
+// LOCK ORDER: g_entryMx -> g_areaMx, and g_intMx -> g_areaMx; g_entryMx and g_intMx are never held together, and nothing takes
+// either while it holds g_areaMx. The tail table (g_tails) has no lock: OpenTail runs under unique g_entryMx, and a combat thread
+// closes a tail on CarriesFinishedBound's answer under the shared g_entryMx it was read with.
 // ============================================================================
 
 namespace {
@@ -430,7 +433,8 @@ namespace {
     std::atomic<std::uint64_t> g_tailOpened{ 0 }, g_tailRepaired{ 0 }, g_tailRefused{ 0 }, g_tailArrived{ 0 }, g_tailActed{ 0 }, g_tailFightOver{ 0 };
     std::atomic<bool>          g_tailSeen{ false };
     // GAME THREAD, unique g_entryMx, immediately before SetLive(e, false): one critical section, so a combat thread that asks
-    // whether the bound is a finished claim's (CarriesFinishedBound, shared g_entryMx) sees the claim live or the tail open.
+    // whether the bound is a finished claim's (CarriesFinishedBound, shared g_entryMx) sees the claim live or the tail open, and one
+    // that closes the tail on that answer does it in the same shared section: before this one, or after it with the claim over.
     void OpenTail(RE::FormID a_id, const Entry& a_e) {
         if (!a_e.live || a_e.applied.load(std::memory_order_relaxed) == 0 || !apmf::moveorder::TailSeated()) return;   // no M3 or no act seat
         if (g_tails.Open(a_id)) g_tailOpened.fetch_add(1, std::memory_order_relaxed);
@@ -1265,6 +1269,11 @@ namespace apmf::combatapproach {
                      "{} invisibility / bound-item CheckShouldEquip (0x0F) and Attack / Bash / FindWeapon act (0x02). All "
                      "chaining.",
                      g_origShouldEquip.size());
+        // The tail's two seats (M3 on the return leaf's update, the ch.7 act seat on the same leaf) are installed before this one.
+        if (!apmf::moveorder::TailSeated())
+            spdlog::warn("[ch.24] return-leaf tails NOT WATCHED -- {}. A walk back that outlives its claim and fails can leave the actor's "
+                         "combat area switched off.", !apmf::moveorder::Served() ? apmf::moveorder::NotServedReason()
+                                                      : "the ch.7 act seat is not on the Return To Combat Area leaf");
     }
 
     bool Installed() { return g_installed.load(std::memory_order_acquire); }
@@ -1592,6 +1601,10 @@ namespace apmf::combatapproach {
                 if (!endWhy) {
                     e.want = Geo{ posX.x, posX.y, posX.z, spaceX, boundR };
                     if (!live) OpenTail(id, e);   // leashed: the claim stands but its bound is not carried any more
+                    if (live && !e.live) {   // an area an earlier claim of his found off is this one's now, before S3 can see it live
+                        std::unique_lock alk(g_areaMx);   // lock order entries, then areas
+                        g_foundOff.Inherit(id);
+                    }
                     SetLive(e, live);
                     prevState = e.state;
                     SetState(e, next, now);
@@ -1833,11 +1846,11 @@ namespace apmf::combatapproach {
         // His current area still carries a ch.24 bound that is not the live claim's (it was released, ended or re-pointed; S3 or S1
         // puts the engine's own back within one combat update): a return leaf that starts now sets out to OUR old point. The live
         // claim's own bound is not a tail's (M3 denies there under a strict order, a plain claim's failure ends loudly), nor is a
-        // Harbinger-internal one. Lock order entries, then areas.
-        bool CarriesFinishedBound(RE::CombatController* a_ctl, RE::FormID a_fid) {
+        // Harbinger-internal one. THE CALLER HOLDS g_entryMx (shared), until it has closed the tail on this answer: a claim that ended
+        // in between would have found the tail open (OpenTail keeps it, for both), and lost it. Lock order entries, then areas.
+        bool CarriesFinishedBound(RE::CombatController* a_ctl, RE::FormID a_fid, const std::shared_lock<std::shared_mutex>&) {
             void* const cur = a_ctl ? static_cast<void*>(a_ctl->GetRuntimeData().currentArea) : nullptr;
             if (!cur || g_touchedCount.load(std::memory_order_relaxed) == 0) return false;
-            std::shared_lock elk(g_entryMx);
             const auto       e = g_entries.find(a_fid);
             std::shared_lock lk(g_areaMx);
             const auto       it = g_touched.find(cur);
@@ -1845,7 +1858,9 @@ namespace apmf::combatapproach {
                 !SameGeo(ReadGeo(cur), it->second.ours))
                 return false;
             return movelogic::FinishedBound(it->second.reactivate, it->second.internal,
-                                            e != g_entries.end() && e->second->live && SameGeo(e->second->want, it->second.ours));
+                                            e != g_entries.end() &&
+                                                movelogic::LiveClaimsOwn(e->second->live, SameGeo(e->second->want, it->second.ours),
+                                                                         e->second->applied.load(std::memory_order_relaxed)));
         }
     }
 
@@ -1870,8 +1885,14 @@ namespace apmf::combatapproach {
 
     bool TailEnded(RE::CombatController* a_ctl, void* a_area, RE::FormID a_fid, std::int32_t a_status, int a_wasActive) {
         if (!g_tails.IsOpen(a_fid)) return false;
-        const auto step = movelogic::TailEnd(a_status, a_wasActive, ActiveByte(a_area), CarriesFinishedBound(a_ctl, a_fid));
-        bool       done = false;
+        movelogic::TailStep step;
+        bool                closed = false;
+        {   // the answer and the close are one step against End / Release / Apply / the leash (unique g_entryMx)
+            std::shared_lock elk(g_entryMx);
+            step   = movelogic::TailEnd(a_status, a_wasActive, ActiveByte(a_area), CarriesFinishedBound(a_ctl, a_fid, elk));
+            closed = step.close && g_tails.Close(a_fid);
+        }
+        bool done = false;
         if (step.repair) {
             done = a_area == StandardAreaOf(a_ctl);   // alive, a standard one, this controller's
             if (done) At<std::uint8_t>(a_area, kAreaActive) = 1;
@@ -1888,12 +1909,14 @@ namespace apmf::combatapproach {
             } catch (...) {
             }
         }
-        if (step.close && g_tails.Close(a_fid) && a_status != 5) g_tailArrived.fetch_add(1, std::memory_order_relaxed);
+        if (closed && a_status != 5) g_tailArrived.fetch_add(1, std::memory_order_relaxed);
         return done;
     }
 
     void TailActed(RE::CombatController* a_ctl, RE::FormID a_fid) {
-        if (g_tails.IsOpen(a_fid) && movelogic::TailActCloses(CarriesFinishedBound(a_ctl, a_fid)) && g_tails.Close(a_fid))
+        if (!g_tails.IsOpen(a_fid)) return;
+        std::shared_lock elk(g_entryMx);   // held across the answer and the close, as in TailEnded
+        if (movelogic::TailActCloses(CarriesFinishedBound(a_ctl, a_fid, elk)) && g_tails.Close(a_fid))
             g_tailActed.fetch_add(1, std::memory_order_relaxed);
     }
 

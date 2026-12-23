@@ -2384,16 +2384,21 @@ earlier order's point exists; CarryNow writing an area whose record is not ours 
 - **THE OLD WALK'S TAIL, THE AREA FOUND OFF, THE ORDER THAT CANNOT START (`fix/orders-never-start`, 2026-12-23, NOT field run).** An area whose
   active byte (+0x2C) is 0 is never updated and never picked again (UpdateAreas AE `0x55BF50` / SE `0x5004E0` / 1.7.104 `0x563DC0`), and the
   one writer of that 0 is the return leaf when its path fails (AE `0x8AD2F2` / SE `0x81040A` / 1.7.104 `0x8C2862`). All state in
-  `channels/CombatApproach.cpp` under `g_areaMx`, all rules in `core/MoveOrderLogic.h`.
-  - `TailTable`: a strict claim's end (`OpenTail` in Release / Apply / End / the leash, in the SAME `g_entryMx` section as `SetLive(false)`) leaves the
+  `channels/CombatApproach.cpp`, all rules in `core/MoveOrderLogic.h`. `g_foundOff` is under `g_areaMx`; `g_tails` is lock-free (atomic
+  slots), opened under unique `g_entryMx`. **Lock order: `g_entryMx` -> `g_areaMx`, `g_intMx` -> `g_areaMx`, `g_entryMx` and `g_intMx` never
+  together, neither taken under `g_areaMx`.**
+  - `TailTable`: the end of a carried claim, strict or plain (`OpenTail` in Release / Apply / End / the leash, in the SAME `g_entryMx` section as `SetLive(false)`) leaves the
     walk it started watched until he arrives, starts a new one (`NoteReturnAct`, from the act seat) or stops fighting. A failure inside it is
-    M3's repair. `FinishedBound` says when an area still carries the finished bound. No tail without the act seat.
+    M3's repair. `FinishedBound` says when an area still carries the finished bound, `LiveClaimsOwn` when it is the live claim's (carried
+    once since it was declared, or the same geometry: a plain claim's `want` moves between two S1 writes). No tail without the act seat
+    (one warning at start-up).
   - `FoundOffTable`: S3 finds the area off at a claim's start: switched on ONCE per claim (`MendOff`), saved, switched off again at the end
-    (`kMend`), or kept on when the actor's own previous bound broke it (`kMendOwn`). `RestoreBeforeSave` puts the engine's 0 in the save.
+    (`kMend`; a new claim that goes live before S3 ran `Inherit`s it, so it goes off at THAT one's end), or kept on when the actor's own previous bound broke it (`kMendOwn`). `RestoreBeforeSave` puts the engine's 0 in the save.
   - Poll: `CannotStart` (`kDeadAreaMs` and `kDeadAreaPicks` of NoArea / Off that nothing mended) ends the claim EngineDropped; `ExcuseHolds`
     takes the scripted-move excuse away once his movement is picked while S1 stays silent. Strict orders only.
   - `ReportedWhy` / `InfoBytes`: `APMF_MoveOrderInfo::notCarriedWhy` (ABI v51). A caller's 64 bytes are never overrun.
-  - **What breaks:** opening the tail in a second lock section (a failure in between is nobody's); repairing on every pick (a watchdog: an area that
+  - **What breaks:** opening the tail in a second lock section (a failure in between is nobody's); closing it outside the shared
+    `g_entryMx` section `CarriesFinishedBound` was asked in (a claim that ends in between loses its watch); repairing on every pick (a watchdog: an area that
     goes off again under a live claim is M3's to name); ending a claim on `kWaiting` (every healthy order waits for one update).
   - **To add** a reason: `NotWhy` + `MoveNotCarriedWhy` (static_asserts tie them) + `NotCarriedText`. A threshold: `MoveTuning`.
 ### `native/core/MoveProbe.{h,cpp}` — `[Probe] bMoveProbe`: movement probes P1 / P2 / P3 (PASSIVE, 2026-11-24)

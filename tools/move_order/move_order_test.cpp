@@ -683,6 +683,39 @@ int main() {
             CHECK(FinishedBound(true, false, false) && FinishedBound(true, true, false) && FinishedBound(true, false, true));
             CHECK(FinishedBound(false, false, false) && !FinishedBound(false, false, true) && !FinishedBound(false, true, false));
         }
+        {   // review F1: an old tail under a live PLAIN claim on a moving X. Poll rewrites `want` every 100 ms, S1 writes the bound every
+            // 250 ms, so the bound and `want` differ most of the time. The live claim's own failed walks stay its own.
+            const auto run = [](int a_walkAt) {
+                World         w;
+                int           want = 1000, ours = 1, repaired = 0;   // `ours` = claim A's point
+                std::uint32_t applied = 0;
+                bool          live = false, mark = false;
+                const auto    look = [&] { w.bound = FinishedBound(mark, false, LiveClaimsOwn(live, want == ours, applied)); };
+                w.t.Open(0x14); mark = true; look();   // A ended, no walk was running
+                CHECK(w.bound);
+                live = true; look();                   // B is live, S1 has not written yet: his area still carries A's
+                CHECK(w.bound);
+                for (int t = 10; t <= 2000; t += 10) {
+                    if (t % 100 == 0) want = 1000 + t;
+                    if (t % 250 == 0) { ours = want; mark = false; ++applied; }
+                    look();
+                    if (t >= 500 && t % 250 == a_walkAt) {
+                        w.active = 1;
+                        w.Act();
+                        CHECK(!w.t.IsOpen(0x14));   // a new walk, to the live claim's point: the old one's tail is over
+                        repaired += w.End(5);
+                    }
+                }
+                return repaired;
+            };
+            for (const int at : { 0, 60, 110, 160, 240 }) CHECK(run(at) == 0);
+        }
+        {   // ... and a bound that IS over is still seen
+            CHECK(LiveClaimsOwn(true, true, 0) && LiveClaimsOwn(true, false, 1));
+            CHECK(!LiveClaimsOwn(true, false, 0));                                        // re-pointed or replaced: the old bound
+            CHECK(!LiveClaimsOwn(false, true, 5) && !LiveClaimsOwn(false, false, 5));     // ended, or leashed
+            CHECK(FinishedBound(true, false, LiveClaimsOwn(true, false, 5)));             // marked for the put-back: over, always
+        }
         for (const int s : { 0, 4 }) {
             World w; w.Release(); w.PutBack();
             CHECK(!w.End(s) && !w.t.IsOpen(0x14));
@@ -758,6 +791,16 @@ int main() {
         CHECK(w.S3(&c1) == 1 && w.area == 0 && w.t.Size() == 0 && w.t.Due() == 0);
         w.area = 1; w.t.Note(w.at(), 0x14, &c1); w.Save(); w.t.End(0x14);
         CHECK(w.S3(&c1) == 1 && w.area == 0 && w.t.Size() == 0);   // the claim ended between the save and the next update
+        // review F3: the claim ended, S3 was late, a new claim of his is live before it ran: on until the NEW claim ends
+        w.area = 1; w.t.Note(w.at(), 0x14, &c1); w.t.End(0x14); w.t.Inherit(0x15);
+        CHECK(w.t.Due() == 1);   // another actor's claim takes nothing over
+        w.t.Inherit(0x14);
+        CHECK(w.t.Due() == 0 && w.S3(&c1) == 0 && w.area == 1 && w.t.Size() == 1);
+        w.t.End(0x14);
+        CHECK(w.S3(&c1) == 1 && w.area == 0 && w.t.Size() == 0);
+        w.area = 1; w.t.Note(w.at(), 0x14, &c1); w.t.End(0x14); w.Save(); w.t.Inherit(0x14);   // a save in between: due, and ON
+        CHECK(w.area == 0 && w.t.Due() == 1 && w.S3(&c1) == 0 && w.area == 1 && w.t.Size() == 1 && w.t.Due() == 0);
+        w.t.End(0x14); w.S3(&c1);
         int gone = 0;
         w.t.Note(&gone, 0x14, &c1); w.t.End(0x14);
         CHECK(w.S3(&c1) == 0 && w.t.Size() == 0);   // the area is not in his controller any more: forgotten, never written
