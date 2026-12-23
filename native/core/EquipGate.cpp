@@ -13,6 +13,7 @@
 #include "core/CarrierLogic.h"         // ABI v50: the carrier admission's decision
 #include "core/CarrierProbeLogic.h"    // bound-bow plan 2.4: ShapeOf (a spell's both-hands slot, the charge guard's shape)
 #include "core/ProductGrant.h"         // bound-bow plan 1.3: the product admission's rule and grant table
+#include "core/EquipSink.h"            // the product hold: Categorize's two-handed rule, category names
 #include "core/HandBlock.h"            // D1: SelectionDenied (the ch.17 answer for a staff item)
 #include "core/CastProxy.h"            // ABI v50: IsCarrierForm (the carrier deny, any thread)
 #include "core/MainThread.h"           // card 1dfcuabcr7c: the STILL-no-item diagnosis runs on the game thread
@@ -1702,6 +1703,8 @@ namespace apmf::equipgate {
         static_assert(apmf::productgrant::kNoSource == apmf::sources::kNoSource);
         static_assert(std::is_same_v<apmf::productgrant::SourceId, apmf::sources::SourceId>);
         static_assert(std::is_same_v<apmf::productgrant::Handle, APMF_API::Handle>);
+        static_assert(apmf::productgrant::kHandR == APMF_API::kEquipCat_Right && apmf::productgrant::kHandL == APMF_API::kEquipCat_Left);
+        std::atomic<std::uint64_t>   g_holdRefused{ 0 };
         std::mutex                   g_grantMx;   // LEAF lock: no lookup, no engine call, no log under it
         apmf::productgrant::Table    g_grants;    // g_grantMx; emptied by ResetProducts
         std::atomic<std::size_t>     g_grantCount{ 0 };   // g_grants.Size(), stored under g_grantMx after every change;
@@ -1759,7 +1762,7 @@ namespace apmf::equipgate {
         if (!a_live.live || a_actor == 0 || a_item == 0) return;
         try {
             std::scoped_lock lk(g_grantMx);
-            g_grants.Record(a_actor, a_item, apmf::productgrant::Grant{ a_live.client, a_live.spell, a_live.castHandle });
+            g_grants.Record(a_actor, a_item, apmf::productgrant::Grant{ a_live.client, a_live.spell, a_live.castHandle, apmf::clock::MonotonicMs() });
             g_grantCount.store(g_grants.Size(), std::memory_order_relaxed);
         } catch (...) {
         }
@@ -1787,6 +1790,86 @@ namespace apmf::equipgate {
         } catch (...) {
         }
     }
+
+    namespace {
+        std::size_t HeldProducts(RE::Actor* a_actor, apmf::productgrant::Held (&a_out)[2]) {
+            if (g_grantCount.load(std::memory_order_relaxed) == 0 || !a_actor || !apmf::handblock::Enabled()) return 0;
+            // The plain actor-local reads NoteProductEquip makes, before the leaf lock.
+            const auto* r = a_actor->GetEquippedObject(/*left*/ false);
+            const auto* l = a_actor->GetEquippedObject(/*left*/ true);
+            const auto both = [](const RE::TESForm* a_f) { return a_f && apmf::equipsink::TwoHanded(a_f->As<RE::TESObjectWEAP>()); };
+            const bool rBoth = both(r), lBoth = both(l);
+            std::scoped_lock lk(g_grantMx);
+            return g_grants.HeldNow(a_actor->GetFormID(), r ? r->GetFormID() : 0, rBoth, l ? l->GetFormID() : 0, lBoth, a_out);
+        }
+    }
+
+    bool AnyProductGrant() { return g_grantCount.load(std::memory_order_relaxed) != 0; }
+
+    bool HoldsProduct(RE::Actor* a_actor) {
+        try {
+            apmf::productgrant::Held held[2]{};
+            return HeldProducts(a_actor, held) != 0;
+        } catch (...) {
+            return false;
+        }
+    }
+
+    HoldAnswer ProductHold(RE::Actor* a_actor, std::uint32_t a_item, std::uint32_t a_competes, apmf::sources::Facet a_facet,
+                           apmf::sources::SourceId a_src, bool a_playerMenu) {
+        namespace src = apmf::sources;
+        using apmf::productgrant::HoldAsk;
+        HoldAnswer out{};
+        try {
+            apmf::productgrant::Held held[2]{};
+            const std::size_t        n = HeldProducts(a_actor, held);
+            for (std::size_t i = 0; i < n && !out.refuse; ++i) {   // a different product in each hand: the first that refuses
+                const auto ask = apmf::productgrant::AskHold(held[i], a_item, a_competes, a_src, a_playerMenu);
+                if (ask == HoldAsk::kNone) continue;
+                HoldAnswer a{};
+                a.ask  = ask;
+                a.held = held[i];
+                if (ask == HoldAsk::kRank) {
+                    // The grant carries the client: the claim itself may have ended (the bow outlives it).
+                    const src::SourceId client = held[i].grant.client;
+                    a.v.client    = client;
+                    a.v.claimPrio = client != src::kNoSource ? src::Priority(client, a_facet) : src::ClaimPriority(APMF_API::kInvalidHandle, a_facet);
+                    a.v.unknown   = a_src == src::kNoSource;
+                    a.v.src       = a.v.unknown ? src::kUnattributedSource : a_src;
+                    a.v.srcPrio   = src::Priority(a.v.src, a_facet);
+                    a.v.enforce   = a.v.claimPrio > a.v.srcPrio && (!a.v.unknown || src::OverrideUnknown(a_facet));
+                    a.refuse      = a.v.enforce;
+                }
+                if (a.refuse || out.ask == HoldAsk::kNone) out = a;
+            }
+        } catch (...) {
+            return HoldAnswer{};
+        }
+        return out;
+    }
+
+    bool ProductGrantOf(std::uint32_t a_actor, std::uint32_t a_item, apmf::productgrant::Grant& a_out) {
+        if (g_grantCount.load(std::memory_order_relaxed) == 0 || a_actor == 0 || a_item == 0) return false;
+        try {
+            std::scoped_lock lk(g_grantMx);
+            return g_grants.Honour(a_actor, a_item, /*heldNow*/ true, a_out);
+        } catch (...) {
+            return false;
+        }
+    }
+
+    std::string HeldText(const apmf::productgrant::Held& a_held) {
+        char        buf[48];
+        const auto* f   = RE::TESForm::LookupByID(a_held.item);
+        const auto  now = apmf::clock::MonotonicMs();
+        return fmt::format("hand {} holds 0x{} '{}' (cast claim h={}, spell 0x{}, client {}, conjured {} ms ago)",
+                           apmf::equipsink::CategoryNames(a_held.hands, buf, sizeof(buf)), apmf::log::Hex(a_held.item),
+                           f && f->GetName() ? f->GetName() : "?", a_held.grant.castHandle, apmf::log::Hex(a_held.grant.spell),
+                           apmf::facetattr::NameOr(a_held.grant.client, "none"), now - (std::min)(now, a_held.grant.atMs));
+    }
+
+    void          NoteHoldRefused() { g_holdRefused.fetch_add(1, std::memory_order_relaxed); }
+    std::uint64_t HoldRefusals() { return g_holdRefused.load(std::memory_order_relaxed); }
 
     bool ProductSiteFirst(std::uint32_t a_actor, std::uint32_t a_item, std::uint32_t a_site) {
         try {

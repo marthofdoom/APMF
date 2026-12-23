@@ -47,10 +47,42 @@ namespace apmf::productgrant {
     inline constexpr SourceId kNoSource = -1;   // apmf::sources::kNoSource (static_assert'd in EquipGate.cpp)
 
     struct Grant {
-        SourceId client     = kNoSource;
-        Form     spell      = 0;
-        Handle   castHandle = 0;
+        SourceId      client     = kNoSource;
+        Form          spell      = 0;
+        Handle        castHandle = 0;
+        std::uint64_t atMs       = 0;   // when it was recorded (log lines only)
     };
+
+    // ---- THE PRODUCT HOLD (2026-12-23) ----
+    // Deck 2026-12-22: the engine's outfit apply put a sword over the bow a follower had conjured 88 ms before. The cast claim held
+    // the left hand only, the sword was in the declared set, so every step said allow. While a grant's item is in a hand, an equip of
+    // ANOTHER item competing for a hand the product fills is refused, ranked like the hand-claim block with the grant's client in the
+    // claim's place. The engine takes a bound weapon away when its effect ends, so "in a hand" is the spell's life.
+    // It only ever refuses others: a denied category or item of ch.17 is as strong as before.
+    inline constexpr std::uint32_t kHandR = 1u << 2, kHandL = 1u << 3;   // APMF_API::kEquipCat_* (static_assert'd in EquipGate.cpp)
+
+    struct Held {
+        std::uint32_t hands = 0;   // kHandR | kHandL: the hands the product fills
+        Form          item  = 0;
+        Grant         grant{};
+    };
+    // The hands `a_item` fills: the one it is in, both when it is a two-handed weapon or a bow (whichever hand shows it).
+    constexpr std::uint32_t HandsFilled(Form a_item, Form a_inR, Form a_inL, bool a_twoHanded) {
+        const std::uint32_t h = (a_item && a_inR == a_item ? kHandR : 0u) | (a_item && a_inL == a_item ? kHandL : 0u);
+        return h && a_twoHanded ? kHandR | kHandL : h;
+    }
+    enum class HoldAsk : std::uint8_t {
+        kNone,         // nothing at stake: no product, the product itself, or another hand
+        kPlayerMenu,   // the player's own menu: never refused
+        kOwnClient,    // the grant's own client: it may replace its own product
+        kRank,         // refused when the grant's client outranks the source
+    };
+    constexpr HoldAsk AskHold(const Held& a_held, Form a_item, std::uint32_t a_competes, SourceId a_src, bool a_playerMenu) {
+        if (a_held.item == 0 || a_item == a_held.item || (a_competes & a_held.hands) == 0) return HoldAsk::kNone;
+        if (a_playerMenu) return HoldAsk::kPlayerMenu;
+        if (a_src != kNoSource && a_src == a_held.grant.client) return HoldAsk::kOwnClient;
+        return HoldAsk::kRank;
+    }
 
     class Table {
     public:
@@ -67,6 +99,17 @@ namespace apmf::productgrant {
             if (it == m_map.end()) return false;
             a_out = it->second;
             return true;
+        }
+        // The products in his hands now (0 to 2; one record for one item, in one hand or in both).
+        std::size_t HeldNow(Form a_actor, Form a_inR, bool a_rTwoHanded, Form a_inL, bool a_lTwoHanded, Held (&a_out)[2]) const {
+            std::size_t n = 0;
+            for (int i = 0; i < 2; ++i) {
+                const Form item = i == 0 ? a_inR : a_inL;
+                if (item == 0 || (i == 1 && item == a_inR)) continue;
+                Grant g{};
+                if (Honour(a_actor, item, true, g)) a_out[n++] = Held{ HandsFilled(item, a_inR, a_inL, i == 0 ? a_rTwoHanded : a_lTwoHanded), item, g };
+            }
+            return n;
         }
         // An equip of (actor, item) enters the sink, on any path, claimed or not. `a_heldNow`: the item is in one of
         // the actor's hands at that moment. In neither hand = a new instance: the grant of an earlier one is erased
