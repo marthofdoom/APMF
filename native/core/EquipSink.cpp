@@ -1213,8 +1213,8 @@ namespace apmf::equipsink {
                 const auto     nowMs = apmf::clock::MonotonicMs();
                 if (!callWorker && !queuedLeg && !caller.external && caller.known && std::strcmp(caller.name, "CombatNode") == 0) {
                     if (const auto times = NoteLoop(actorId, itemId, nowMs))
-                        spdlog::warn("[equip sink] LOOP 0x{} item=0x{} '{}' refused {}x in 10 s from the combat AI: a selection "
-                                     "seat is not asking the deny (class {}). verdict={}, {} refusal(s) since the last such "
+                        spdlog::warn("[equip sink] LOOP 0x{} item=0x{} '{}' refused {}x in 10 s from the combat AI: either no "
+                                     "selection seat asks this deny for the class ({}), or the deny keeps coming and going. verdict={}, {} refusal(s) since the last such "
                                      "line (one a minute per actor and item)",
                                      apmf::log::Hex(actorId), apmf::log::Hex(itemId), obj->GetName() ? obj->GetName() : "",
                                      std::tuple_size_v<decltype(LoopWatch::at)>, CombatItemClassOf(obj), verdict, times);

@@ -9,7 +9,8 @@ equip sink refuses it, again and again (field 2026-12-22: a denied staff, 399 re
 This walks the RTTI of each executable, lists every CONCRETE class that derives from CombatInventoryItem and
 checks it against the one table in Docs/HOOK-SITE-COVERAGE.md ("Combat item roads"). It FAILS (exit 1) when
   - a concrete class matches no table row, or more than one, or a row's class count is not what the executable has;
-  - a row names a seat file that does not register that class's vtable symbol;
+  - a row names a seat file whose registration list (SEAT_LIST below) does not hold that class's vtable symbol
+    exactly once, or that list holds a symbol twice or a symbol of no class;
   - a row says it asks ch.17 and the seat's registered thunk does not call the reader;
   - a registered vtable has no VerifiedAddresses.h row on that runtime, or the row's address is not the vtable the
     RTTI walk found (the seat then refuses itself there, so the deny is absent on that runtime: printed).
@@ -166,6 +167,20 @@ def body_of(src, signature):
     return ''
 
 
+# The array each seat file installs from. A symbol anywhere else in the file is not a registration (APMF-B347).
+SEAT_LIST = {'EquipGate.cpp': 'const REL::VariantID kVtables[]', 'HandBlock.cpp': 'constexpr ClassSpec kClasses[]',
+             'PotionAllowance.cpp': 'REL::VariantID kVtables[]'}
+
+
+def registered(seat):
+    """{vtable symbol: how often it stands in the seat file's registration list}"""
+    body = body_of(code(CORE / seat), SEAT_LIST[seat])
+    out = {}
+    for s in re.findall(r'VTABLE_\w+\[\d+\]', body):
+        out[s] = out.get(s, 0) + 1
+    return out
+
+
 def reader_calls():
     """{seat file: does the thunk it registers reach the ch.17 reader?}"""
     hb, eg = code(CORE / 'HandBlock.cpp'), code(CORE / 'EquipGate.cpp')
@@ -185,11 +200,18 @@ def main():
     a = ap.parse_args()
 
     table, verified, asks, errors = read_table(), verified_rows(), reader_calls(), []
-    sources = {r['seat']: code(CORE / r['seat']) for r in table.values() if r['seat']}
+    seats = {r['seat']: registered(r['seat']) for r in table.values() if r['seat']}
+    for seat, syms in seats.items():
+        if not syms:
+            errors.append('%s: its registration list (%s) was not found' % (seat, SEAT_LIST[seat]))
+        for s, n in syms.items():
+            if n != 1:
+                errors.append('%s: its registration list holds RE::%s %d times' % (seat, s, n))
     for item, r in table.items():
         if r['asks'] and not asks.get(r['seat']):
             errors.append('table: %s says it asks ch.17, but the thunk %s registers does not call the reader' % (item, r['seat']))
 
+    left = {seat: set(syms) for seat, syms in seats.items()}   # symbols no class of any executable used
     for spec in a.bin:
         rt, exe = spec.split('=', 1)
         concrete, abstract = split_abstract(item_classes(Image(exe)))
@@ -209,7 +231,8 @@ def main():
                 state = 'no seat'
             else:
                 state = 'seat %s, asks ch.17: %s' % (row['seat'], 'yes' if row['asks'] else 'no')
-                if symbol_of(kind, caster) not in sources[row['seat']]:
+                left[row['seat']].discard(symbol_of(kind, caster))
+                if symbol_of(kind, caster) not in seats[row['seat']]:
                     errors.append('%s: %s does not register RE::%s' % (rt, row['seat'], symbol_of(kind, caster)))
                 have = rows.get(row_label(kind, caster))
                 if have != vt:
@@ -225,6 +248,10 @@ def main():
             if n != row['count']:
                 errors.append('%s: the table says %d %s classes, the executable has %d' % (rt, row['count'], kind, n))
         print('  seats refused on this runtime: %s' % (', '.join(absent) if absent else 'none'))
+
+    for seat, syms in left.items():
+        for s in sorted(syms):
+            errors.append('%s: its registration list holds RE::%s, which is no concrete combat item class of its rows' % (seat, s))
 
     for e in errors:
         print('FAIL ' + e)
