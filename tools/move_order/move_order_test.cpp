@@ -606,6 +606,19 @@ int main() {
         CHECK(!c.Pick(true, false, 0, 0, 0, 4250, e));
         c.Pick(false, true, 0, 0, 0, 4500, e);
         CHECK(c.Pick(true, false, 0, 0, 0, 4750, e));
+        // the swing he was in when the order came (up to 4 s on the spot) is not a stall; the leg bound still runs
+        c = {};
+        for (t = 1000; t <= 5000; t += 250) CHECK(c.Pick(true, false, 0, 0, 0, t, e, true));
+        for (; t <= 7500; t += 250) CHECK(c.Pick(true, false, 0, 0, 0, t, e));
+        CHECK(!c.Pick(true, false, 0, 0, 0, t, e) && e == SuppressEnd::kStall);
+        c = {};
+        leg = false;
+        for (t = 1000; t <= 17000; t += 250) { c.Pick(true, false, 0, 0, 0, t, e, true); leg = leg || e == SuppressEnd::kLeg; }
+        CHECK(leg);
+        // the back-off of a failed path: refused outside the leash, he fights inside it
+        CHECK(HoldsBlocked(true, 197.0f, 150.0f) && !HoldsBlocked(true, 100.0f, 150.0f) && !HoldsBlocked(false, 197.0f, 150.0f));
+        CHECK(HoldsBlocked(true, std::numeric_limits<float>::quiet_NaN(), 150.0f));
+        c = {};
         // the selector stopped for seconds (another fight): a fresh leg
         CHECK(c.Pick(true, false, 0, 0, 0, 60000, e) && c.legMs == 60000);
     }

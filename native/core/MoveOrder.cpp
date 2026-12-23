@@ -4,8 +4,12 @@
 #include "core/BehaviorTreeCatalog.h"
 #include "core/Hook.h"
 #include "core/MoveOrder.h"
+#include "core/FacetAttribution.h"
+#include "core/MoveProbeEvents.h"     // ReadFailed (always on)
 #include "core/MoveSuppress.h"
+#include "core/MoveSuppressLogic.h"   // HoldsBlocked
 #include "channels/CombatApproach.h"
+#include "channels/Travel.h"           // NavmeshText
 
 #include <algorithm>
 #include <array>
@@ -173,6 +177,8 @@ namespace apmf::moveorder {
             std::atomic<std::int32_t>  lastPrev{ 0 };      // the last M3 block: the path's status at its update's entry
             std::atomic<std::uint32_t> lastBody{ 0 };      // the last block: movelogic::BodyBits
             std::atomic<float>         lastBlockDist{ -1.0f };
+            std::array<std::atomic<float>, 6> failAt{};     // the last failed path back: from x, y, z, to x, y, z
+            std::atomic<std::uint32_t> failN{ 0 };          // ... how many (written after failAt)
             // H-M1 P-C: the order this runtime runs replaced its predecessor in place (movelogic::Renew, set by Begin), the
             // one-pick interrupts, and the target the last pick decided against (Begin compares the next order's with it).
             std::atomic<std::uint32_t> renew{ 0 }, renewKind{ 0 }, interrupts{ 0 };
@@ -190,6 +196,8 @@ namespace apmf::moveorder {
             bool          renewSaid  = false;   // H-M1 P-C: the in-place replacement line
             std::uint32_t interrupts = 0;       // the interrupt lines said so far
             std::uint32_t prevGen    = 0;       // the order this one replaced in place (0 = none)
+            std::uint32_t failN      = 0;       // the failed paths whose navmesh line is out
+            std::uint64_t failMs     = 0;
         };
         std::array<Slot, kMaxSlots> g_slots{};
         std::array<Run, kMaxSlots>  g_run{};
@@ -588,7 +596,9 @@ namespace apmf::moveorder {
             if (was == APMF_API::kMovePhase_Standing) r.maxStand.store(std::max(r.maxStand.load(std::memory_order_relaxed), dist), std::memory_order_relaxed);
             if (was != APMF_API::kMovePhase_Standing && rt.phase == APMF_API::kMovePhase_Standing) r.arriveDist.store(dist, std::memory_order_relaxed);
             Account(r, rt.phase, now);
-            NotePick(t_sel.fid, who.actor.get(), pick == Pick::kTravel, rt.phase == APMF_API::kMovePhase_Standing, now);
+            NotePick(t_sel.fid, who.actor.get(),
+                     pick == Pick::kTravel || HoldsBlocked(rt.phase == APMF_API::kMovePhase_Blocked, dist, s.leashR),
+                     rt.phase == APMF_API::kMovePhase_Standing, now, body != 0);
             switch (pick) {
             case Pick::kStand:  r.stand.fetch_add(1, std::memory_order_relaxed);  t_stand.fetch_add(1, std::memory_order_relaxed);  break;
             case Pick::kTravel: r.travel.fetch_add(1, std::memory_order_relaxed); t_travel.fetch_add(1, std::memory_order_relaxed); break;
@@ -709,6 +719,36 @@ namespace apmf::moveorder {
         // Nothing else is touched: the leaf still fails, the selector re-picks by its own rules.
         // THREADING: the actor's own combat thread. Slot seqlock read, runtime block atomics (one actor, one job), and only on
         // a status 5 of a strict actor the shared g_areaMx inside combatapproach::RepairActive. No log but two one-time lines.
+        // One failed path back, from M3 (his own combat thread): the engine's reason and both ends, one line per actor per
+        // MoveTuning::kFailLineMs, and the ends kept for the game thread's navmesh line (PollLines).
+        void NoteFailedPath(RE::Actor* a_actor, RE::FormID a_fid, const void* a_path, std::int32_t a_prev, float a_dist, std::uint32_t a_body,
+                            Run& a_r) {
+            const auto f  = apmf::moveprobe::events::ReadFailed(a_actor, a_path);
+            const auto p  = a_actor->GetPosition();
+            const std::array<float, 6> at{ p.x, p.y, p.z, f.request ? f.goal.x : a_r.tgt[0].load(), f.request ? f.goal.y : a_r.tgt[1].load(),
+                                           f.request ? f.goal.z : a_r.tgt[2].load() };
+            for (std::size_t i = 0; i < at.size(); ++i) a_r.failAt[i].store(at[i], std::memory_order_relaxed);
+            a_r.failN.fetch_add(1, std::memory_order_release);
+            try {
+                if (!apmf::facetattr::LineDue(apmf::sources::Facet::kCombatAction, a_fid, 24u << 8 | 7u, MoveTuning::kFailLineMs)) return;
+                const auto end = [](const auto& a_v, std::uint16_t a_tri) {
+                    return fmt::format("{:.0f},{:.0f},{:.0f} ({})", a_v.x, a_v.y, a_v.z,
+                                       a_tri == 0xFFFF ? std::string{ "no navmesh triangle named" } : fmt::format("navmesh triangle {}", a_tri));
+                };
+                spdlog::info("[move] 0x{} PATH BACK FAILED: {} (status 5, entered as {}); the engine: {}; {}; he is at {:.0f},{:.0f},{:.0f}, "
+                             "{:.0f} from the point, body {}. At most once per {} s per actor.", Hex(a_fid),
+                             a_prev == 1   ? "the path he was on was asked for again and none came"
+                             : a_prev == 2 || a_prev == 3 ? "a path he was walking was lost"
+                             : a_prev == 6 ? "the first path could not be built"
+                                           : "an entry status that was never seen",
+                             a_prev, f.answer,
+                             f.request ? fmt::format("asked from {} to {}", end(f.start, f.startTri), end(f.goal, f.goalTri))
+                                       : std::string{ "the path holds no request to read" },
+                             p.x, p.y, p.z, a_dist, BodyText(a_body), MoveTuning::kFailLineMs / 1000);
+            } catch (...) {
+            }
+        }
+
         void ReturnUpdateThunk(void* a_this, void* a_thread) {
             if (Vt(a_this) != g_vtReturnLeaf) {   // foreign object: no original to recover
                 t_foreign.fetch_add(1, std::memory_order_relaxed);
@@ -787,6 +827,7 @@ namespace apmf::moveorder {
             r.dist.store(dist, std::memory_order_relaxed);
             PhaseNoPick(r, rt.phase, now);
             StoreRt(r, rt);
+            NoteFailedPath(who.actor.get(), fid, path, prev, dist, body, r);
             if (!g_m3RepairSeen.load(std::memory_order_relaxed) && !g_m3RepairSeen.exchange(true)) {
                 try {
                     spdlog::info("[move] seat OBSERVED: M3 put back the combat area the engine's failed return path switched off, "
@@ -918,6 +959,7 @@ namespace apmf::moveorder {
                          const auto text = REL::Module::get().segment(REL::Segment::textx);
                          return g_origReturn >= text.address() && g_origReturn < text.address() + text.size();
                      }() ? "" : " (not the game's own function: another module's hook, chained)");
+        apmf::moveprobe::events::InstallReads();   // the engine's reason of a failed path back (M3's line)
         SuppressInstall();   // the swing-chain seat (core/MoveSuppress.cpp): its own refusal, strict orders are served either way
         g_installed.store(true, std::memory_order_release);
         spdlog::info("[move] 7 seats installed, strict orders SERVED while ch.24 is (ABI v48 pieces P-A + P-B: Stand, M3 repair, "
@@ -1172,6 +1214,18 @@ namespace apmf::moveorder {
             if (!newCounted) b.excusedMs = a_worldMs;
             b.blocked = blocked;
             b.excused = excused;
+        }
+        // The failed path back, the other half of the reason (this thread may read the navmesh): do its two ends lie on it?
+        const std::uint32_t failN = r.failN.load(std::memory_order_acquire);
+        if (failN != b.failN && (b.failMs == 0 || a_worldMs - std::min(a_worldMs, b.failMs) >= MoveTuning::kFailMeshMs)) {
+            b.failMs = a_worldMs;
+            const auto at = [&](std::size_t i) { return r.failAt[i].load(std::memory_order_relaxed); };
+            const RE::NiPoint3 from{ at(0), at(1), at(2) }, to{ at(3), at(4), at(5) };
+            if (auto* const actor = RE::TESForm::LookupByID<RE::Actor>(a_fid))
+                spdlog::info("[move] 0x{} PATH BACK FAILED, the navmesh ({} since the last such line): from {:.0f},{:.0f},{:.0f} = {}; to "
+                             "{:.0f},{:.0f},{:.0f} = {}.", Hex(a_fid), failN - b.failN, from.x, from.y, from.z,
+                             apmf::travel::NavmeshText(actor, from), to.x, to.y, to.z, apmf::travel::NavmeshText(actor, to));
+            b.failN = failN;
         }
         if (a_worldMs - b.lineMs < MoveTuning::kLineMs) return;
         b.lineMs = a_worldMs;

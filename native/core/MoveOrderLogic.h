@@ -26,6 +26,8 @@ namespace apmf::movelogic {
         static constexpr std::uint64_t kPickGapMs      = 1000;    // a pick-to-pick gap counts at most this much phase time
         static constexpr std::uint64_t kStaleMs        = 1000;    // no pick for this long (the selector re-picks every 0.25 s): the
                                                                   //   phase of the last one is not reported any more
+        static constexpr std::uint64_t kFailLineMs     = 2000;    // a failed path back: the engine's reason, per actor
+        static constexpr std::uint64_t kFailMeshMs     = 10000;   // ... and what the navmesh is at both ends (it walks the loaded meshes)
         static constexpr std::uint64_t kChangeLineMs   = 500;     // phase-change / displaced lines, per order
         static constexpr std::uint64_t kRepointLineMs  = 1000;    // PUBLISHED / re-point SUMMARY lines, per actor
         static constexpr std::uint32_t kShortStopEnds  = 2;       // ended returns in a row without progress

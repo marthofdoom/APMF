@@ -3,6 +3,7 @@
 #include "APMF_API.h"
 
 #include <cstdint>
+#include <string>
 
 // ============================================================================
 // [Probe] bMoveProbe, probes P4, P5 and P6: ONE LINE PER EVENT of a strict movement order (ch.24
@@ -48,6 +49,18 @@ namespace apmf::moveprobe::events {
         bool   on = false;
         Answer ans;
     };
+    // ALWAYS ON (core/MoveOrder.cpp's M3, not a probe line): what is known of a return path that just FAILED (status 5).
+    // Read right after the leaf's own update: that failure writes the path and the area only, so the controller still holds
+    // the answer the update got. Same reads, same class checks. COMBAT THREAD (his own); reads only.
+    struct FailedPath {
+        struct Point { float x = 0.0f, y = 0.0f, z = 0.0f; };
+        bool          request = false;       // the path's request was read: `start` / `goal` below
+        Point         start, goal;
+        std::uint16_t startTri = 0xFFFF, goalTri = 0xFFFF;   // the navmesh triangle each location names (0xFFFF = none)
+        std::string   answer;                // the movement controller's answer, in words and numbers
+    };
+    FailedPath ReadFailed(RE::Actor* a_actor, const void* a_path);
+    void       InstallReads();               // kDataLoaded, before ReadFailed can run; idempotent
     Before TravelBefore(RE::Actor* a_actor, const void* a_path);
     void   TravelAfter(RE::Actor* a_actor, const void* a_path, std::int32_t a_status, const Before& a_before);
 }

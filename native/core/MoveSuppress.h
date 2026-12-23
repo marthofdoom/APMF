@@ -6,7 +6,8 @@ namespace apmf::moveorder {
     // NO NEW MELEE ATTACK WHILE A STRICT ORDER TRAVELS OR RETURNS (core/MoveSuppress.cpp). A running swing is never cut.
 
     // The actor's own combat thread (core/MoveOrder.cpp's pick). `a_actor` may be null only with a_travel false.
-    void NotePick(RE::FormID a_fid, RE::Actor* a_actor, bool a_travel, bool a_stood, std::uint64_t a_worldMs);
+    // `a_busy`: his body is not free to walk right now (movelogic::BodyBits).
+    void NotePick(RE::FormID a_fid, RE::Actor* a_actor, bool a_travel, bool a_stood, std::uint64_t a_worldMs, bool a_busy = false);
 
     // Combat thread (core/ActionGate.cpp's attack leaves). One relaxed load while no strict order is live.
     bool SuppressAttack(RE::FormID a_fid, std::uint8_t a_kind);

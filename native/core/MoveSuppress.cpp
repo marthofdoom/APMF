@@ -37,10 +37,11 @@
 // WHY IT CANNOT STRAND HIM. The answer is re-made at every movement pick (0.25 s), and it is "no" unless ALL hold:
 //   released / dead / left combat / a load : the order's slot is gone (OrderOwner answers none, at once)
 //   arrived          : the pick answered Stand with phase Standing
-//   a wait           : the short-stop wait outside the leash answers Stand, not travel
+//   a wait           : the short-stop wait answers Stand, not travel (but the back-off of a FAILED path outside the leash
+//                      is part of the way back: movelogic::HoldsBlocked, under the same two bounds)
 //   not carried, yielded, essential down, flying, leaving water : the pick is the engine's
 //   the engine stopped asking : the last pick is older than kFreshMs
-//   blocked          : kStallMs without moving kStallMove -> attacks allowed for kRestMs, then one more try
+//   blocked          : kStallMs without moving kStallMove, his body free to walk -> attacks allowed for kRestMs, then one more try
 //   timeout          : kLegMs in one leg -> the same. Both bounds belong to the ACTOR, a re-point does not restart them
 // and the strict claim outranks Engine on the CombatAction facet (the player's priorities), like ch.7 and ch.25.
 //
@@ -118,7 +119,7 @@ namespace apmf::moveorder {
         }
     }
 
-    void NotePick(RE::FormID a_fid, RE::Actor* a_actor, bool a_travel, bool a_stood, std::uint64_t a_worldMs) {
+    void NotePick(RE::FormID a_fid, RE::Actor* a_actor, bool a_travel, bool a_stood, std::uint64_t a_worldMs, bool a_busy) {
         if (a_fid == 0) return;
         Entry* const e = a_travel ? TakeEntry(a_fid) : FindEntry(a_fid);
         if (!e || (a_travel && !a_actor)) return;
@@ -135,7 +136,7 @@ namespace apmf::moveorder {
                                         left->IsOneHandedMace()), std::memory_order_relaxed);
         }
         SuppressEnd end = SuppressEnd::kNone;
-        const bool  on  = e->clock.Pick(a_travel, a_stood, p.x, p.y, p.z, a_worldMs, end);
+        const bool  on  = e->clock.Pick(a_travel, a_stood, p.x, p.y, p.z, a_worldMs, end, a_busy);
         e->pickMs.store(a_worldMs, std::memory_order_relaxed);
         const bool was = e->active.exchange(on, std::memory_order_acq_rel);
         if (end == SuppressEnd::kStall) g_stalls.fetch_add(1, std::memory_order_relaxed);
