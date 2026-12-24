@@ -5741,6 +5741,51 @@
    "doc": "Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md"
   },
   {
+   "seat": "RangedProbe.MaxOptimalRange",
+   "kind": "function",
+   "construct": "float(Actor*): the combat style's cap on the optimal range = a three-point curve over (defensive - offensive multiplier) with fCombatMaximumOptimalRangeMin / Mid / Max. CALLED by the probe on the combat thread",
+   "ids": {
+    "1.6.1170": 50704,
+    "1.5.97": 49776
+   },
+   "sig": {
+    "1.6.1170": "40 53 48 83 EC 30 0F 29 74 24 20 48 8B D9 E8 ?? ?? ?? ?? 48 8B CB 0F 28 F0 E8 ?? ?? ?? ?? F3 0F 10 1D ?? ?? ?? ?? F3 0F 5C C6 F3 0F 10 15 ?? ?? ?? ?? F3 0F 10 0D ?? ?? ?? ?? 0F 28 74 24 20 48 83 C4 30 5B E9 ?? ?? ?? ?? CC CC CC CC CC CC CC 48 8B 81 60 01 00 00",
+    "1.5.97": "40 53 48 83 EC 30 0F 29 74 24 20 48 8B D9 E8 ?? ?? ?? ?? 48 8B CB 0F 28 F0 E8 ?? ?? ?? ?? F3 0F 10 1D ?? ?? ?? ?? F3 0F 5C C6 F3 0F 10 15 ?? ?? ?? ?? F3 0F 10 0D ?? ?? ?? ?? 0F 28 74 24 20 48 83 C4 30 5B E9 ?? ?? ?? ?? CC CC CC CC CC CC CC 48 8B 81 58 01 00 00"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x8DDB60 / SE 0x8467B0 / 1.7.104 0x8F3680 (raw row; body the same as 1.6.1170)"
+  },
+  {
+   "seat": "RangedProbe.ContentBand",
+   "kind": "function",
+   "construct": "the band the engine is content in: (+0x1A0 - min buffer) to min(+0x1A4 + max buffer, +0x19C) of [[actor controller]+0x10]. NOT called: its bytes prove the inventory offsets +0x19C, +0x1A0, +0x1A4",
+   "ids": {
+    "1.6.1170": 50705,
+    "1.5.97": 49777
+   },
+   "sig": {
+    "1.6.1170": "48 8B 81 60 01 00 00 48 85 C0 74 3C 48 8B 40 10 0F 57 C0 F3 0F 10 88 A0 01 00 00 F3 0F 5C 0D ?? ?? ?? ?? F3 0F 5F C8 F3 0F 11 0A F3 0F 10 0D ?? ?? ?? ?? F3 0F 58 88 A4 01 00 00 F3 0F 5D 88 9C 01 00 00 F3 41 0F 11 08 C3",
+    "1.5.97": "48 8B 81 58 01 00 00 48 85 C0 74 48 48 8B 40 10 0F 57 C9 F3 0F 10 80 A0 01 00 00 F3 0F 5C 05 ?? ?? ?? ?? 0F 2F C1 77 03 0F 28 C1 F3 0F 11 02 F3 0F 10 05 ?? ?? ?? ?? F3 0F 58 80 A4 01 00 00 F3 0F 10 88 9C 01 00 00 0F 2F C1 72 03 0F 28 C1 F3 41 0F 11 00 C3"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x8DDBB0 / SE 0x846800 / 1.7.104 0x8F36D0 (raw row; body the same as 1.6.1170)"
+  },
+  {
+   "seat": "RangedProbe.AimOnTarget",
+   "kind": "function",
+   "construct": "bool(CombatProjectileAimController*): |(+0x5C) - (+0x74)| < [[+0x28]+0x10]+0x1A8 + (+0x9C). NOT called: its bytes prove the aim offsets and the extent",
+   "ids": {
+    "1.6.1170": 44385,
+    "1.5.97": 43163
+   },
+   "sig": {
+    "1.6.1170": "48 8B 41 28 F3 0F 10 49 5C F3 0F 10 51 60 F3 0F 5C 51 78 48 8B 50 10 F3 0F 5C 49 74 F3 0F 10 41 64 F3 0F 5C 41 7C F3 0F 10 9A A8 01 00 00 F3 0F 58 99 9C 00 00 00 F3 0F 59 D2 F3 0F 59 C9 F3 0F 59 C0 F3 0F 58 D1 F3 0F 59 DB F3 0F 58 D0 0F 2F DA 0F 97 C0 C3",
+    "1.5.97": "48 8B 41 28 F3 0F 10 51 5C F3 0F 5C 51 74 F3 0F 10 41 60 48 8B 50 10 F3 0F 5C 41 78 F3 0F 10 49 64 F3 0F 5C 49 7C F3 0F 10 9A A8 01 00 00 F3 0F 58 99 9C 00 00 00 F3 0F 59 D2 F3 0F 59 C0 F3 0F 59 C9 F3 0F 58 D0 F3 0F 59 DB F3 0F 58 D1 0F 2F DA 0F 97 C0 C3"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x7F6D40 / SE 0x75C8F0 / 1.7.104 0x80BA70 (raw row; body the same as 1.6.1170)"
+  },
+  {
    "seat": "Stance.Reconciler.ForceSneak",
    "kind": "callsite",
    "construct": "Actor::Update's own sneak reconciler, out of combat: wanted = actorState2 bit 2 (forceSneak), or the package / teammate reasons after it",
@@ -6486,6 +6531,13 @@
    "where": "core/MoveOrder.cpp; channels/CombatApproach.cpp (AreaCarries)",
    "verified_by": "agentlog harbinger/hm1-pa.md 2026-11-24, 1.6.1170 / 1.5.97 / 1.7.104: pick 0x85AEE0 / 0x7C4080 / 0x870110 (+0x18, +0x20, vfunc +0x50); builder 0x8AD390 / 0x8166E0 / 0x8C2900 (link +0x28, 0x461C4000 at Idle +0x28: 0x8ADCC0 / 0x816A73 / 0x8C3230; LinkNode 0x85EEC0); heads 0x89AD90 / 0x804D80 / 0x8B0230 and 0x89D1F0 / 0x806810 / 0x8B2690; link forward 0x8603B0 / 0x7C8F20 / 0x8755E0",
    "gate": "[MoveOrder] bStrictOrders; VR refused; exact runtime; every row and byte guard or nothing is written; the node is identified structurally at run time"
+  },
+  {
+   "what": "[Probe] bRangedShot reads (passive): the ranged attack leaf's aim controller, the combat inventory's ranges, the ranged item, the arrow",
+   "value": "thread +0x128 / +0x130 the leaf's context (header, offset), its first word the aim controller; aim controller +0x3C bit 0x40 released, +0x5C point aimed at, +0x74 computed impact, +0x9C tolerance; CombatInventory +0x19C, +0x1A0, +0x1A4, +0x1A8 (extent); ranged item +0x38 min, +0x3C max, slots 0x05 to 0x07; Actor slot 0x9E GetCurrentAmmo; TESAmmo +0x110 projectile; projectile +0x84 / +0x88 / +0x8C, weapon +0x170 (static_assert)",
+   "where": "core/RangedProbe.cpp",
+   "verified_by": "rows RangedProbe.*; disassembly 2026-12-23 on 1.6.1170 / 1.5.97 / 1.7.104: leaf enter 0x556130 / 0x4FA950 / 0x55DFA0, leaf exit 0x557720 / 0x4FC020 / 0x55F590, release 0x7F74F0 / 0x75D1B0 / 0x80C230, cancel 0x555E20 / 0x4FA630 / 0x55DC90, arrow 0x855B98 / 0x7BEC54 / 0x86AD68; the slot bodies are compared at install",
+   "gate": "[Probe] bRangedShot=1 + exact runtime + self-check rows; else `not verified on this build`"
   }
  ],
  "raw_rvas": [
@@ -6763,6 +6815,21 @@
    "seat": "ProjectileAim.Site.Launch.1_7_104",
    "rva": "0x287AF0",
    "source": "core/ProjectileAim.cpp k17 fireRva + siteOff (1.7.104 raw 0x28D2C0 = 0x28C450+0xE70; AE id 18102 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.MaxOptimalRange",
+   "rva": "0x8DDB60",
+   "source": "RangedProbe.MaxOptimalRange (1.7.104 raw 0x8F3680; AE id 50704 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.ContentBand",
+   "rva": "0x8DDBB0",
+   "source": "RangedProbe.ContentBand (1.7.104 raw 0x8F36D0; AE id 50705 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.AimOnTarget",
+   "rva": "0x7F6D40",
+   "source": "RangedProbe.AimOnTarget (1.7.104 raw 0x80BA70; AE id 44385 has no MIT-table row)"
   },
   {
    "seat": "ProjectileAim.AimSolve.1_7_104",

@@ -2416,6 +2416,21 @@ and channel `Release`), dropped by `Reset` (ch.24 `ResetAll`). `g_mx` is a leaf 
 - **What breaks:** NoteAim is only safe inside the controller's own update (S1). P2 chained under any later 0x04 hook (the
   strict order's M3 seat takes this slot first, `moveorder::Install` runs before this one: P2 chains over M3, never instead of it).
 
+### `native/core/RangedProbe.{h,cpp}` + `RangedProbeLogic.h` — `[Probe] bRangedShot`: why an archer in range does not shoot (PASSIVE, 2026-12-23, `feat/outfit-hold`)
+**What it does (default 0):** (1) `[ranged-probe] .. NO SHOT` when a run of the engine's `RangedAttack` leaf ends without a released arrow, at most one
+a second per actor, the ends in between counted on it: distance, the ranged item's min / max / optimal, the ranges the combat inventory settled
+on, the style's cap, whether the aim's computed impact lies on the foe, arrow and weapon speed, the eleven settings. (2) On each `[hold]` window line
+of a follower with a bow or crossbow in hand (conjured or not, claimed or not): units closer / farther by the movement leaf running and by the foe.
+**The leaf, read on three builds:** its enter (AE 0x556130) asks four things: may he attack now, is the fight in the right state, is the aim ON TARGET (the
+computed impact within the actor's extent plus a tolerance of the point aimed at, AE 0x7F6D40), does the draw start. A NO fails it at once. Its
+update asks the aim again before each release. No distance test is in the leaf: the ranges of (1) act where the leaf is CHOSEN.
+**Seats:** none of its own. `NoteAct` / `NotePop` from ch.7's `ActThunk` / `PopThunk` (after the act, before the pop), `Sample` / `WindowText` from the
+`[hold]` poll. Rows `RangedProbe.*` prove the offsets; a failed one gives `not verified on this build`, never a read.
+**To add a value:** one read in `NoShotLine`, its offset in the file's head comment and the layout fact in `spec.json`. **To add a mover or an attack
+leaf:** `moveprobelogic::LeafKindOf`, the one list, also bMoveProbe's. Host test `tools/ranged_probe`.
+**What breaks:** calling `NotePop` after the pop (the leaf's exit clears the released bit); reading the context outside act / pop (it is the
+running leaf's); any engine call or log under `g_mx`.
+
 ### `native/core/MoveProbeEvents.{h,cpp}` + `MoveProbeLogic.h` — the same switch: P4 / P5 / P6, one line per event of a STRICT order (PASSIVE, 2026-12-21)
 Answers why a path back to the spot is refused (P5) and how long an accepted order takes to move him (P6). P4 is the displacement of
 each attack. NO SEAT. A record per actor with a strict order, made by `NoteOrder` (ch.24 `Apply`, `StoreOrder`), closed by `Finish`

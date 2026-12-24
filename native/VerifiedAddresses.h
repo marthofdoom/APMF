@@ -22,7 +22,7 @@
 
 namespace apmf::VerifiedAddresses
 {
-	// 1.6.1170.0: 336 rows
+	// 1.6.1170.0: 339 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_6_1170[] = {
 		{ 207886, 0x18A5558, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x18A5FE8, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -347,6 +347,9 @@ namespace apmf::VerifiedAddresses
 		{ 213971, 0x18E58C0, 0x0, 0, {  }, "MoveOrder.Link.ExitWater.vtable" },
 		{ 212176, 0x18D8EB8, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
 		{ 37348, 0x667D40, 0x54C, 14, { 0x49, 0x8B, 0x86, 0x60, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0xDB, 0x40, 0x38, 0x78, 0x34 }, "Stance.Reconciler.CcHide" },
+		{ 50704, 0x8DDB60, 0x0, 0, {  }, "RangedProbe.MaxOptimalRange" },
+		{ 50705, 0x8DDBB0, 0x0, 0, {  }, "RangedProbe.ContentBand" },
+		{ 44385, 0x7F6D40, 0x0, 0, {  }, "RangedProbe.AimOnTarget" },
 		{ 37348, 0x667D40, 0x4F9, 13, { 0x41, 0x8B, 0x8E, 0xCC, 0x00, 0x00, 0x00, 0xC1, 0xE9, 0x02, 0xF6, 0xC1, 0x01 }, "Stance.Reconciler.ForceSneak" },
 		{ 24725, 0x3BBA20, 0x156, 1, { 0xE8 }, "OutfitSeat.Site.1" },
 		{ 37322, 0x665EC0, 0xDF, 1, { 0xE8 }, "OutfitSeat.Site.2" },
@@ -362,7 +365,7 @@ namespace apmf::VerifiedAddresses
 		{ 35498, 0x600590, 0x77, 1, { 0xE8 }, "OutfitSeat.Site.12" },
 	};
 
-	// 1.5.97.0: 335 rows
+	// 1.5.97.0: 338 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_5_97[] = {
 		{ 261397, 0x165DA40, 0x0, 0, {  }, "Character" },
 		{ 261402, 0x165E4D0, 0x0, 0, {  }, "Character.ActorValueOwner.SE" },
@@ -685,6 +688,9 @@ namespace apmf::VerifiedAddresses
 		{ 266898, 0x169FF50, 0x0, 0, {  }, "MoveOrder.Link.Flight.vtable" },
 		{ 266901, 0x16A0070, 0x0, 0, {  }, "MoveOrder.Link.ExitWater.vtable" },
 		{ 265758, 0x1692240, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
+		{ 49776, 0x8467B0, 0x0, 0, {  }, "RangedProbe.MaxOptimalRange" },
+		{ 49777, 0x846800, 0x0, 0, {  }, "RangedProbe.ContentBand" },
+		{ 43163, 0x75C8F0, 0x0, 0, {  }, "RangedProbe.AimOnTarget" },
 		{ 36357, 0x5D6FB0, 0x579, 14, { 0x48, 0x8B, 0x87, 0x58, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0xDB, 0x44, 0x38, 0x78, 0x34 }, "Stance.Reconciler.CcHide.SE" },
 		{ 36357, 0x5D6FB0, 0x528, 12, { 0x8B, 0x8F, 0xC4, 0x00, 0x00, 0x00, 0xC1, 0xE9, 0x02, 0xF6, 0xC1, 0x01 }, "Stance.Reconciler.ForceSneak.SE" },
 		{ 24221, 0x363000, 0x151, 1, { 0xE8 }, "OutfitSeat.Site.1" },
@@ -701,8 +707,8 @@ namespace apmf::VerifiedAddresses
 		{ 34576, 0x577B80, 0x77, 1, { 0xE8 }, "OutfitSeat.Site.12" },
 	};
 
-	// 1.7.104.0: 336 rows
-	// 101 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
+	// 1.7.104.0: 339 rows
+	// 104 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
 	//   Character.ActorValueOwner.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
 	//   ActionGate.Hold.ParallelDataPush (1.6.1170 id 47532): id 47532 is not in the idmap
 	//   TargetPin.CombatController.SetTarget (1.6.1170 id 33235): id 33235 is not in the idmap
@@ -789,6 +795,9 @@ namespace apmf::VerifiedAddresses
 	//   CombatStyle.CombatController.UpdateCombatStyle (1.6.1170 id 33239): id 33239 is not in the idmap
 	//   CombatOps.TaskQueue.QueueStopCombat (1.6.1170 id 36960): id 36960 is not in the idmap
 	//   Stance.Reconciler.CcHide (1.6.1170 id 37348): id 37348 is not in the idmap
+	//   RangedProbe.MaxOptimalRange (1.6.1170 id 50704): id 50704 is not in the idmap
+	//   RangedProbe.ContentBand (1.6.1170 id 50705): id 50705 is not in the idmap
+	//   RangedProbe.AimOnTarget (1.6.1170 id 44385): id 44385 is not in the idmap
 	//   Stance.Reconciler.ForceSneak (1.6.1170 id 37348): id 37348 is not in the idmap
 	//   Stance.Reconciler.CcHide.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
 	//   Stance.Reconciler.ForceSneak.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
@@ -1126,6 +1135,9 @@ namespace apmf::VerifiedAddresses
 		{ 0, 0x668F20, 0x0, 0, {  }, "CombatOps.TaskQueue.QueueStopCombat" },
 		{ 0, 0x28C450, 0x0, 0, {  }, "ProjectileAim.WeaponFire.1_7_104" },
 		{ 0, 0x28D2C0, 0x0, 0, {  }, "ProjectileAim.Site.Launch.1_7_104" },
+		{ 0, 0x8F3680, 0x0, 0, {  }, "RangedProbe.MaxOptimalRange" },
+		{ 0, 0x8F36D0, 0x0, 0, {  }, "RangedProbe.ContentBand" },
+		{ 0, 0x80BA70, 0x0, 0, {  }, "RangedProbe.AimOnTarget" },
 		{ 0, 0x80CC26, 0x0, 0, {  }, "ProjectileAim.AimSolve.1_7_104" },
 		{ 0, 0x67AD3F, 0x0, 0, {  }, "Stance.Reconciler.CcHide.1_7_104" },
 		{ 0, 0x67ACEC, 0x0, 0, {  }, "Stance.Reconciler.ForceSneak.1_7_104" },
@@ -1143,7 +1155,7 @@ namespace apmf::VerifiedAddresses
 		{ 0, 0x612F97, 0x0, 0, {  }, "OutfitSeat.Site.12.1_7_104" },
 	};
 
-	// 1.6.1179.0: 336 rows
+	// 1.6.1179.0: 339 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_6_1179[] = {
 		{ 207886, 0x18A6908, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x18A7398, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -1468,6 +1480,9 @@ namespace apmf::VerifiedAddresses
 		{ 213971, 0x18E6C70, 0x0, 0, {  }, "MoveOrder.Link.ExitWater.vtable" },
 		{ 212176, 0x18DA268, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
 		{ 37348, 0x669F70, 0x54C, 14, { 0x49, 0x8B, 0x86, 0x60, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0xDB, 0x40, 0x38, 0x78, 0x34 }, "Stance.Reconciler.CcHide" },
+		{ 50704, 0x8DFD90, 0x0, 0, {  }, "RangedProbe.MaxOptimalRange" },
+		{ 50705, 0x8DFDE0, 0x0, 0, {  }, "RangedProbe.ContentBand" },
+		{ 44385, 0x7F8F70, 0x0, 0, {  }, "RangedProbe.AimOnTarget" },
 		{ 37348, 0x669F70, 0x4F9, 13, { 0x41, 0x8B, 0x8E, 0xCC, 0x00, 0x00, 0x00, 0xC1, 0xE9, 0x02, 0xF6, 0xC1, 0x01 }, "Stance.Reconciler.ForceSneak" },
 		{ 24725, 0x3BBB60, 0x156, 1, { 0xE8 }, "OutfitSeat.Site.1" },
 		{ 37322, 0x6680F0, 0xDF, 1, { 0xE8 }, "OutfitSeat.Site.2" },

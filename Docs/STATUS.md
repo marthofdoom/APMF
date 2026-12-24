@@ -36,6 +36,12 @@ conjured weapon is in it. **Look for:** `[product hold] 0x.. : hand Right+Left h
 **C. The follower who stands beside a fight.** `[Probe] bMoveProbe=1`: `[moveprobe P7]` every 5 s of a stand. OUT OF REACH = the order needs room
 to step out. IN REACH and no attack = the engine holds him back (not through the group offensive value: it is read only against the player).
 
+## HEAD OF WORK 2026-12-23 -- THE SHOT PROBE, `[Probe] bRangedShot=1`, branch `feat/outfit-hold`, NOT field run
+Passive, default 0, for the next field run. No seat of its own. MAP.md "RangedProbe". Bow users stop shooting past about 1,250 units.
+**Look for:** `[ranged-probe] 0x.. NO SHOT: the leaf REFUSED TO START .. aim on the foe: NO (the computed impact is <n> from the point aimed at, allowed <m>)`
+= the arrow would fall short or wide; `aim on the foe: YES` with a refusal = he may not attack at that moment. No NO SHOT line at a far distance and no
+arrow = the leaf is not chosen there, then compare the distance with `+1A0` / `+1A4` on the lines before. The `[hold]` line says who carried him away.
+
 ## HEAD OF WORK 2026-12-22 -- THE SWING CHAIN AND THE SNEAK THAT HIDES, branch `feat/chain-sneak`, NOT field run
 Agentlog `_agentlogs/apmf/chain-sneak.md`. No ABI change, no co-save change.
 **A. The swing chain.** Field 12-22: under a strict order he finished up to 11 more swings and drifted up to 400 units, with every attack leaf

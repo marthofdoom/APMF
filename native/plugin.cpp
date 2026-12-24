@@ -20,6 +20,7 @@
 #include "core/AttackSelectProbe.h"
 #include "core/MoveOrder.h"            // ch.24 strict movement order (ABI v48): Install
 #include "core/MoveProbe.h"            // [Probe] bMoveProbe: Install
+#include "core/RangedProbe.h"    // [Probe] bRangedShot (default 0)
 #include "core/AttackSelect.h"         // ch.18 attack selection (ABI v34): Install, ResetAll
 #include "core/ProjectileAim.h"        // ch.29 projectile aim (ABI v36): Install, ResetAll
 #include "core/PotionAllowance.h"      // ch.30 potion allowance (ABI v37): Install, ResetAll
@@ -153,6 +154,7 @@ namespace {
         apmf::attackselect::ResetAll("revert/new game");   // ch.18: attack mixes, windows and counters (claims drop too)
         apmf::projectileaim::ResetAll("revert/new game");  // ch.29: shot windows, pending shots and counters
         apmf::potionallowance::ResetAll("revert/new game");   // ch.30: declarations and counters (claims drop too)
+        apmf::rangedprobe::Reset();   // [Probe] bRangedShot: the outgoing world's records
         apmf::combatmove::ResetAll("revert/new game");   // ch.31: forget the move records (a queued move drops itself)
         apmf::aversion::ResetAll("revert/new game");   // ch.32: claimant handles of the outgoing world (claims drop too)
         apmf::combatstyle::ResetAll("revert/new game");   // ch.33: style slots of the outgoing world (claims drop too)
@@ -211,6 +213,7 @@ namespace {
             apmf::actiongate::Install();         // T1 combat-action allowance (ch.7; VR-refused inside)
             apmf::atkprobe::Install();           // [Probe] bAttackSelect (default 0): PASSIVE attack-selection probe,
                                                   // rides ch.7's act() thunk + 2 context-node seats (ClickUp 86e3bw775)
+            apmf::rangedprobe::Install();        // [Probe] bRangedShot (default 0): PASSIVE, on the ch.7 leaf seats, no seat of its own
             apmf::moveprobe::Install();          // [Probe] bMoveProbe (default 0): PASSIVE movement probes P1 / P2 / P3
             apmf::packagegate::Install();        // T3 package-offer allowance (ch.9; VR-refused inside)
             apmf::packagesources::Install();     // Harbinger 1a: 0x4A scene probe (OBSERVE-ONLY; the seat is unproven)
@@ -490,6 +493,7 @@ namespace {
             // ABI v18: no line-of-sight pair or noise baseline crosses the load (FormIDs of the
             // outgoing world; a persistent NPC's id survives, its geometry does not).
             apmf::sightline::ResetAll("kPreLoadGame");
+            apmf::rangedprobe::Reset();   // [Probe] bRangedShot
             apmf::awareness::ResetAll("kPreLoadGame");
             apmf::castguard::ResetAll("kPreLoadGame");   // ch.25: no line-of-fire measurement crosses the load
             apmf::equipgate::ResetProducts("kPreLoadGame");   // ch.8b H2: no spell -> product answer crosses the load (FF ids)
