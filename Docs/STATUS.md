@@ -13,6 +13,15 @@ change. Proven by comparing the two executables (`tools/verified_addresses/prove
 "1.6.1179 (GOG) proof"). The tables for 1.6.1170, 1.5.97 and 1.7.104 are byte-identical. Field observable on GOG:
 `[runtime] 1.6.1179.0: SUPPORTED` and `[selfcheck] ... 322/322 verified`.
 
+## HEAD OF WORK 2026-12-23 -- THE CONJURED WEAPON KEEPS THE HAND, branch `feat/outfit-hold`, NOT field run
+No ABI change, no co-save change, one new #17a call-site seat (12 sites of one routine). Field 12-23: the bow left the hand about 100 ms after
+the conjure. The engine's outfit routine clears both hands before it equips anything, and the conjured bow's own script causes the call. The
+call now waits until the weapon is gone and is then made once. MAP.md "OutfitSeat".
+**Look for:** `[outfit seat] installed: sites 12/12`; per conjure `[outfit seat] HELD 0x.. caller=InitWornForm (24725+0x156) product 'Bound Bow' h=..`;
+once afterwards `[outfit seat] REPLAYED 0x.. after <ms> (product left the hand)`; every minute `held N, replayed N, dropped 0, pending 0`.
+**Wrong if** `LEFT his hand <n> ms after it was conjured` still comes within a second and no HELD line stands before it (another road), or `pending`
+stays above 0 while no conjured weapon is out, or a follower stands undressed after the weapon ended.
+
 ## HEAD OF WORK 2026-12-23 -- ORDERS THAT NEVER START, AND THE CONJURED BOW, branch `fix/orders-never-start`, NOT field run
 Agentlog `_agentlogs/apmf/fix-orders-never-start.md`. ABI v51 (`APMF_MoveOrderInfo::notCarriedWhy`), no co-save change, no new seat.
 **A. Orders that never start.** Field 12-22: the walk to an old order's point failed after that order was over, the engine switched his combat

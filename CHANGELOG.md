@@ -1,3 +1,8 @@
+## Unreleased -- A conjured weapon is not taken away by the follower's own outfit
+
+- **The bow stays.** A moment after a follower conjured a bow or a blade, the game put his outfit back on. That empties both hands first, and a conjured weapon that leaves the hand is gone. Harbinger now lets that outfit change wait until the conjured weapon has ended, and then does it once. Nothing is skipped: a piece of armor added meanwhile is put on afterwards. Only for a weapon conjured by a cast a mod asked for. Off together with `[HandBlock] bHandClaimBlocksEquip=0`.
+- **Not field run yet.** No ABI change.
+
 ## Unreleased -- An archer keeps shooting, and a refused staff is left alone
 
 - **A follower told what to wear puts on his whole quiver.** When a mod declared a follower's arrows, Harbinger put on one arrow. He shot it, had none on, and stood there with a drawn bow until the game's own AI put the rest on, about a minute later. Harbinger now puts on the whole carried stack, as the game itself does. Weapons, shields, torches and armor are put on one at a time, as before.

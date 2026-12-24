@@ -10,7 +10,7 @@ nothing when one does not. At startup `REL::SelfCheck::Run` repeats the comparis
 game actually loaded. A row that fails refuses THAT seat by name in the log; the expected RVA is never
 used in place of the library's answer.
 
-Offline result of this generation: 1.6.1170.0 324/324 verified, 0 refused, 1.5.97.0 323/323 verified, 0 refused, 1.6.1179.0 324/324 verified, 0 refused.
+Offline result of this generation: 1.6.1170.0 336/336 verified, 0 refused, 1.5.97.0 335/335 verified, 0 refused, 1.6.1179.0 336/336 verified, 0 refused.
 
 1.6.1179.0 is the GOG build. Its rows are the 1.6.1170 seats (same ids), each derived again from the 1.6.1179
 executable. That everything behind them (call targets, vtable slots, data references, layouts) is the 1.6.1170
@@ -21,7 +21,7 @@ run on a GOG install.
 (`data/mit-idtable-v1-1-7-104-0.bin`, revision 5, 17792 records, SkyrimSE.exe TimeDateStamp 0x6A8C7046; built into every plugin, it is
 what SelfCheck queries at runtime; authoritative) with the evidence CSVs beside it, keyed by
 the 1.6.1170 id, re-verified against the plaintext 1.7.104 executable by the same row-kind checks (see the script
-docstring). Offline result: 1.7.104.0 324/413 verified, 89 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
+docstring). Offline result: 1.7.104.0 336/437 verified, 101 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
 so `IsVerifiedAddress` is false and the seat is refused by name. The table of `Not verified on 1.7.104` is below.
 
 These rows prove the ADDRESSES. That each hooked slot holds the same function body on 1.7.104, and that every
@@ -355,6 +355,18 @@ CommonLib layout APMF reads is the same there, is proven separately in the "1.7.
 | MoveOrder.LinkNode.vtable | vtable | 212176 | 0x18D8EB8 | 265758 | 0x1692240 | 212176 | 0x1957480 | 212176 | 0x18DA268 | RTTI .?AVCombatBehaviorTreeLinkNode@@ (COL offset 0) |  | native/core/MoveOrder.cpp (identity only: what the Return link's +0x28 points at; its +0x28 is the tree name) | agentlog harbinger/hm1-pa.md; builder AE 0x8AD8E5 -> 0x85EEC0, act AE 0x860610 / SE 0x7C9130 / 1.7.104 0x875840 |
 | Stance.Reconciler.CcHide | callsite | 37348 | 0x667D40 +0x54C 49 8B 86 60 01 00 00 0F B6 DB 40 38 78 34 | - | - | - | - | 37348 | 0x669F70 +0x54C 49 8B 86 60 01 00 00 0F B6 DB 40 38 78 34 | signature (36 bytes, unique in .text) |  | native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there) | Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md |
 | Stance.Reconciler.ForceSneak | callsite | 37348 | 0x667D40 +0x4F9 41 8B 8E CC 00 00 00 C1 E9 02 F6 C1 01 | - | - | - | - | 37348 | 0x669F70 +0x4F9 41 8B 8E CC 00 00 00 C1 E9 02 F6 C1 01 | signature (36 bytes, unique in .text) |  | native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there) | Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md |
+| OutfitSeat.Site.1 | callsite | 24725 | 0x3BBA20 +0x156 E8 | 24221 | 0x363000 +0x151 E8 | - | - | 24725 | 0x3BBB60 +0x156 E8 | signature (25 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x3BBB76 / SE 0x363151 / 1.7.104 0x3C2C36 (raw row OutfitSeat.Site.1.1_7_104) |
+| OutfitSeat.Site.2 | callsite | 37322 | 0x665EC0 +0xDF E8 | 36332 | 0x5D56B0 +0xDE E8 | - | - | 37322 | 0x6680F0 +0xDF E8 | signature (16 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x665F9F / SE 0x5D578E / 1.7.104 0x678A2F (raw row OutfitSeat.Site.2.1_7_104) |
+| OutfitSeat.Site.3 | callsite | 37651 | 0x687720 +0x1AC E8 | 36643 | 0x5F4B40 +0x1AA E8 | - | - | 37651 | 0x689950 +0x1AC E8 | signature (31 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x6878CC / SE 0x5F4CEA / 1.7.104 0x69A3EC (raw row OutfitSeat.Site.3.1_7_104) |
+| OutfitSeat.Site.4 | callsite | 40080 | 0x71C3A0 +0x26B E8 | 39013 | 0x688540 +0x296 E8 | - | - | 40080 | 0x71E5D0 +0x26B E8 | signature (18 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x71C60B / SE 0x6887D6 / 1.7.104 0x72F17B (raw row OutfitSeat.Site.4.1_7_104) |
+| OutfitSeat.Site.5 | callsite | 39800 | 0x70D7B0 +0x9F E8 | 38775 | 0x67A080 +0xA0 E8 | - | - | 39800 | 0x70F9E0 +0x9F E8 | signature (24 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x70D84F / SE 0x67A120 / 1.7.104 0x72038F (raw row OutfitSeat.Site.5.1_7_104) |
+| OutfitSeat.Site.6 | callsite | 39653 | 0x6FF5F0 +0x893 E8 | 38622 | 0x66BCC0 +0x7ED E8 | - | - | 39653 | 0x701820 +0x893 E8 | signature (33 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x6FFE83 / SE 0x66C4AD / 1.7.104 0x712A63 (raw row OutfitSeat.Site.6.1_7_104) |
+| OutfitSeat.Site.7 | callsite | 39654 | 0x700200 +0x609 E8 | 38623 | 0x66C860 +0x60B E8 | - | - | 39654 | 0x702430 +0x609 E8 | signature (58 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x700809 / SE 0x66CE6B / 1.7.104 0x7133E9 (raw row OutfitSeat.Site.7.1_7_104) |
+| OutfitSeat.Site.8 | callsite | 39671 | 0x704C20 +0x1BF E8 | 38640 | 0x670F90 +0x1C1 E8 | - | - | 39671 | 0x706E50 +0x1BF E8 | signature (35 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x704DDF / SE 0x671151 / 1.7.104 0x71790F (raw row OutfitSeat.Site.8.1_7_104) |
+| OutfitSeat.Site.9 | callsite | 40083 | 0x71CF20 +0xFA E8 | 39016 | 0x6890B0 +0xF9 E8 | - | - | 40083 | 0x71F150 +0xFA E8 | signature (36 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x71D01A / SE 0x6891A9 / 1.7.104 0x72FB8A (raw row OutfitSeat.Site.9.1_7_104) |
+| OutfitSeat.Site.10 | callsite | 40088 | 0x71E630 +0x6A0 E8 | 39021 | 0x68A7A0 +0x62F E8 | - | - | 40088 | 0x720860 +0x6A0 E8 | signature (37 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x71ECD0 / SE 0x68ADCF / 1.7.104 0x731840 (raw row OutfitSeat.Site.10.1_7_104) |
+| OutfitSeat.Site.11 | callsite | 22405 | 0x3581D0 +0x1E7 E8 | 21923 | 0x3017F0 +0x1E7 E8 | - | - | 22405 | 0x358000 +0x1E7 E8 | signature (29 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x3583B7 / SE 0x3019D7 / 1.7.104 0x35EA17 (raw row OutfitSeat.Site.11.1_7_104) |
+| OutfitSeat.Site.12 | callsite | 35498 | 0x600590 +0x77 E8 | 34576 | 0x577B80 +0x77 E8 | - | - | 35498 | 0x6027F0 +0x77 E8 | signature (16 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x600607 / SE 0x577BF7 / 1.7.104 0x612F97 (raw row OutfitSeat.Site.12.1_7_104) |
 | Character.ActorValueOwner.SE | vtable | - | - | 261402 | 0x165E4D0 | - | - | - | - | RTTI .?AVCharacter@@ (COL offset 176) | 0x04: - / 0x621070 / - / -<br>0x05: - / 0x6210B0 / - / -<br>0x06: - / 0x6210F0 / - / -<br>0x07: - / 0x36D280 / - / - | native/core/ActorValueObserve.cpp (1.5.97: the ActorValueOwner sub-object sits at 0xB0, so its COL offset differs from the AE row's 0xB8) | agentlogs/apmf-1b-observe.md (2026-10-12); AE twin row Character.ActorValueOwner carries the 1.7.104 fact |
 | EquipSink.Path.OutfitApply.24234 | function | - | - | 24234 | 0x364710 | - | - | - | - | signature (21 bytes, unique in .text) |  | native/core/EquipSink.cpp:158 |  |
 | EquipSink.Path.AddWornOutfit.19266 | function | - | - | 19266 | 0x28DDA0 | - | - | - | - | signature (17 bytes, unique in .text) |  | native/core/EquipSink.cpp:159 |  |
@@ -424,6 +436,18 @@ CommonLib layout APMF reads is the same there, is proven separately in the "1.7.
 | ProjectileAim.AimSolve.1_7_104 | raw rva | - | - | - | - | - | 0x80CC26 | - | - | raw RVA: 1.6.1170 0x7F7EE6 signature (19 bytes) unique at the idmap RVA |  | core/ProjectileAim.cpp k17 solveRva + gravityOff: the gravity-scale reader; the code decodes its displacement (1.7.104 raw 0x80CC26 = 0x80C980+0x2A6; AE id 44396 / global 405286 have no MIT-table row) |  |
 | Stance.Reconciler.CcHide.1_7_104 | raw rva | - | - | - | - | - | 0x67AD3F | - | - | raw RVA: 1.6.1170 0x66828C signature (17 bytes) unique at the idmap RVA |  | channels/Stance.cpp (1.7.104 only: AE id 37348 has no MIT-table row; the code compares the instruction bytes itself) |  |
 | Stance.Reconciler.ForceSneak.1_7_104 | raw rva | - | - | - | - | - | 0x67ACEC | - | - | raw RVA: 1.6.1170 0x668239 signature (18 bytes) unique at the idmap RVA |  | channels/Stance.cpp (1.7.104 only: AE id 37348 has no MIT-table row; the code compares the instruction bytes itself) |  |
+| OutfitSeat.Site.1.1_7_104 | raw rva | - | - | - | - | - | 0x3C2C36 | - | - | raw RVA: 1.6.1170 0x3BBB76 signature (20 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x3C2C36; AE id 24725 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.2.1_7_104 | raw rva | - | - | - | - | - | 0x678A2F | - | - | raw RVA: 1.6.1170 0x665F9F signature (19 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x678A2F; AE id 37322 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.3.1_7_104 | raw rva | - | - | - | - | - | 0x69A3EC | - | - | raw RVA: 1.6.1170 0x6878CC signature (17 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x69A3EC; AE id 37651 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.4.1_7_104 | raw rva | - | - | - | - | - | 0x72F17B | - | - | raw RVA: 1.6.1170 0x71C60B signature (18 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x72F17B; AE id 40080 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.5.1_7_104 | raw rva | - | - | - | - | - | 0x72038F | - | - | raw RVA: 1.6.1170 0x70D84F signature (16 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x72038F; AE id 39800 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.6.1_7_104 | raw rva | - | - | - | - | - | 0x712A63 | - | - | raw RVA: 1.6.1170 0x6FFE83 signature (17 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x712A63; AE id 39653 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.7.1_7_104 | raw rva | - | - | - | - | - | 0x7133E9 | - | - | raw RVA: 1.6.1170 0x700809 signature (16 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x7133E9; AE id 39654 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.8.1_7_104 | raw rva | - | - | - | - | - | 0x71790F | - | - | raw RVA: 1.6.1170 0x704DDF signature (16 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x71790F; AE id 39671 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.9.1_7_104 | raw rva | - | - | - | - | - | 0x72FB8A | - | - | raw RVA: 1.6.1170 0x71D01A signature (16 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x72FB8A; AE id 40083 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.10.1_7_104 | raw rva | - | - | - | - | - | 0x731840 | - | - | raw RVA: 1.6.1170 0x71ECD0 signature (19 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x731840; AE id 40088 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.11.1_7_104 | raw rva | - | - | - | - | - | 0x35EA17 | - | - | raw RVA: 1.6.1170 0x3583B7 signature (17 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x35EA17; AE id 22405 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
+| OutfitSeat.Site.12.1_7_104 | raw rva | - | - | - | - | - | 0x612F97 | - | - | raw RVA: 1.6.1170 0x600607 signature (16 bytes) unique at the idmap RVA |  | core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x612F97; AE id 35498 has no MIT-table row); the code re-reads the E8 and its target before it patches |  |
 
 ## Not verified on 1.7.104
 
@@ -521,6 +545,18 @@ for them and the seat is refused. Nothing here is a failure on 1.6.1170 or 1.5.9
 | Stance.Reconciler.ForceSneak | 37348 | id 37348 is not in the idmap |
 | Stance.Reconciler.CcHide.SE | - | no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat) |
 | Stance.Reconciler.ForceSneak.SE | - | no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat) |
+| OutfitSeat.Site.1 | 24725 | id 24725 is not in the idmap |
+| OutfitSeat.Site.2 | 37322 | id 37322 is not in the idmap |
+| OutfitSeat.Site.3 | 37651 | id 37651 is not in the idmap |
+| OutfitSeat.Site.4 | 40080 | id 40080 is not in the idmap |
+| OutfitSeat.Site.5 | 39800 | id 39800 is not in the idmap |
+| OutfitSeat.Site.6 | 39653 | id 39653 is not in the idmap |
+| OutfitSeat.Site.7 | 39654 | id 39654 is not in the idmap |
+| OutfitSeat.Site.8 | 39671 | id 39671 is not in the idmap |
+| OutfitSeat.Site.9 | 40083 | id 40083 is not in the idmap |
+| OutfitSeat.Site.10 | 40088 | id 40088 is not in the idmap |
+| OutfitSeat.Site.11 | 22405 | id 22405 is not in the idmap |
+| OutfitSeat.Site.12 | 35498 | id 35498 is not in the idmap |
 
 ## Slots and offsets that are not Address Library ids
 
@@ -870,6 +906,14 @@ The engine facts the substrate reads without a row, compared on 1.7.104 (all ide
 
 Not proven byte-for-byte: the aggressor bit (AIProcess +0x136 bit 2) has no `test/or byte [reg+0x136],4` encoding in
 either image; it is read for log lines only (R1 probes, `aggressorSeen`), never decided on.
+
+### Outfit seat (2026-12-23, `feat/outfit-hold`)
+
+The 12 callers of the outfit routine (rows `EquipSink.Path.OutfitApply.418622` / `.24234`): `OutfitSeat.Site.1` to `.12` for 1.6.1170, 1.5.97 and
+1.6.1179, and the raw rows `OutfitSeat.Site.N.1_7_104`, because none of the 12 ids is in the fork's MIT id table. Evidence, read on three builds: a
+scan of the code section finds exactly 12 E8 and no E9 to the routine, and no pointer to it; at all 36 sites the arguments are rcx = TESNPC,
+rdx = the reference, r8b, r9b, [rsp+20h] and [rsp+28h] = four bools, and nothing reads the return value. The 1.7.104 sites were found by the 1.6.1170
+bytes in front of the call and are the same 12 the scan gives. 1.6.1179: `prove_1179.py`.
 
 ### Torch seat (2026-10-20, `feat/apmf-torch-seat`)
 

@@ -5790,6 +5790,294 @@
    "bytes": "8B 8F C4 00 00 00 C1 E9 02 F6 C1 01",
    "source": "native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there)",
    "doc": "Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md"
+  },
+  {
+   "seat": "OutfitSeat.Site.1",
+   "kind": "callsite",
+   "construct": "TESNPC::InitWornForm, forced: a script AddItem, the 3D load with the re-evaluate flag -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 24725,
+    "1.5.97": 24221
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 41 54 41 56 41 57 48 81 EC A0 00 00 00 48 C7 44 24 30 FE FF FF FF",
+    "1.5.97": "48 8B C4 41 54 41 56 41 57 48 83 EC 50 48 C7 40 C8 FE FF FF FF 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 45 0F B6 F1"
+   },
+   "offset": {
+    "1.6.1170": "0x156",
+    "1.5.97": "0x151"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x3BBB76 / SE 0x363151 / 1.7.104 0x3C2C36 (raw row OutfitSeat.Site.1.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.2",
+   "kind": "callsite",
+   "construct": "Actor vtable slot 0x8A ResetInventory -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 37322,
+    "1.5.97": 36332
+   },
+   "sig": {
+    "1.6.1170": "48 89 5C 24 18 57 48 83 EC 30 48 8B D9 0F B6 FA",
+    "1.5.97": "48 89 5C 24 18 57 48 83 EC 30 48 8B D9 0F B6 FA"
+   },
+   "offset": {
+    "1.6.1170": "0xDF",
+    "1.5.97": "0xDE"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x665F9F / SE 0x5D578E / 1.7.104 0x678A2F (raw row OutfitSeat.Site.2.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.3",
+   "kind": "callsite",
+   "construct": "Actor vtable slot 0x10 InitLoadGame (always passes) -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 37651,
+    "1.5.97": 36643
+   },
+   "sig": {
+    "1.6.1170": "40 56 57 41 56 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 68 48 89 6C 24 78 48 8B DA",
+    "1.5.97": "40 56 57 41 56 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 68 48 89 6C 24 78 48 8B DA"
+   },
+   "offset": {
+    "1.6.1170": "0x1AC",
+    "1.5.97": "0x1AA"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x6878CC / SE 0x5F4CEA / 1.7.104 0x69A3EC (raw row OutfitSeat.Site.3.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.4",
+   "kind": "callsite",
+   "construct": "the package change away from a sleep-outfit package -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 40080,
+    "1.5.97": 39013
+   },
+   "sig": {
+    "1.6.1170": "40 55 56 57 48 83 EC 50 48 8B F1 41 0F B6 F8 48 8B CA",
+    "1.5.97": "40 55 57 41 57 48 83 EC 50 4C 8B F9 41 0F B6 F8"
+   },
+   "offset": {
+    "1.6.1170": "0x26B",
+    "1.5.97": "0x296"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x71C60B / SE 0x6887D6 / 1.7.104 0x72F17B (raw row OutfitSeat.Site.4.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.5",
+   "kind": "callsite",
+   "construct": "an AIProcess helper of the per-actor AI update (case 0x22) -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 39800,
+    "1.5.97": 38775
+   },
+   "sig": {
+    "1.6.1170": "48 85 D2 0F 84 ?? ?? ?? ?? 48 89 5C 24 10 48 89 6C 24 18 56 48 83 EC 30",
+    "1.5.97": "48 85 D2 0F 84 ?? ?? ?? ?? 48 89 5C 24 10 48 89 6C 24 18 57"
+   },
+   "offset": {
+    "1.6.1170": "0x9F",
+    "1.5.97": "0xA0"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x70D84F / SE 0x67A120 / 1.7.104 0x72038F (raw row OutfitSeat.Site.5.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.6",
+   "kind": "callsite",
+   "construct": "the per-actor AI update, case 7 -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 39653,
+    "1.5.97": 38622
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 98 48 81 EC 30 01 00 00 48 C7 45 C8 FE FF FF FF",
+    "1.5.97": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 98 48 81 EC 30 01 00 00 48 C7 45 C0 FE FF FF FF"
+   },
+   "offset": {
+    "1.6.1170": "0x893",
+    "1.5.97": "0x7ED"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x6FFE83 / SE 0x66C4AD / 1.7.104 0x712A63 (raw row OutfitSeat.Site.6.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.7",
+   "kind": "callsite",
+   "construct": "the per-actor AI update, case 7, second copy -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 39654,
+    "1.5.97": 38623
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC 00 01 00 00 48 C7 45 C7 FE FF FF FF 48 89 58 08 0F 29 70 B8 0F 29 78 A8 44 0F 29 40 98 44 0F 29 48 88 4C 8B F2",
+    "1.5.97": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC 00 01 00 00 48 C7 45 C7 FE FF FF FF"
+   },
+   "offset": {
+    "1.6.1170": "0x609",
+    "1.5.97": "0x60B"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x700809 / SE 0x66CE6B / 1.7.104 0x7133E9 (raw row OutfitSeat.Site.7.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.8",
+   "kind": "callsite",
+   "construct": "the per-actor AI update, case 3 -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 39671,
+    "1.5.97": 38640
+   },
+   "sig": {
+    "1.6.1170": "40 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 60 48 C7 45 F0 FE FF FF FF 48 89 9C 24 A0 00 00 00",
+    "1.5.97": "40 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 50 48 C7 44 24 48 FE FF FF FF 48 89 9C 24 90 00 00 00 4C 8B F2"
+   },
+   "offset": {
+    "1.6.1170": "0x1BF",
+    "1.5.97": "0x1C1"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x704DDF / SE 0x671151 / 1.7.104 0x71790F (raw row OutfitSeat.Site.8.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.9",
+   "kind": "callsite",
+   "construct": "AIProcess family, its callers were not walked -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 40083,
+    "1.5.97": 39016
+   },
+   "sig": {
+    "1.6.1170": "40 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 50 48 C7 44 24 40 FE FF FF FF 48 89 9C 24 90 00 00 00 48 8B EA",
+    "1.5.97": "48 8B C4 56 57 41 54 41 56 41 57 48 83 EC 50 48 C7 40 C8 FE FF FF FF 48 89 58 08 48 89 68 10 48 8B EA"
+   },
+   "offset": {
+    "1.6.1170": "0xFA",
+    "1.5.97": "0xF9"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x71D01A / SE 0x6891A9 / 1.7.104 0x72FB8A (raw row OutfitSeat.Site.9.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.10",
+   "kind": "callsite",
+   "construct": "AIProcess family, its callers were not walked -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 40088,
+    "1.5.97": 39021
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 48 89 48 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC F0 00 00 00 48 C7 45 DF FE FF FF FF",
+    "1.5.97": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 B8 48 81 EC 10 01 00 00 48 C7 45 C0 FE FF FF FF 48 89 58 08"
+   },
+   "offset": {
+    "1.6.1170": "0x6A0",
+    "1.5.97": "0x62F"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x71ECD0 / SE 0x68ADCF / 1.7.104 0x731840 (raw row OutfitSeat.Site.10.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.11",
+   "kind": "callsite",
+   "construct": "the console command SetLevel -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 22405,
+    "1.5.97": 21923
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 70",
+    "1.5.97": "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 70"
+   },
+   "offset": {
+    "1.6.1170": "0x1E7",
+    "1.5.97": "0x1E7"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x3583B7 / SE 0x3019D7 / 1.7.104 0x35EA17 (raw row OutfitSeat.Site.11.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.12",
+   "kind": "callsite",
+   "construct": "a queued pass over reference arrays (console RevertWorld and others) -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 35498,
+    "1.5.97": 34576
+   },
+   "sig": {
+    "1.6.1170": "48 89 74 24 10 57 48 83 EC 30 48 8B F1 48 8B 09",
+    "1.5.97": "48 89 74 24 10 57 48 83 EC 30 48 8B F1 48 8B 09"
+   },
+   "offset": {
+    "1.6.1170": "0x77",
+    "1.5.97": "0x77"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x600607 / SE 0x577BF7 / 1.7.104 0x612F97 (raw row OutfitSeat.Site.12.1_7_104)"
   }
  ],
  "layout_facts": [
@@ -6490,6 +6778,66 @@
    "seat": "Stance.Reconciler.ForceSneak.1_7_104",
    "rva": "0x668239",
    "source": "channels/Stance.cpp (1.7.104 only: AE id 37348 has no MIT-table row; the code compares the instruction bytes itself)"
+  },
+  {
+   "seat": "OutfitSeat.Site.1.1_7_104",
+   "rva": "0x3BBB76",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x3C2C36; AE id 24725 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.2.1_7_104",
+   "rva": "0x665F9F",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x678A2F; AE id 37322 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.3.1_7_104",
+   "rva": "0x6878CC",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x69A3EC; AE id 37651 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.4.1_7_104",
+   "rva": "0x71C60B",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x72F17B; AE id 40080 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.5.1_7_104",
+   "rva": "0x70D84F",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x72038F; AE id 39800 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.6.1_7_104",
+   "rva": "0x6FFE83",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x712A63; AE id 39653 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.7.1_7_104",
+   "rva": "0x700809",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x7133E9; AE id 39654 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.8.1_7_104",
+   "rva": "0x704DDF",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x71790F; AE id 39671 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.9.1_7_104",
+   "rva": "0x71D01A",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x72FB8A; AE id 40083 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.10.1_7_104",
+   "rva": "0x71ECD0",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x731840; AE id 40088 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.11.1_7_104",
+   "rva": "0x3583B7",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x35EA17; AE id 22405 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.12.1_7_104",
+   "rva": "0x600607",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x612F97; AE id 35498 has no MIT-table row); the code re-reads the E8 and its target before it patches"
   }
  ],
  "raw_pairs_1_6_1179": [

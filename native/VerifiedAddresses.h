@@ -22,7 +22,7 @@
 
 namespace apmf::VerifiedAddresses
 {
-	// 1.6.1170.0: 324 rows
+	// 1.6.1170.0: 336 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_6_1170[] = {
 		{ 207886, 0x18A5558, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x18A5FE8, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -348,9 +348,21 @@ namespace apmf::VerifiedAddresses
 		{ 212176, 0x18D8EB8, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
 		{ 37348, 0x667D40, 0x54C, 14, { 0x49, 0x8B, 0x86, 0x60, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0xDB, 0x40, 0x38, 0x78, 0x34 }, "Stance.Reconciler.CcHide" },
 		{ 37348, 0x667D40, 0x4F9, 13, { 0x41, 0x8B, 0x8E, 0xCC, 0x00, 0x00, 0x00, 0xC1, 0xE9, 0x02, 0xF6, 0xC1, 0x01 }, "Stance.Reconciler.ForceSneak" },
+		{ 24725, 0x3BBA20, 0x156, 1, { 0xE8 }, "OutfitSeat.Site.1" },
+		{ 37322, 0x665EC0, 0xDF, 1, { 0xE8 }, "OutfitSeat.Site.2" },
+		{ 37651, 0x687720, 0x1AC, 1, { 0xE8 }, "OutfitSeat.Site.3" },
+		{ 40080, 0x71C3A0, 0x26B, 1, { 0xE8 }, "OutfitSeat.Site.4" },
+		{ 39800, 0x70D7B0, 0x9F, 1, { 0xE8 }, "OutfitSeat.Site.5" },
+		{ 39653, 0x6FF5F0, 0x893, 1, { 0xE8 }, "OutfitSeat.Site.6" },
+		{ 39654, 0x700200, 0x609, 1, { 0xE8 }, "OutfitSeat.Site.7" },
+		{ 39671, 0x704C20, 0x1BF, 1, { 0xE8 }, "OutfitSeat.Site.8" },
+		{ 40083, 0x71CF20, 0xFA, 1, { 0xE8 }, "OutfitSeat.Site.9" },
+		{ 40088, 0x71E630, 0x6A0, 1, { 0xE8 }, "OutfitSeat.Site.10" },
+		{ 22405, 0x3581D0, 0x1E7, 1, { 0xE8 }, "OutfitSeat.Site.11" },
+		{ 35498, 0x600590, 0x77, 1, { 0xE8 }, "OutfitSeat.Site.12" },
 	};
 
-	// 1.5.97.0: 323 rows
+	// 1.5.97.0: 335 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_5_97[] = {
 		{ 261397, 0x165DA40, 0x0, 0, {  }, "Character" },
 		{ 261402, 0x165E4D0, 0x0, 0, {  }, "Character.ActorValueOwner.SE" },
@@ -675,10 +687,22 @@ namespace apmf::VerifiedAddresses
 		{ 265758, 0x1692240, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
 		{ 36357, 0x5D6FB0, 0x579, 14, { 0x48, 0x8B, 0x87, 0x58, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0xDB, 0x44, 0x38, 0x78, 0x34 }, "Stance.Reconciler.CcHide.SE" },
 		{ 36357, 0x5D6FB0, 0x528, 12, { 0x8B, 0x8F, 0xC4, 0x00, 0x00, 0x00, 0xC1, 0xE9, 0x02, 0xF6, 0xC1, 0x01 }, "Stance.Reconciler.ForceSneak.SE" },
+		{ 24221, 0x363000, 0x151, 1, { 0xE8 }, "OutfitSeat.Site.1" },
+		{ 36332, 0x5D56B0, 0xDE, 1, { 0xE8 }, "OutfitSeat.Site.2" },
+		{ 36643, 0x5F4B40, 0x1AA, 1, { 0xE8 }, "OutfitSeat.Site.3" },
+		{ 39013, 0x688540, 0x296, 1, { 0xE8 }, "OutfitSeat.Site.4" },
+		{ 38775, 0x67A080, 0xA0, 1, { 0xE8 }, "OutfitSeat.Site.5" },
+		{ 38622, 0x66BCC0, 0x7ED, 1, { 0xE8 }, "OutfitSeat.Site.6" },
+		{ 38623, 0x66C860, 0x60B, 1, { 0xE8 }, "OutfitSeat.Site.7" },
+		{ 38640, 0x670F90, 0x1C1, 1, { 0xE8 }, "OutfitSeat.Site.8" },
+		{ 39016, 0x6890B0, 0xF9, 1, { 0xE8 }, "OutfitSeat.Site.9" },
+		{ 39021, 0x68A7A0, 0x62F, 1, { 0xE8 }, "OutfitSeat.Site.10" },
+		{ 21923, 0x3017F0, 0x1E7, 1, { 0xE8 }, "OutfitSeat.Site.11" },
+		{ 34576, 0x577B80, 0x77, 1, { 0xE8 }, "OutfitSeat.Site.12" },
 	};
 
-	// 1.7.104.0: 324 rows
-	// 89 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
+	// 1.7.104.0: 336 rows
+	// 101 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
 	//   Character.ActorValueOwner.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
 	//   ActionGate.Hold.ParallelDataPush (1.6.1170 id 47532): id 47532 is not in the idmap
 	//   TargetPin.CombatController.SetTarget (1.6.1170 id 33235): id 33235 is not in the idmap
@@ -768,6 +792,18 @@ namespace apmf::VerifiedAddresses
 	//   Stance.Reconciler.ForceSneak (1.6.1170 id 37348): id 37348 is not in the idmap
 	//   Stance.Reconciler.CcHide.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
 	//   Stance.Reconciler.ForceSneak.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
+	//   OutfitSeat.Site.1 (1.6.1170 id 24725): id 24725 is not in the idmap
+	//   OutfitSeat.Site.2 (1.6.1170 id 37322): id 37322 is not in the idmap
+	//   OutfitSeat.Site.3 (1.6.1170 id 37651): id 37651 is not in the idmap
+	//   OutfitSeat.Site.4 (1.6.1170 id 40080): id 40080 is not in the idmap
+	//   OutfitSeat.Site.5 (1.6.1170 id 39800): id 39800 is not in the idmap
+	//   OutfitSeat.Site.6 (1.6.1170 id 39653): id 39653 is not in the idmap
+	//   OutfitSeat.Site.7 (1.6.1170 id 39654): id 39654 is not in the idmap
+	//   OutfitSeat.Site.8 (1.6.1170 id 39671): id 39671 is not in the idmap
+	//   OutfitSeat.Site.9 (1.6.1170 id 40083): id 40083 is not in the idmap
+	//   OutfitSeat.Site.10 (1.6.1170 id 40088): id 40088 is not in the idmap
+	//   OutfitSeat.Site.11 (1.6.1170 id 22405): id 22405 is not in the idmap
+	//   OutfitSeat.Site.12 (1.6.1170 id 35498): id 35498 is not in the idmap
 	inline constexpr REL::SelfCheck::Row kRows_1_7_104[] = {
 		{ 207886, 0x1923258, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x1923CE8, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -1093,9 +1129,21 @@ namespace apmf::VerifiedAddresses
 		{ 0, 0x80CC26, 0x0, 0, {  }, "ProjectileAim.AimSolve.1_7_104" },
 		{ 0, 0x67AD3F, 0x0, 0, {  }, "Stance.Reconciler.CcHide.1_7_104" },
 		{ 0, 0x67ACEC, 0x0, 0, {  }, "Stance.Reconciler.ForceSneak.1_7_104" },
+		{ 0, 0x3C2C36, 0x0, 0, {  }, "OutfitSeat.Site.1.1_7_104" },
+		{ 0, 0x678A2F, 0x0, 0, {  }, "OutfitSeat.Site.2.1_7_104" },
+		{ 0, 0x69A3EC, 0x0, 0, {  }, "OutfitSeat.Site.3.1_7_104" },
+		{ 0, 0x72F17B, 0x0, 0, {  }, "OutfitSeat.Site.4.1_7_104" },
+		{ 0, 0x72038F, 0x0, 0, {  }, "OutfitSeat.Site.5.1_7_104" },
+		{ 0, 0x712A63, 0x0, 0, {  }, "OutfitSeat.Site.6.1_7_104" },
+		{ 0, 0x7133E9, 0x0, 0, {  }, "OutfitSeat.Site.7.1_7_104" },
+		{ 0, 0x71790F, 0x0, 0, {  }, "OutfitSeat.Site.8.1_7_104" },
+		{ 0, 0x72FB8A, 0x0, 0, {  }, "OutfitSeat.Site.9.1_7_104" },
+		{ 0, 0x731840, 0x0, 0, {  }, "OutfitSeat.Site.10.1_7_104" },
+		{ 0, 0x35EA17, 0x0, 0, {  }, "OutfitSeat.Site.11.1_7_104" },
+		{ 0, 0x612F97, 0x0, 0, {  }, "OutfitSeat.Site.12.1_7_104" },
 	};
 
-	// 1.6.1179.0: 324 rows
+	// 1.6.1179.0: 336 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_6_1179[] = {
 		{ 207886, 0x18A6908, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x18A7398, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -1421,6 +1469,18 @@ namespace apmf::VerifiedAddresses
 		{ 212176, 0x18DA268, 0x0, 0, {  }, "MoveOrder.LinkNode.vtable" },
 		{ 37348, 0x669F70, 0x54C, 14, { 0x49, 0x8B, 0x86, 0x60, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0xDB, 0x40, 0x38, 0x78, 0x34 }, "Stance.Reconciler.CcHide" },
 		{ 37348, 0x669F70, 0x4F9, 13, { 0x41, 0x8B, 0x8E, 0xCC, 0x00, 0x00, 0x00, 0xC1, 0xE9, 0x02, 0xF6, 0xC1, 0x01 }, "Stance.Reconciler.ForceSneak" },
+		{ 24725, 0x3BBB60, 0x156, 1, { 0xE8 }, "OutfitSeat.Site.1" },
+		{ 37322, 0x6680F0, 0xDF, 1, { 0xE8 }, "OutfitSeat.Site.2" },
+		{ 37651, 0x689950, 0x1AC, 1, { 0xE8 }, "OutfitSeat.Site.3" },
+		{ 40080, 0x71E5D0, 0x26B, 1, { 0xE8 }, "OutfitSeat.Site.4" },
+		{ 39800, 0x70F9E0, 0x9F, 1, { 0xE8 }, "OutfitSeat.Site.5" },
+		{ 39653, 0x701820, 0x893, 1, { 0xE8 }, "OutfitSeat.Site.6" },
+		{ 39654, 0x702430, 0x609, 1, { 0xE8 }, "OutfitSeat.Site.7" },
+		{ 39671, 0x706E50, 0x1BF, 1, { 0xE8 }, "OutfitSeat.Site.8" },
+		{ 40083, 0x71F150, 0xFA, 1, { 0xE8 }, "OutfitSeat.Site.9" },
+		{ 40088, 0x720860, 0x6A0, 1, { 0xE8 }, "OutfitSeat.Site.10" },
+		{ 22405, 0x358000, 0x1E7, 1, { 0xE8 }, "OutfitSeat.Site.11" },
+		{ 35498, 0x6027F0, 0x77, 1, { 0xE8 }, "OutfitSeat.Site.12" },
 	};
 
 	inline constexpr REL::SelfCheck::Table kTables[] = {
