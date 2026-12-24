@@ -463,7 +463,7 @@ refuse to run when it is false.
   may start while the pump still runs. **What breaks:** a counter must stay RAII-balanced (an unbalanced one reads as
   a permanent overlap); never sample from a worker (the sample means "main met it").
 - **M5/H EXCEPTION GUARD (2026-11-16; per subsystem since review F2 of 75e1f75).** The guards that STOP something
-  live in `core/Arbiter.cpp`: every subsystem call of `OncePerFrame` and both sub-stages of `OnActorUpdate` run
+  live in `core/Arbiter.cpp`: every subsystem call of `OncePerFrame` and every sub-stage of `OnActorUpdate` run
   through `APMF_FRAME_STAGE(call)` / `APMF_ACTOR_STAGE(call)` (a static `Stage` per call site, named by the call's own
   text): an exception logs ERROR naming it and stops ONLY that subsystem for the session, never retried.
   `ControlMap::Drain` and `mainthread::Pump` are `FrameCritical`: they keep running every frame; if one throws, every
@@ -1773,7 +1773,7 @@ unchanged but for the captured site, now a parameter). So the deny is ahead of t
 non-chaining YES and every other YES. INVARIANTS #20 "a NO without asking". What breaks: capturing the return address in the body
 (it is the wrapper's), or asking after any YES exit. A denied staff skips the body's `inventory->dirty = true` for a live cast
 claim; his other magic and staff items and `AskRebuildForItemlessClaim` still ask for the rebuild.
-**THE PRODUCT HOLD (2026-12-23, `fix/orders-never-start`, NOT field run).** `ProductHold(actor, item, competes, facet, src, playerMenu)` is the ONE answer to "may this item take a hand that holds a cast claim's conjured weapon": the rule is `productgrant::AskHold` / `HandsFilled`, the priority is the GRANT's client (the claim may be over). Callers: the equip sink on every path (`pHold`, step 1b, verdict "hand held by the product of a cast claim") and the weapon 0x0F seats (`ProductHoldRefuses`), so the AI is not told yes and then refused. Not refused: that client, the player's menu, an unnamed caller, any unequip. Off with `bHandClaimBlocksEquip=0`. `HoldsProduct` also makes the sink govern an actor with no claim left. `UnequipWatch` (`core/EquipSink.cpp`) names who took a conjured weapon out (the engine's equip event, passive). NOT covered: a SPELL put into the hand never enters the sink. **What breaks:** a hold that asks for a live claim (the bow outlives it), or one that forgets `TwoHanded` (a bow shows in one hand and fills both).
+**THE PRODUCT HOLD (2026-12-23, `fix/orders-never-start`, NOT field run).** `ProductHold(actor, item, competes, facet, src, playerMenu)` is the ONE answer to "may this item take a hand that holds a cast claim's conjured weapon": the rule is `productgrant::AskHold` / `HandsFilled`, the priority is the GRANT's client (the claim may be over). Callers: the equip sink on every path (`pHold`, step 1b, verdict "hand held by the product of a cast claim") and the weapon 0x0F seats (`ProductHoldRefuses`), so the AI is not told yes and then refused. Not refused: that client, the player's menu, an unnamed caller, any unequip. Off with `bHandClaimBlocksEquip=0`. `HoldsProduct` also makes the sink govern an actor with no claim left. `UnequipWatch` (`core/EquipSink.cpp`) names who took a conjured weapon out (the engine's equip event, passive). NOT covered: a SPELL put into the hand never enters the sink. The engine's outfit routine clears the hands without the sink too: `core/OutfitSeat.cpp` holds that one back. **What breaks:** a hold that asks for a live claim (the bow outlives it), or one that forgets `TwoHanded` (a bow shows in one hand and fills both).
 **BOUND-BOW PLAN 1.3 / 2.4 (2026-12-15, NOT field run).** `ProductAdmission(actor, item, refusingClaim, blacked, allowGrant, heldNow)` is the ONE reader of "the client's own cast product": live case = `ControlMap::LiveCastClaims` + `IsClaimProduct` (called after the RCU copy-out), grant case = `core/ProductGrant.h` `Table` under the leaf `g_grantMx`, honoured only while held, NEVER erased by a read (review R2 of 188ad9ae: a combat-thread read may predate the equip), erased by the sink's `NoteProductEquip` (every non-player equip of the item while it is in neither hand, before the thunk's early return, order in `productgrant::SinkEntry`; gate = the relaxed `g_grantCount`; review R1) and `ForgetProductGrant` (a governed actor's BoundItem conjure that is not a live product, review F1 of 91c0e792): keyed by base form, so these are what end a grant with its instance, bounded 1024, emptied by `ResetProducts`. Same client (`sources::ClientForHandle`) and not `blacked` = admit. `RecordProductGrant` (sink only), `ProductSiteFirst` (per (actor, item, site) once-gate). The product cache now also holds the spell's `bothHands` (carrierlogic::ShapeOf on its equip slot) and `concentration` facts for `SpellShapeOf` / `HasWeaponProduct` (the charge guard). Callers: EquipSink (BoundItem path), HandBlock DeclaredSetAnswer + Ch15Refuses, EquipAuthority Enforce. What breaks: calling `IsClaimProduct` / `SpellShapeOf` under any APMF lock (it may LookupByID); widening the sink's live case beyond the BoundItem path; dropping the sink's `NoteProductEquip` or moving it behind the early return, or dropping the non-live `ForgetProductGrant` (a grant then answers for the AI's own later conjure of the same bow, the first for a ch.15-only or unclaimed actor); erasing a grant on a read; recording it on only one side of the worker. Also open: APMF-B331, APMF-B332, APMF-B333 (counters only). Open backlog: APMF-B330 (first match, not BetterClaim-best; also ChargeGuardHolds).
 **ABI v46 (2026-11-23, `feat/seat-unseated-casters`, NOT field run): two blocks right after the engine's answer.**
 (1) ROW EQUIP ADMISSION: on the 8 Stagger / Disarm / TargetEffect / Paralyze item vtables (`g_rowItemVts`, spell + staff),
@@ -2416,6 +2416,26 @@ and channel `Release`), dropped by `Reset` (ch.24 `ResetAll`). `g_mx` is a leaf 
 - **What breaks:** NoteAim is only safe inside the controller's own update (S1). P2 chained under any later 0x04 hook (the
   strict order's M3 seat takes this slot first, `moveorder::Install` runs before this one: P2 chains over M3, never instead of it).
 
+### `native/core/RangedProbe.{h,cpp}` + `RangedProbeLogic.h` — `[Probe] bRangedShot`: why an archer in range does not shoot (PASSIVE, 2026-12-23, `feat/outfit-hold`)
+**What it does (default 0):** (1) `[ranged-probe] .. NO SHOT` when a run of the engine's `RangedAttack` leaf ends without a released arrow, at most one
+a second per actor, the ends in between counted on it: distance, the ranged item's min / max / optimal, the ranges the combat inventory settled
+on, the style's cap, whether the aim's computed impact lies on the foe, arrow and weapon speed, the eleven settings. (2) On each `[hold]` window line
+of a follower with a bow or crossbow in hand (conjured or not, claimed or not): units closer / farther by the movement leaf running and by the foe.
+**The leaf, read on three builds:** its enter (AE 0x556130) asks four things: may he attack now, is the fight in the right state, is the aim ON TARGET (the
+computed impact within the actor's extent plus a tolerance of the point aimed at, AE 0x7F6D40), does the draw start. A NO fails it at once. Its
+update (AE 0x556390), once the bow is drawn, asks four things every 0.25 s and releases when all say YES: the combat state's byte +0x07 (0 = no),
+the aim on target, the yaw within 15 degrees of the foe, and the projectile's PATH clear (the last two in the aim's slot 0x07, AE 0x7F6DA0). The line
+prints all four. A fifth can still say no: the release action itself (6, AE 0x5565F5), which other DLLs and ch.7's swing-chain seat may refuse; the line
+then reads `ALL FOUR SAY YES`. The path test writes, so the probe never calls it: it reads the answer the aim keeps (clear, or blocked for how long). After 10 s with
+a drawn bow the leaf cancels, which also clears the mark of an arrow released earlier: that end is its own word (RAN OUT OF TIME), read from the leaf's
+frame; a bow armed again after it shows as a run `OVER 10 s`. No distance test is in the leaf: the ranges of (1) act where the leaf is CHOSEN, and the path test grows harder with the distance.
+**Seats:** none of its own. `NoteAct` / `NotePop` from ch.7's `ActThunk` / `PopThunk` (after the act, before the pop), `Sample` / `WindowText` from the
+`[hold]` poll. Rows `RangedProbe.*` prove the offsets; a failed one gives `not verified on this build`, never a read.
+**To add a value:** one read in `NoShotLine`, its offset in the file's head comment and the layout fact in `spec.json`. **To add a mover or an attack
+leaf:** `moveprobelogic::LeafKindOf`, the one list, also bMoveProbe's. Host test `tools/ranged_probe`.
+**What breaks:** calling `NotePop` after the pop (the leaf's exit clears the released bit); reading the context outside act / pop (it is the
+running leaf's); any engine call or log under `g_mx`.
+
 ### `native/core/MoveProbeEvents.{h,cpp}` + `MoveProbeLogic.h` — the same switch: P4 / P5 / P6, one line per event of a STRICT order (PASSIVE, 2026-12-21)
 Answers why a path back to the spot is refused (P5) and how long an accepted order takes to move him (P6). P4 is the displacement of
 each attack. NO SEAT. A record per actor with a strict order, made by `NoteOrder` (ch.24 `Apply`, `StoreOrder`), closed by `Finish`
@@ -2827,6 +2847,40 @@ eslot=<none|R|L|E|hex> verdict=` line per decision (`E` = EitherHand 0x13F44, a 
   7; B10 `MinReleaseForAbi`'s v7/v8 placeholder must be named at the cut) (ch.15's probe re-equip is
   `External(APMF.dll)` on a ch.17 actor; a detour target inside a trampoline page prints
   `detoured by ?`; the truncation log fires at Apply) — read them before editing this seat.
+
+### `native/core/OutfitSeat.{h,cpp}` + `core/OutfitHold.h` — the OUTFIT SEAT: a conjured weapon keeps the hand (#17a, 2026-12-23, `feat/outfit-hold`, NOT field run)
+**What it does:** `write_call<5>` on all 12 callers of the engine's outfit routine (`void(TESNPC*, TESObjectREFR*, bool, bool, bool, bool)`,
+AE 418622 / SE 24234 / 1.7.104 0x3C4440), which strips the worn marks, clears both hands and dresses the actor again. The hand clear
+raises no equip event and ends a bound weapon's effect, and a conjured bow causes the call itself (its effect script adds arrows, a script
+AddItem asks for a gear re-evaluation, the next 3D update runs it). `Thunk`: while `equipgate::HoldsProduct(actor)` or a live cast claim's
+conjuring spell (`LiveCastClaims` + `HasWeaponProduct`) is in a hand or on a hand's caster (`OnItsWay`: a claim alone holds nothing), the call is
+recorded as OWED and not made. `OnActorUpdate` (`Arbiter::OnActorUpdate`, the actor's own update) looks at his owed call each update and makes it ONCE,
+with the same arguments and the NPC base he has THEN, by calling the routine directly, when neither holds any more. A newer call for the same actor
+replaces the older one, also when the newer one runs at once (SUPERSEDED). Never dropped for a living, loaded actor, also under a ch.17 claim
+(what the routine then equips still passes the equip sink).
+**Rules (pure, `core/OutfitHold.h`):** `kCallers` (caller -> always passes: `InitLoadGame`, and `ResetInventory` and the console `SetLevel`, which have
+stripped him before they call), `Decide`, `OnItsWay`, `Due` (wait / replay / drop: gone, dead; the seat that asks), `Table` (`Enter` at a site, `Find`, `Take`
+of exactly the call that was looked at, by its serial). An unloaded actor (no 3D or no AI process) keeps his owed call until he is back; an ordinary 3D load runs
+the routine itself, which then answers for the owed one. No timer and no expiry anywhere. `ResetAll` at kPreLoadGame and revert; `BeforeSave` (kSaveGame) makes what is due.
+**Not saved (decided 2026-12-23):** a load forgets an owed call. He then wears what he wore at the save until the engine dresses him again. He cannot be left
+undressed by it: a held call was skipped whole, before the routine's strip, and a caller that strips by itself passes. He cannot keep the conjured weapon by it:
+no claim and no grant survives a load, so nothing is held, and the weapon ends with its spell, whose effect the engine saves and loads itself.
+**To rule on a caller:** its row in `kCallers`. **To add one:** a row there, one in `kSites` (`OutfitSeat.cpp`), a spec row `OutfitSeat.Site.N` (and its
+raw row `.1_7_104`: none of the 12 ids is in the MIT id table).
+**Thread:** the thunk runs on ANY thread (the "Post process" job drains the 3D-update message; rows 5 to 8 are the per-actor AI update), so a
+main-thread test in front of the hold would switch the seat off. It reads what the equip sink reads there. `g_mx` is a LEAF, taken after those
+reads. **The replay runs in the actor's own "Actor update" job**, the last thing in it (vfunc 0xAD, called after the AI update in which the engine makes rows 5 to 8
+for him, same job, same thread; read on all four builds). The engine waits for all of these jobs before the later lists ("Combat and magic", detection, script)
+start. The player's update seat (`Poll`, the pump) is not such a place, see the P0 OVERLAP PROBE: `Poll` only drops and prints the heartbeat. `BeforeSave` runs on
+main where the job graph is idle (INVARIANTS "THE SAVE-TIMING RULE"). `Find` and `Take` are two locks: a worker may record a newer call in between, the serial keeps it.
+**Depended-on-by:** the product hold (its grants are the input; without the equip sink only the cast itself is covered, said at install).
+**What breaks if you change this:** calling `HoldsProduct` / `HasWeaponProduct` under `g_mx` (grant lock, LookupByID); replaying through a site
+or the thunk (it would be asked again); a hold that expires (the bow is lost after that time); returning without the call AND without a record
+(the actor stays undressed); holding `InitLoadGame` (a loading actor is never dressed) or a caller that has already
+stripped him; replaying from `Poll` (engine jobs run beside it); keeping the older call when a newer one ran (its arguments are stale); a hold on the claim alone
+(clients renew claims for minutes); patching a site whose E8 does not reach the verified
+routine (`g_orig` is that one routine for all 12). Dismissal is a client's idea: a dismissed follower gets his owed change like any NPC.
+Host test `tools/outfit_hold`.
 
 ### `native/core/TorchSeat.{h,cpp}` — the TORCH SEAT: a second #17a call-site seat (ch.17, 2026-10-20, `feat/apmf-torch-seat`)
 **What it does:** `write_call<5>` on the per-actor AI update's ONLY call to the engine's torch updater

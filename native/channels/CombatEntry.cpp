@@ -13,6 +13,7 @@
 #include "core/HoldActivity.h"   // the watchdog: what counts as fighting
 #include "core/Log.h"
 #include "core/MoveOrder.h"      // GetState: the watchdogs stand still while a strict order is live
+#include "core/RangedProbe.h"   // [Probe] bRangedShot: the bow text of the window line
 #include "core/MainThread.h"
 #include "core/Registry.h"
 #include "core/Sources.h"         // the held engagement: census of its two call-site seats
@@ -1615,6 +1616,7 @@ namespace apmf::combatentry::hold {
             const RE::NiPoint3 tpos   = target->GetPosition();
             const float        dist   = same ? pos.GetDistance(tpos) : -1.0f;
             if (t.windowStartDist < 0.0f) t.windowStartDist = dist;
+            if (apmf::rangedprobe::On()) apmf::rangedprobe::Sample(sn.id, actor, tpos, same);   // [Probe] bRangedShot, OBSERVE ONLY
 
             // Attack / cast STARTS. On THE HELD target they are progress (review F-2 / F-4). While the actor's
             // own combat target is ANOTHER actor -- a pin PAUSED by kTargetPin_OwnLineOfSight (the engine's pick
@@ -1763,10 +1765,10 @@ namespace apmf::combatentry::hold {
                 ++g_windowsLogged;
                 spdlog::info("[hold] 0x{} -> 0x{}: moved {:.0f}u in {:.1f} s, distance {:.0f} -> {:.0f}, attacks {}, casts "
                              "{} (on it), {} on another target while paused; the engine lost it {} time(s) (knowledge "
-                             "kept, location written {}), leash let the approach run {}; target {}; drive {}.",
+                             "kept, location written {}), leash let the approach run {}; target {}; drive {}.{}",
                              Hex(sn.id), Hex(sn.target), t.moved, (wnow - t.windowStartMs) / 1000.0, t.windowStartDist,
                              dist, t.attacks, t.casts, t.elsewhereActs, sn.lost - t.lostBase, sn.loc - t.locBase,
-                             sn.leash - t.leashBase, LifeName(life), DriveName(t.drive));
+                             sn.leash - t.leashBase, LifeName(life), DriveName(t.drive), apmf::rangedprobe::WindowText(sn.id));
                 t.windowStartMs   = wnow;
                 t.moved           = 0.0f;
                 t.windowStartDist = dist;

@@ -20,6 +20,7 @@
 #include "core/AttackSelectProbe.h"
 #include "core/MoveOrder.h"            // ch.24 strict movement order (ABI v48): Install
 #include "core/MoveProbe.h"            // [Probe] bMoveProbe: Install
+#include "core/RangedProbe.h"    // [Probe] bRangedShot (default 0)
 #include "core/AttackSelect.h"         // ch.18 attack selection (ABI v34): Install, ResetAll
 #include "core/ProjectileAim.h"        // ch.29 projectile aim (ABI v36): Install, ResetAll
 #include "core/PotionAllowance.h"      // ch.30 potion allowance (ABI v37): Install, ResetAll
@@ -29,6 +30,7 @@
 #include "core/PackageGate.h"
 #include "core/EquipSink.h"
 #include "core/TorchSeat.h"      // ch.17 torch seat (2026-10-20): Install at kDataLoaded, after the sink
+#include "core/OutfitSeat.h"     // the conjured weapon keeps the hand (2026-12-23): Install at kDataLoaded, after the sink
 #include "core/NonAliasProbe.h"
 #include "core/AiCastSeats.h"
 #include "core/CastClassify.h"
@@ -148,9 +150,11 @@ namespace {
         apmf::castguard::ResetAll("revert/new game");   // ch.25: the line-of-fire measurements of the outgoing world
         apmf::equippref::ResetAll("revert/new game");   // ch.26: the outgoing world's declarations and per-actor state
         apmf::equipgate::ResetProducts("revert/new game");   // ch.8b H2: no spell -> product answer crosses the swap (FF ids)
+        apmf::outfitseat::ResetAll("revert/new game");   // no owed outfit change crosses the swap (after the grants: nothing holds any more)
         apmf::attackselect::ResetAll("revert/new game");   // ch.18: attack mixes, windows and counters (claims drop too)
         apmf::projectileaim::ResetAll("revert/new game");  // ch.29: shot windows, pending shots and counters
         apmf::potionallowance::ResetAll("revert/new game");   // ch.30: declarations and counters (claims drop too)
+        apmf::rangedprobe::Reset();   // [Probe] bRangedShot: the outgoing world's records
         apmf::combatmove::ResetAll("revert/new game");   // ch.31: forget the move records (a queued move drops itself)
         apmf::aversion::ResetAll("revert/new game");   // ch.32: claimant handles of the outgoing world (claims drop too)
         apmf::combatstyle::ResetAll("revert/new game");   // ch.33: style slots of the outgoing world (claims drop too)
@@ -209,6 +213,7 @@ namespace {
             apmf::actiongate::Install();         // T1 combat-action allowance (ch.7; VR-refused inside)
             apmf::atkprobe::Install();           // [Probe] bAttackSelect (default 0): PASSIVE attack-selection probe,
                                                   // rides ch.7's act() thunk + 2 context-node seats (ClickUp 86e3bw775)
+            apmf::rangedprobe::Install();        // [Probe] bRangedShot (default 0): PASSIVE, on the ch.7 leaf seats, no seat of its own
             apmf::moveprobe::Install();          // [Probe] bMoveProbe (default 0): PASSIVE movement probes P1 / P2 / P3
             apmf::packagegate::Install();        // T3 package-offer allowance (ch.9; VR-refused inside)
             apmf::packagesources::Install();     // Harbinger 1a: 0x4A scene probe (OBSERVE-ONLY; the seat is unproven)
@@ -302,6 +307,11 @@ namespace {
                                                   // 1.6.1170 / 1.5.97 / 1.7.104, VR-refused, [EquipAuthority]
                                                   // bTorchDeny (default 1), SeatVerified on both rows, E8
                                                   // re-read before the write.
+            apmf::outfitseat::Install();          // THE OUTFIT SEAT (2026-12-23, #17a amended): write_call<5> on the 12
+                                                  // callers of the engine's outfit routine. While a cast claim's
+                                                  // conjured weapon is in the hand the call waits, then runs once.
+                                                  // AFTER handblock::Install (the switch) and equipsink::Install (the
+                                                  // grants). A site that fails its check is refused alone.
             apmf::attackselect::Install();       // ch.18 ATTACK SELECTION (ABI v34, #17a amended 2026-11-09):
                                                   // write_call<5> on StartAttack's weight call (AE 49170+0x28D /
                                                   // SE 48139+0x2AE / 1.7.104 raw 0x8B7D60+0x28D) through a
@@ -483,9 +493,11 @@ namespace {
             // ABI v18: no line-of-sight pair or noise baseline crosses the load (FormIDs of the
             // outgoing world; a persistent NPC's id survives, its geometry does not).
             apmf::sightline::ResetAll("kPreLoadGame");
+            apmf::rangedprobe::Reset();   // [Probe] bRangedShot
             apmf::awareness::ResetAll("kPreLoadGame");
             apmf::castguard::ResetAll("kPreLoadGame");   // ch.25: no line-of-fire measurement crosses the load
             apmf::equipgate::ResetProducts("kPreLoadGame");   // ch.8b H2: no spell -> product answer crosses the load (FF ids)
+            apmf::outfitseat::ResetAll("kPreLoadGame");   // no owed outfit change crosses the load (after the grants)
             apmf::packagesources::ResetAll();
             apmf::spectatorgate::ResetAll();
             // Flush the confirmed-main task queue. NOTHING Pump()s between here and
@@ -529,6 +541,7 @@ namespace {
                                  "queued for the next frame (a task that waits for the next Drain, and what was posted "
                                  "behind it).",
                                  drained.ran, drained.kept);
+                apmf::outfitseat::BeforeSave();   // an outfit change that is due is made before the write, never after it
             } else if (apmf::hook::RefusedReason() == nullptr) {
                 // The seat exists but this is not its thread (or it has not run once yet): the queue is main-only, so it
                 // is left alone, as before this change. With the seat refused nothing is ever pumped: nothing to say.

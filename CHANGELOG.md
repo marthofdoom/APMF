@@ -1,3 +1,8 @@
+## Unreleased -- A conjured weapon is not taken away by the follower's own outfit
+
+- **The bow stays.** A moment after a follower conjured a bow or a blade, the game put his outfit back on. That empties both hands first, and a conjured weapon that leaves the hand is gone. Harbinger now lets that outfit change wait until the conjured weapon has ended, and then does it once. A piece of armor added meanwhile is put on afterwards. A change that still waits is not part of a save: after loading it he wears what he wore, until the game dresses him again. A full inventory reset is never delayed. Only for a weapon conjured by a cast a mod asked for. Off together with `[HandBlock] bHandClaimBlocksEquip=0`.
+- **Not field run yet.** No ABI change.
+
 ## Unreleased -- An archer keeps shooting, and a refused staff is left alone
 
 - **A follower told what to wear puts on his whole quiver.** When a mod declared a follower's arrows, Harbinger put on one arrow. He shot it, had none on, and stood there with a drawn bow until the game's own AI put the rest on, about a minute later. Harbinger now puts on the whole carried stack, as the game itself does. Weapons, shields, torches and armor are put on one at a time, as before.
@@ -5,6 +10,10 @@
 - **A follower no longer reaches for a staff he may not use.** A mod can tell Harbinger "never this item". For weapons, shields and torches the game's combat AI never picked it. For a staff it did, was refused, and picked it again every two seconds, so the follower stood there and barely fought. The AI is now told no before it picks. Switch `[HandBlock] bStaffAsksEquipDeny` (default on).
 - **Harbinger says so when the combat AI is stuck on an item.** `[equip sink] LOOP ...` appears when the same item is refused more than three times in ten seconds. It changes nothing. A refusal now also says whether the item is on the item deny list or in a denied category.
 - **Not field run yet.** No ABI change.
+
+## Unreleased -- A probe for archers who do not shoot (test switch, off)
+
+- **A new test switch, `[Probe] bRangedShot`, off.** It logs why an archer in range does not shoot (his aim, the way he faces, whether something blocks the arrow's path, whether the fight allows it), and which movement carried him away from his foe. It changes nothing in the game.
 
 ## Unreleased (0.21.0) -- A conjured bow stays in hand, a charge is not broken by a swing, and the attack mix holds from the first swing
 

@@ -21,6 +21,7 @@
 #include "core/ProjectileAim.h"
 #include "core/PackageGate.h"
 #include "core/MainThread.h"
+#include "core/OutfitSeat.h"       // the outfit seat (2026-12-23): Poll
 #include "core/Registry.h"
 #include "core/Sightline.h"
 #include "core/CastGuard.h"        // ch.25 cast guard (ABI v21)
@@ -151,6 +152,9 @@ namespace apmf {
         APMF_ACTOR_STAGE(apmf::castproxy::OnOwnerUpdate(actor));
         // ch.3 sneak source write: did the engine take it (read-back lines). One relaxed load when nobody claims a sneak.
         APMF_ACTOR_STAGE(apmf::stance::PostUpdate(actor));
+        // THE OUTFIT SEAT (core/OutfitSeat.h): an outfit change held back for a conjured weapon is made here once the weapon is
+        // gone, in the job in which the engine makes its own for this actor. One atomic load while nobody is owed one.
+        APMF_ACTOR_STAGE(apmf::outfitseat::OnActorUpdate(actor));
     }
 
     void Arbiter::OncePerFrame(float a_delta) {
@@ -171,6 +175,11 @@ namespace apmf {
         // made here). One relaxed load while nothing is pending; the 60 s RULE C line.
         // Frame-critical (re-review SEV-4): Poll is the only bound on the #4a waits (ch.21 Enter / substrate Open re-post while Pending).
         FrameCritical("apmf::combatops::Poll", [a_delta] { apmf::combatops::Poll(a_delta); });
+
+        // THE OUTFIT SEAT (2026-12-23, core/OutfitSeat.h): drops the outfit changes owed to the dead and the gone, and the
+        // heartbeat. The replay is NOT here (engine jobs run beside this seat) but in OnActorUpdate above.
+        // One relaxed load and a clock read while none is owed. Never throws (one actor's failure is logged there).
+        APMF_FRAME_STAGE(apmf::outfitseat::Poll());
 
         // ABI v18 OWN LINE OF SIGHT (core/Sightline.h). The one place its rays are cast for the
         // table: asked-for pairs are (re)measured here, at most kLosMaxPairsPerFrame per frame

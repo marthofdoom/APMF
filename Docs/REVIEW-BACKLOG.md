@@ -1700,3 +1700,6 @@ A SCAR swing passes all three (review answer 6, with the shape of the fix: a row
 
 ### APMF-B352 (SEV-5, review-orders-never-start-2.md, against 7089b58) -- a claim that ends in the instant its walk fails can miss the tail
 `channels/CombatApproach.cpp:1887`: `IsOpen` is read before the lock. Moving it under the lock does not close the gap. S3's put-back switches the area on at his next target selection (a heartbeat count only). If the area record was erased too, he has no standard area until his next claim mends it, with a line. Say so in a comment there.
+
+### APMF-B353 SEV-5 (review-outfit-hold-2.md N3, N4, against 73161e18) leftovers of the outfit hold and the shot probe
+The probe's values are those at the END of a run, so a state byte of 0 can be an effect and not the cause. MAP.md does not say that a held outfit change also waits while the actor's AI is off or he is not in the high list (until AI is back, a newer engine call, or a save). `NOT STARTED` with the aim on target leaves "may he attack" and action 5 unseparated.

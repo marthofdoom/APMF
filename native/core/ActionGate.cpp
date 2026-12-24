@@ -17,6 +17,7 @@
 #include "core/AttackSelectProbe.h"   // [Probe] bAttackSelect: the passive observer around ActThunk
 #include "core/FacetAttribution.h"   // Harbinger 1b: the tree's choice named + ranked on CombatAction
 #include "core/MoveProbe.h"            // [Probe] bMoveProbe (OBSERVE ONLY)
+#include "core/RangedProbe.h"   // [Probe] bRangedShot
 #include "channels/CombatEntry.h"      // THE HELD ENGAGEMENT (2026-10-12): the leash exempts its approach
 #include "channels/CombatApproach.h"   // ch.23 LEASH RETURN: a Harbinger-internal combat-area bound
 #include "channels/CombatSubstrate.h"  // the combat substrate's leaf ALLOW-LIST (S2a, INVARIANTS #0 (j))
@@ -1492,13 +1493,15 @@ namespace apmf::actiongate {
             if (apmf::combatapproach::AnyTail()) [[unlikely]] apmf::moveorder::NoteReturnAct(a_this, a_control);
             const bool moveWatch = apmf::moveprobe::Watching();
             const bool castWatch = apmf::castobserve::AnyWatched();
-            if (!moveWatch && !castWatch) [[likely]] return ActThunkProbed(a_this, a_control);
+            const bool shotWatch = apmf::rangedprobe::On();   // [Probe] bRangedShot, OBSERVE ONLY
+            if (!moveWatch && !castWatch && !shotWatch) [[likely]] return ActThunkProbed(a_this, a_control);
             const auto          vt   = *reinterpret_cast<std::uintptr_t*>(a_this);
             const auto          fid  = g_orig.contains(vt) ? ResolveDeliberatingActor(a_control) : 0;
             const std::uint64_t atMs = castWatch ? apmf::clock::MonotonicMs() : 0;
             void* const         ret  = ActThunkProbed(a_this, a_control);
             const bool          denied = t_pending.node == a_this && t_pending.control == a_control;
             if (moveWatch) apmf::moveprobe::NoteAct(vt, fid, denied);
+            if (shotWatch) apmf::rangedprobe::NoteAct(vt, fid, a_control, denied);
             if (castWatch && fid != 0) apmf::castobserve::NoteLeafAct(fid, vt, denied, atMs);
             return ret;
         }
@@ -1514,6 +1517,8 @@ namespace apmf::actiongate {
                 if (const auto ffPop = g_forceFailPop.load(std::memory_order_relaxed)) {
                     if (apmf::moveprobe::Watching())   // OBSERVE ONLY
                         apmf::moveprobe::NotePop(*reinterpret_cast<std::uintptr_t*>(a_this), ResolveDeliberatingActor(a_control));
+                    if (apmf::rangedprobe::On())
+                        apmf::rangedprobe::NotePop(*reinterpret_cast<std::uintptr_t*>(a_this), ResolveDeliberatingActor(a_control), a_control);
                     reinterpret_cast<Pop_t>(ffPop)(a_this, a_control);
                     return;
                 }
@@ -1544,6 +1549,7 @@ namespace apmf::actiongate {
             if (g_rsEnabled.load(std::memory_order_acquire) && g_rsUnreachableVt != 0 && vt == g_rsUnreachableVt)
                 RangedProbeObserveUnreachablePop(a_control);
             if (apmf::moveprobe::Watching()) apmf::moveprobe::NotePop(vt, ResolveDeliberatingActor(a_control));   // P1 / P3, OBSERVE ONLY
+            if (apmf::rangedprobe::On()) apmf::rangedprobe::NotePop(vt, ResolveDeliberatingActor(a_control), a_control);   // OBSERVE ONLY
             reinterpret_cast<Pop_t>(oit->second)(a_this, a_control);
         }
 

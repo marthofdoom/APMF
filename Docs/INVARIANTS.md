@@ -1843,6 +1843,18 @@ thing that derails one. Concretely:
   by the ch.17 enforce pass; (5) every other actor runs it untouched; on an actor holding a ch.17 claim that
   does not own Light a stow is LOGGED (passive, rate-capped), the player and unclaimed actors unlogged.
   `core/TorchSeat.cpp`, INI `[EquipAuthority] bTorchDeny` (default 1).
+  **AMENDED 2026-12-23 (the outfit seat, `feat/outfit-hold`): its own argument made here.** marth's goal: a follower who conjures a weapon
+  keeps it. The engine's outfit routine (AE 418622 / SE 24234) strips the worn marks and clears BOTH hands before it equips anything, so the
+  sink, which sees equips, is asked after the conjured weapon is already gone. The routine is non-virtual, and of its 12 callers only two are
+  virtual functions, whose other work (building the inventory, a load) must run, so no vtable seat covers it. Conditions: (1) the 12 sites are
+  ALL the references of the routine on every build (12 E8, no E9, no pointer), internal calls, not a public entry; (2) install SeatVerifies the
+  routine row and each site row and re-reads each E8 (it must still reach the verified routine) before writing; a site that fails is refused
+  alone and loudly, that caller then runs as in the plain game; (3) ids and offsets from each runtime's own disassembly, 1.7.104 as raw rows,
+  the argument registers and the unused return read at all 12 on three builds; (4) POSTPONE, never deny: the call is recorded and made once,
+  with the same arguments, when no cast claim's conjured weapon is in the hand or on its way (its spell in a hand or being cast), in the
+  actor's own update job, where the engine makes this call itself. A newer call that runs meanwhile answers for it. It is dropped only for an actor
+  that died or is gone, and at a load (not saved: he keeps what he wears until the engine dresses him again). Nothing is manufactured; (5) only an actor with such a weapon or such a live cast is touched, the player never, the game's own load
+  (`InitLoadGame`) never, nor a caller that has already stripped the actor (`ResetInventory`, the console `SetLevel`). `core/OutfitSeat.cpp`, switch `[HandBlock] bHandClaimBlocksEquip` (the product hold's).
   **AMENDED 2026-11-09 (ch.18 attack selection, `feat/apmf-ch18-attack-select`, ClickUp 86e3bw775): a THIRD #17a
   call-site seat, its own argument made here.** marth 2026-10-27: "Weight seat ALLOWED: Harbinger may zero an attack
   weight at the weight call inside StartAttack." The facet is "which attack ENTRY the NPC's own AI starts". The engine
@@ -1952,7 +1964,7 @@ version-pinned `VTABLE_*` symbol, with ONE exception, the #17a seat: `core/Equip
 is the only `write_call`/`AllocTrampoline` in `native/` (2026-09-15), and it exists only
 under #17a's five conditions. No other call-site patch remains anywhere in the tree after
 T4's removal. (2026-10-20: `core/TorchSeat.cpp` is a second #17a seat under the amendment above. 2026-11-09:
-`core/AttackSelect.cpp` is a third, under its own amendment above. 2026-11-10: `core/ProjectileAim.cpp` is a fourth, under its own amendment above.)
+`core/AttackSelect.cpp` is a third, under its own amendment above. 2026-11-10: `core/ProjectileAim.cpp` is a fourth, under its own amendment above. 2026-12-23: `core/OutfitSeat.cpp`, 12 sites of one routine, under its own amendment above.)
 
 ## Deny completeness
 

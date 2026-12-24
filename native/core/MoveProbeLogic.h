@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
+#include <string_view>
 
 // ============================================================================
 // [Probe] bMoveProbe, probes P4 / P5 / P6: the arithmetic (core/MoveProbeEvents.cpp owns every engine read).
@@ -30,6 +32,26 @@ namespace apmf::moveprobelogic {
         static constexpr std::uint64_t kGapMs         = 500;     // a longer gap between two frames measures nothing
         static constexpr float         kTeleport      = 400.0f;  // nor does a longer jump between two frames
     };
+
+    // ---- what a behaviour leaf does, by its catalogue name (core/BehaviorTreeCatalog.h): the ONE list of both ----
+    inline constexpr std::uint8_t kLeafMove   = 1;   // starts a path (plan table 1.3 rows 1 to 12, 15, 16, 23)
+    inline constexpr std::uint8_t kLeafAttack = 2;   // a weapon attack leaf
+    constexpr std::uint8_t LeafKindOf(std::string_view a_name) {
+        constexpr std::string_view kMoves[] = {
+            "Advance", "Reposition", "Backoff", "Circle", "CircleDistant", "Fallback", "FallbackToRanged", "Surround", "Strafe",
+            "MaintainOptimalRange", "FindAttackLocation", "FindLateralAttackLocation", "FindAllyAttackLocation", "FindCover",
+            "AttackFromCover", "WaitBehindCover", "Chase", "Flank", "FlankDistant", "Stalk", "Search", "SearchCenter",
+            "SearchLocation", "SearchWander", "SearchInvestigateDoor", "Flee", "FleeToAlly", "FleeToCover", "FleeThroughDoor",
+            "Hide", "ReturnToCombatArea", "ExitWater", "DodgeThreat", "FindWeapon", "AcquireItem", "FollowPath", "PursueTarget" };
+        constexpr std::string_view kAttacks[] = { "Attack", "AttackLow", "Bash", "SpecialAttack", "RangedAttack",
+                                                  "AttackFromCover", "BlockAttack" };
+        if (constexpr std::string_view pre = "CombatBehavior"; a_name.starts_with(pre)) a_name.remove_prefix(pre.size());
+        a_name = a_name.substr(0, a_name.find('<'));   // the parameterised nodes: Flee<float>, AcquireItem<AcquireWeapon>, FollowPath<...>
+        std::uint8_t kind = 0;
+        if (std::find(std::begin(kMoves), std::end(kMoves), a_name) != std::end(kMoves)) kind |= kLeafMove;
+        if (std::find(std::begin(kAttacks), std::end(kAttacks), a_name) != std::end(kAttacks)) kind |= kLeafAttack;
+        return kind;
+    }
 
     struct V3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
     inline V3    Sub(const V3& a, const V3& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }

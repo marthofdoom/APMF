@@ -5741,6 +5741,51 @@
    "doc": "Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md"
   },
   {
+   "seat": "RangedProbe.MaxOptimalRange",
+   "kind": "function",
+   "construct": "float(Actor*): the combat style's cap on the optimal range = a three-point curve over (defensive - offensive multiplier) with fCombatMaximumOptimalRangeMin / Mid / Max. CALLED by the probe on the combat thread",
+   "ids": {
+    "1.6.1170": 50704,
+    "1.5.97": 49776
+   },
+   "sig": {
+    "1.6.1170": "40 53 48 83 EC 30 0F 29 74 24 20 48 8B D9 E8 ?? ?? ?? ?? 48 8B CB 0F 28 F0 E8 ?? ?? ?? ?? F3 0F 10 1D ?? ?? ?? ?? F3 0F 5C C6 F3 0F 10 15 ?? ?? ?? ?? F3 0F 10 0D ?? ?? ?? ?? 0F 28 74 24 20 48 83 C4 30 5B E9 ?? ?? ?? ?? CC CC CC CC CC CC CC 48 8B 81 60 01 00 00",
+    "1.5.97": "40 53 48 83 EC 30 0F 29 74 24 20 48 8B D9 E8 ?? ?? ?? ?? 48 8B CB 0F 28 F0 E8 ?? ?? ?? ?? F3 0F 10 1D ?? ?? ?? ?? F3 0F 5C C6 F3 0F 10 15 ?? ?? ?? ?? F3 0F 10 0D ?? ?? ?? ?? 0F 28 74 24 20 48 83 C4 30 5B E9 ?? ?? ?? ?? CC CC CC CC CC CC CC 48 8B 81 58 01 00 00"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x8DDB60 / SE 0x8467B0 / 1.7.104 0x8F3680 (raw row; body the same as 1.6.1170)"
+  },
+  {
+   "seat": "RangedProbe.ContentBand",
+   "kind": "function",
+   "construct": "the band the engine is content in: (+0x1A0 - min buffer) to min(+0x1A4 + max buffer, +0x19C) of [[actor controller]+0x10]. NOT called: its bytes prove the inventory offsets +0x19C, +0x1A0, +0x1A4",
+   "ids": {
+    "1.6.1170": 50705,
+    "1.5.97": 49777
+   },
+   "sig": {
+    "1.6.1170": "48 8B 81 60 01 00 00 48 85 C0 74 3C 48 8B 40 10 0F 57 C0 F3 0F 10 88 A0 01 00 00 F3 0F 5C 0D ?? ?? ?? ?? F3 0F 5F C8 F3 0F 11 0A F3 0F 10 0D ?? ?? ?? ?? F3 0F 58 88 A4 01 00 00 F3 0F 5D 88 9C 01 00 00 F3 41 0F 11 08 C3",
+    "1.5.97": "48 8B 81 58 01 00 00 48 85 C0 74 48 48 8B 40 10 0F 57 C9 F3 0F 10 80 A0 01 00 00 F3 0F 5C 05 ?? ?? ?? ?? 0F 2F C1 77 03 0F 28 C1 F3 0F 11 02 F3 0F 10 05 ?? ?? ?? ?? F3 0F 58 80 A4 01 00 00 F3 0F 10 88 9C 01 00 00 0F 2F C1 72 03 0F 28 C1 F3 41 0F 11 00 C3"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x8DDBB0 / SE 0x846800 / 1.7.104 0x8F36D0 (raw row; body the same as 1.6.1170)"
+  },
+  {
+   "seat": "RangedProbe.AimOnTarget",
+   "kind": "function",
+   "construct": "bool(CombatProjectileAimController*): |(+0x5C) - (+0x74)| < [[+0x28]+0x10]+0x1A8 + (+0x9C). NOT called: its bytes prove the aim offsets and the extent",
+   "ids": {
+    "1.6.1170": 44385,
+    "1.5.97": 43163
+   },
+   "sig": {
+    "1.6.1170": "48 8B 41 28 F3 0F 10 49 5C F3 0F 10 51 60 F3 0F 5C 51 78 48 8B 50 10 F3 0F 5C 49 74 F3 0F 10 41 64 F3 0F 5C 41 7C F3 0F 10 9A A8 01 00 00 F3 0F 58 99 9C 00 00 00 F3 0F 59 D2 F3 0F 59 C9 F3 0F 59 C0 F3 0F 58 D1 F3 0F 59 DB F3 0F 58 D0 0F 2F DA 0F 97 C0 C3",
+    "1.5.97": "48 8B 41 28 F3 0F 10 51 5C F3 0F 5C 51 74 F3 0F 10 41 60 48 8B 50 10 F3 0F 5C 41 78 F3 0F 10 49 64 F3 0F 5C 49 7C F3 0F 10 9A A8 01 00 00 F3 0F 58 99 9C 00 00 00 F3 0F 59 D2 F3 0F 59 C0 F3 0F 59 C9 F3 0F 58 D0 F3 0F 59 DB F3 0F 58 D1 0F 2F DA 0F 97 C0 C3"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x7F6D40 / SE 0x75C8F0 / 1.7.104 0x80BA70 (raw row; body the same as 1.6.1170)"
+  },
+  {
    "seat": "Stance.Reconciler.ForceSneak",
    "kind": "callsite",
    "construct": "Actor::Update's own sneak reconciler, out of combat: wanted = actorState2 bit 2 (forceSneak), or the package / teammate reasons after it",
@@ -5790,6 +5835,384 @@
    "bytes": "8B 8F C4 00 00 00 C1 E9 02 F6 C1 01",
    "source": "native/channels/Stance.cpp (ch.3 sneak SOURCE write, deny-sneak-bow-plan S3, 2026-12-22: no hook and no engine call; the instruction carries the member offset the write uses, and the code reads it from there)",
    "doc": "Actor::Update AE 0x667D40 (id 37348) / 1.6.1179 0x669F70 / 1.7.104 0x67A7E0 / SE 0x5D6FB0 (id 36357), read on the four executables; agentlog _agentlogs/apmf/chain-sneak.md"
+  },
+  {
+   "seat": "OutfitSeat.Site.1",
+   "kind": "callsite",
+   "construct": "TESNPC::InitWornForm, forced: a script AddItem, the 3D load with the re-evaluate flag -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 24725,
+    "1.5.97": 24221
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 41 54 41 56 41 57 48 81 EC A0 00 00 00 48 C7 44 24 30 FE FF FF FF",
+    "1.5.97": "48 8B C4 41 54 41 56 41 57 48 83 EC 50 48 C7 40 C8 FE FF FF FF 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 45 0F B6 F1"
+   },
+   "offset": {
+    "1.6.1170": "0x156",
+    "1.5.97": "0x151"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x3BBB76 / SE 0x363151 / 1.7.104 0x3C2C36 (raw row OutfitSeat.Site.1.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.2",
+   "kind": "callsite",
+   "construct": "Actor vtable slot 0x8A ResetInventory -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 37322,
+    "1.5.97": 36332
+   },
+   "sig": {
+    "1.6.1170": "48 89 5C 24 18 57 48 83 EC 30 48 8B D9 0F B6 FA",
+    "1.5.97": "48 89 5C 24 18 57 48 83 EC 30 48 8B D9 0F B6 FA"
+   },
+   "offset": {
+    "1.6.1170": "0xDF",
+    "1.5.97": "0xDE"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x665F9F / SE 0x5D578E / 1.7.104 0x678A2F (raw row OutfitSeat.Site.2.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.3",
+   "kind": "callsite",
+   "construct": "Actor vtable slot 0x10 InitLoadGame (always passes) -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 37651,
+    "1.5.97": 36643
+   },
+   "sig": {
+    "1.6.1170": "40 56 57 41 56 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 68 48 89 6C 24 78 48 8B DA",
+    "1.5.97": "40 56 57 41 56 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 68 48 89 6C 24 78 48 8B DA"
+   },
+   "offset": {
+    "1.6.1170": "0x1AC",
+    "1.5.97": "0x1AA"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x6878CC / SE 0x5F4CEA / 1.7.104 0x69A3EC (raw row OutfitSeat.Site.3.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.4",
+   "kind": "callsite",
+   "construct": "the package change away from a sleep-outfit package -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 40080,
+    "1.5.97": 39013
+   },
+   "sig": {
+    "1.6.1170": "40 55 56 57 48 83 EC 50 48 8B F1 41 0F B6 F8 48 8B CA",
+    "1.5.97": "40 55 57 41 57 48 83 EC 50 4C 8B F9 41 0F B6 F8"
+   },
+   "offset": {
+    "1.6.1170": "0x26B",
+    "1.5.97": "0x296"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x71C60B / SE 0x6887D6 / 1.7.104 0x72F17B (raw row OutfitSeat.Site.4.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.5",
+   "kind": "callsite",
+   "construct": "an AIProcess helper of the per-actor AI update (case 0x22) -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 39800,
+    "1.5.97": 38775
+   },
+   "sig": {
+    "1.6.1170": "48 85 D2 0F 84 ?? ?? ?? ?? 48 89 5C 24 10 48 89 6C 24 18 56 48 83 EC 30",
+    "1.5.97": "48 85 D2 0F 84 ?? ?? ?? ?? 48 89 5C 24 10 48 89 6C 24 18 57"
+   },
+   "offset": {
+    "1.6.1170": "0x9F",
+    "1.5.97": "0xA0"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x70D84F / SE 0x67A120 / 1.7.104 0x72038F (raw row OutfitSeat.Site.5.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.6",
+   "kind": "callsite",
+   "construct": "the per-actor AI update, case 7 -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 39653,
+    "1.5.97": 38622
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 98 48 81 EC 30 01 00 00 48 C7 45 C8 FE FF FF FF",
+    "1.5.97": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 98 48 81 EC 30 01 00 00 48 C7 45 C0 FE FF FF FF"
+   },
+   "offset": {
+    "1.6.1170": "0x893",
+    "1.5.97": "0x7ED"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x6FFE83 / SE 0x66C4AD / 1.7.104 0x712A63 (raw row OutfitSeat.Site.6.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.7",
+   "kind": "callsite",
+   "construct": "the per-actor AI update, case 7, second copy -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 39654,
+    "1.5.97": 38623
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC 00 01 00 00 48 C7 45 C7 FE FF FF FF 48 89 58 08 0F 29 70 B8 0F 29 78 A8 44 0F 29 40 98 44 0F 29 48 88 4C 8B F2",
+    "1.5.97": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC 00 01 00 00 48 C7 45 C7 FE FF FF FF"
+   },
+   "offset": {
+    "1.6.1170": "0x609",
+    "1.5.97": "0x60B"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x700809 / SE 0x66CE6B / 1.7.104 0x7133E9 (raw row OutfitSeat.Site.7.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.8",
+   "kind": "callsite",
+   "construct": "the per-actor AI update, case 3 -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 39671,
+    "1.5.97": 38640
+   },
+   "sig": {
+    "1.6.1170": "40 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 60 48 C7 45 F0 FE FF FF FF 48 89 9C 24 A0 00 00 00",
+    "1.5.97": "40 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 50 48 C7 44 24 48 FE FF FF FF 48 89 9C 24 90 00 00 00 4C 8B F2"
+   },
+   "offset": {
+    "1.6.1170": "0x1BF",
+    "1.5.97": "0x1C1"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x704DDF / SE 0x671151 / 1.7.104 0x71790F (raw row OutfitSeat.Site.8.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.9",
+   "kind": "callsite",
+   "construct": "AIProcess family, its callers were not walked -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 40083,
+    "1.5.97": 39016
+   },
+   "sig": {
+    "1.6.1170": "40 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 50 48 C7 44 24 40 FE FF FF FF 48 89 9C 24 90 00 00 00 48 8B EA",
+    "1.5.97": "48 8B C4 56 57 41 54 41 56 41 57 48 83 EC 50 48 C7 40 C8 FE FF FF FF 48 89 58 08 48 89 68 10 48 8B EA"
+   },
+   "offset": {
+    "1.6.1170": "0xFA",
+    "1.5.97": "0xF9"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x71D01A / SE 0x6891A9 / 1.7.104 0x72FB8A (raw row OutfitSeat.Site.9.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.10",
+   "kind": "callsite",
+   "construct": "AIProcess family, its callers were not walked -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 40088,
+    "1.5.97": 39021
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 48 89 48 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC F0 00 00 00 48 C7 45 DF FE FF FF FF",
+    "1.5.97": "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 B8 48 81 EC 10 01 00 00 48 C7 45 C0 FE FF FF FF 48 89 58 08"
+   },
+   "offset": {
+    "1.6.1170": "0x6A0",
+    "1.5.97": "0x62F"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x71ECD0 / SE 0x68ADCF / 1.7.104 0x731840 (raw row OutfitSeat.Site.10.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.11",
+   "kind": "callsite",
+   "construct": "the console command SetLevel -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 22405,
+    "1.5.97": 21923
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 70",
+    "1.5.97": "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 70"
+   },
+   "offset": {
+    "1.6.1170": "0x1E7",
+    "1.5.97": "0x1E7"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x3583B7 / SE 0x3019D7 / 1.7.104 0x35EA17 (raw row OutfitSeat.Site.11.1_7_104)"
+  },
+  {
+   "seat": "OutfitSeat.Site.12",
+   "kind": "callsite",
+   "construct": "a queued pass over reference arrays (console RevertWorld and others) -> call the outfit routine void(TESNPC*, Actor*, bool, bool, bool, bool); one of its 12 callers, write_call<5> seat",
+   "ids": {
+    "1.6.1170": 35498,
+    "1.5.97": 34576
+   },
+   "sig": {
+    "1.6.1170": "48 89 74 24 10 57 48 83 EC 30 48 8B F1 48 8B 09",
+    "1.5.97": "48 89 74 24 10 57 48 83 EC 30 48 8B F1 48 8B 09"
+   },
+   "offset": {
+    "1.6.1170": "0x77",
+    "1.5.97": "0x77"
+   },
+   "bytes": "E8",
+   "target": {
+    "1.6.1170": 418622,
+    "1.5.97": 24234
+   },
+   "source": "native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed)",
+   "doc": "AE 0x600607 / SE 0x577BF7 / 1.7.104 0x612F97 (raw row OutfitSeat.Site.12.1_7_104)"
+  },
+  {
+   "seat": "RangedProbe.PathTest",
+   "kind": "function",
+   "construct": "bool(CombatProjectileAimController*, float degrees): the aim's slot 0x07, asked last before a release: the heading, then the projectile's path, and it keeps the answer (+0xB0 blocked since or -FLT_MAX, +0x3C bit 0x20). NOT called (it writes): its bytes prove +0x3C bits 0x200 / 0x20, +0x18, +0x58, +0x5C, +0xB0",
+   "ids": {
+    "1.6.1170": 44386,
+    "1.5.97": 43164
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 57 41 56 41 57 48 81 EC A0 00 00 00 48 C7 44 24 30 FE FF FF FF 48 89 58 08 48 89 68 10 48 89 70 18 0F 29 70 D8 0F 28 F1 48 8B D9 41 B6 01 8B 41 30 33 FF 85 C0 75 23 48 8B 41 28 48 85 C0 74 18 39 B8 C8 00 00 00 74 0B 48 8B B0 D8 00 00 00 8B C7 EB 0A 8B 40 2C EB 02 8B C7 48 8B F7 89 44 24 68 48 89 74 24 70 48 8B EF 48 89 7C 24 48 85 C0 74 1E 48 8D 54 24 48 48 8D 4C 24 68 E8 ?? ?? ?? ?? 48 8B 6C 24 48 48 8B F5 48 89 6C 24 50 EB 05 48 89 74 24 50 41 BF FF FF FF FF 48 85 F6 0F 84 99 01 00 00 8B 43 3C C1 E8 09 A8 01 0F 85 8B 01 00 00 F3 0F 10 43 40 0F 2F 05 ?? ?? ?? ?? 73 09 48 8B 03 48 8B CB FF 50 40 4C 8D 73 18 F3 0F 59 35 ?? ?? ?? ?? 48 8D 4B 5C 0F 28 DE F3 0F 10 53 58 49 8B D6 E8 ?? ?? ?? ?? 84 C0 75 08 45 32 F6 E9 ?? ?? ?? ?? 48 8B 43 28 48 85 C0 74 1A 83 B8 C8 00 00 00 00 74 09 48 8B 90 D0 00 00 00 EB 0B 8B 40 28 48 8B D7 EB 05 48 8B D7 8B C7 89 44 24 78 48 89 94 24 80 00 00 00 48 89 7C 24 58 85 C0 74 17 48 8D 54 24 58 48 8D 4C 24 78 E8 ?? ?? ?? ?? 48 8B 7C 24 58 48 8B D7 48 89 54 24 60 F3 41 0F 10 56 08 F3 0F 58 93 94 00 00 00 F3 41 0F 10 4E 04 F3 0F 58 8B 90 00 00 00 F3 0F 10 83 8C 00 00 00 F3 41 0F 58 06 F3 0F 11 44 24 38 F3 0F 11 4C 24 3C F3 0F 11 54 24 40 48 8D 43 74 4C 8D 4B 68 48 89 44 24 28 48 8D 44 24 38 48 89 44 24 20 4C 8B C6 48 8B CB E8 ?? ?? ?? ?? 44 0F B6 F0 84 C0 74 16 83 63 3C DF F3 0F 10 05 ?? ?? ?? ?? F3 0F 11 83 B0 00 00 00 EB 4F 8B 4B 3C 8B C1 C1 E8 05 A8 01 75 43 F3 0F 10 8B B0 00 00 00 F3 0F 10 05 ?? ?? ?? ?? 0F 2E 0D ?? ?? ?? ?? 74 22 F3 0F 5C C1 0F 2F 05 ?? ?? ?? ?? 0F 97 C0 84 C0 74 08 83 C9 20 89 4B 3C EB 10 83 E1 DF 89 4B 3C EB 08 F3 0F 11 83 B0 00 00 00 48 85 FF 74 20 48 8D 4F 20 41 8B C7 F0 0F C1 41 08 FF C8 A9 FF 03 00 00 75 06 48 8B 01 FF 50 08 48 8B 6C 24 48 48 85 ED 74 1D 48 8D 4D 20 F0 44 0F C1 79 08 41 FF CF 41 F7 C7 FF 03 00 00 75 07 48 8B 01 FF 50 08 90 41 0F B6 C6 4C 8D 9C 24 A0 00 00 00 49 8B 5B 20 49 8B 6B 28 49 8B 73 30 41 0F 28 73 F0 49 8B E3 41 5F 41 5E 5F C3",
+    "1.5.97": "48 8B C4 55 41 56 41 57 48 8D 68 A8 48 81 EC 40 01 00 00 48 C7 45 20 FE FF FF FF 48 89 58 08 48 89 70 10 48 89 78 18 4C 89 60 20 0F 29 70 D8 0F 28 F1 48 8B F9 41 B4 01 8B 41 30 33 DB 85 C0 74 10 89 44 24 60 48 89 5C 24 68 4C 8D 74 24 60 EB 66 48 8B 41 28 48 85 C0 74 41 83 B8 C0 00 00 00 00 74 17 48 8B 80 D0 00 00 00 89 5C 24 70 48 89 44 24 78 48 8D 4C 24 70 EB 0E 8B 40 2C 89 45 80 48 89 5D 88 48 8D 4D 80 8B 01 89 45 90 48 8B 41 08 48 89 45 98 48 8D 4D 90 EB 0B 89 5D A0 48 89 5D A8 48 8D 4D A0 8B 01 89 45 B0 48 8B 41 08 48 89 45 B8 4C 8D 75 B0 41 8B 06 89 45 C0 4D 8B 76 08 4C 89 75 C8 48 8B F3 48 89 5C 24 30 85 C0 74 1D 48 8D 54 24 30 48 8D 4D C0 E8 ?? ?? ?? ?? 48 8B 74 24 30 4C 8B F6 48 89 74 24 38 EB 05 4C 89 74 24 38 41 83 CF FF 4D 85 F6 0F 84 CD 01 00 00 8B 47 3C C1 E8 09 A8 01 0F 85 BF 01 00 00 F3 0F 10 47 40 0F 2F 05 ?? ?? ?? ?? 73 09 48 8B 07 48 8B CF FF 50 40 4C 8D 67 18 F3 0F 59 35 ?? ?? ?? ?? 48 8D 4F 5C 0F 28 DE F3 0F 10 57 58 49 8B D4 E8 ?? ?? ?? ?? 84 C0 75 08 45 32 E4 E9 ?? ?? ?? ?? 48 8B 47 28 48 85 C0 74 3E 83 B8 C0 00 00 00 00 74 14 48 8B 80 C8 00 00 00 89 5D D0 48 89 45 D8 48 8D 4D D0 EB 0E 8B 40 28 89 45 E0 48 89 5D E8 48 8D 4D E0 8B 01 89 45 F0 48 8B 41 08 48 89 45 F8 48 8D 55 F0 EB 0B 89 5D 00 48 89 5D 08 48 8D 55 00 8B 02 89 45 10 48 8B 52 08 48 89 55 18 48 89 5C 24 50 85 C0 74 1D 48 8D 54 24 50 48 8D 4D 10 E8 ?? ?? ?? ?? 48 8B 5C 24 50 48 8B D3 48 89 5C 24 58 EB 05 48 89 54 24 58 F3 41 0F 10 54 24 08 F3 0F 58 97 94 00 00 00 F3 41 0F 10 4C 24 04 F3 0F 58 8F 90 00 00 00 F3 0F 10 87 8C 00 00 00 F3 41 0F 58 04 24 F3 0F 11 44 24 40 F3 0F 11 4C 24 44 F3 0F 11 54 24 48 48 8D 47 74 4C 8D 4F 68 48 89 44 24 28 48 8D 44 24 40 48 89 44 24 20 4D 8B C6 48 8B CF E8 ?? ?? ?? ?? 44 0F B6 E0 84 C0 74 16 83 67 3C DF F3 0F 10 05 ?? ?? ?? ?? F3 0F 11 87 B0 00 00 00 EB 4F 8B 4F 3C 8B C1 C1 E8 05 A8 01 75 43 F3 0F 10 8F B0 00 00 00 F3 0F 10 05 ?? ?? ?? ?? 0F 2E 0D ?? ?? ?? ?? 74 22 F3 0F 5C C1 0F 2F 05 ?? ?? ?? ?? 0F 97 C0 84 C0 74 08 83 C9 20 89 4F 3C EB 10 83 E1 DF 89 4F 3C EB 08 F3 0F 11 87 B0 00 00 00 48 85 DB 74 20 48 8D 4B 20 41 8B C7 F0 0F C1 41 08 FF C8 A9 FF 03 00 00 75 06 48 8B 01 FF 50 08 48 8B 74 24 30 48 85 F6 74 1D 48 8D 4E 20 F0 44 0F C1 79 08 41 FF CF 41 F7 C7 FF 03 00 00 75 07 48 8B 01 FF 50 08 90 41 0F B6 C4 4C 8D 9C 24 40 01 00 00 49 8B 5B 20 49 8B 73 28 49 8B 7B 30 4D 8B 63 38 41 0F 28 73 F0 49 8B E3 41 5F 41 5E 5D C3"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x7F6DA0 / SE 0x75C950 / 1.7.104 0x80BAD0 (raw row; body the same as 1.6.1170)"
+  },
+  {
+   "seat": "RangedProbe.Heading",
+   "kind": "function",
+   "construct": "bool(target, position, yaw, angle): atan2(x, y) of the way to the target is within HALF the angle of the yaw. NOT called: its bytes prove the half",
+   "ids": {
+    "1.6.1170": 47341,
+    "1.5.97": 46077
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 53 48 81 EC 80 00 00 00 0F 29 70 E8 B3 01 F3 0F 10 35 ?? ?? ?? ?? 0F 29 78 D8 0F 28 FB 0F 2F FE 44 0F 29 40 C8 44 0F 28 C2 0F 83 C7 00 00 00 F3 0F 10 02 4C 8D 40 98 F3 0F 10 4A 04 F3 0F 11 40 98 F3 0F 10 42 08 48 8D 50 A8 F3 0F 11 48 9C F3 0F 10 09 F3 0F 11 40 A0 F3 0F 10 41 04 F3 0F 11 48 A8 F3 0F 10 49 08 48 8D 48 B8 F3 0F 11 40 AC F3 0F 11 48 B0 E8 ?? ?? ?? ?? F3 0F 10 44 24 48 0F 57 C9 0F 2F C1 73 0E 0F 1F 44 00 00 F3 0F 58 C6 0F 2F C1 72 F7 0F 2F C6 76 11 F3 0F 10 15 ?? ?? ?? ?? F3 0F 58 C2 0F 2F C6 77 F7 F3 41 0F 5C C0 0F 2E C1 74 24 0F 2F C1 73 0F 0F 2F 05 ?? ?? ?? ?? 77 16 F3 0F 58 C6 EB 10 0F 2F 05 ?? ?? ?? ?? 76 07 F3 0F 5C F0 0F 28 C6 F3 0F 59 3D ?? ?? ?? ?? 33 C9 0F B6 C3 0F 54 05 ?? ?? ?? ?? 0F 2F C7 0F 47 C1 EB 03 0F B6 C3 0F 28 74 24 70 0F 28 7C 24 60 44 0F 28 44 24 50 48 81 C4 80 00 00 00 5B C3",
+    "1.5.97": "48 8B C4 53 48 81 EC 80 00 00 00 0F 29 70 E8 B3 01 F3 0F 10 35 ?? ?? ?? ?? 0F 29 78 D8 0F 28 FB 0F 2F FE 44 0F 29 40 C8 44 0F 28 C2 0F 83 C7 00 00 00 F3 0F 10 02 4C 8D 40 98 F3 0F 10 4A 04 F3 0F 11 40 98 F3 0F 10 42 08 48 8D 50 A8 F3 0F 11 48 9C F3 0F 10 09 F3 0F 11 40 A0 F3 0F 10 41 04 F3 0F 11 48 A8 F3 0F 10 49 08 48 8D 48 B8 F3 0F 11 40 AC F3 0F 11 48 B0 E8 ?? ?? ?? ?? F3 0F 10 44 24 48 0F 57 C9 0F 2F C1 73 0E 0F 1F 44 00 00 F3 0F 58 C6 0F 2F C1 72 F7 0F 2F C6 76 11 F3 0F 10 15 ?? ?? ?? ?? F3 0F 58 C2 0F 2F C6 77 F7 F3 41 0F 5C C0 0F 2E C1 74 24 0F 2F C1 73 0F 0F 2F 05 ?? ?? ?? ?? 77 16 F3 0F 58 C6 EB 10 0F 2F 05 ?? ?? ?? ?? 76 07 F3 0F 5C F0 0F 28 C6 F3 0F 59 3D ?? ?? ?? ?? 33 C9 0F B6 C3 0F 54 05 ?? ?? ?? ?? 0F 2F C7 0F 47 C1 EB 03 0F B6 C3 0F 28 74 24 70 0F 28 7C 24 60 44 0F 28 44 24 50 48 81 C4 80 00 00 00 5B C3"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x856780 / SE 0x7BF5E0 / 1.7.104 0x86B950 (raw row; body the same as 1.6.1170)"
+  },
+  {
+   "seat": "RangedProbe.StartGate",
+   "kind": "function",
+   "construct": "bool(CombatState*): one of the leaf's start gates. NOT called: its bytes prove CombatState +0x07 and +0x0A",
+   "ids": {
+    "1.6.1170": 46950,
+    "1.5.97": 45653
+   },
+   "sig": {
+    "1.6.1170": "F3 0F 10 05 ?? ?? ?? ?? 32 D2 F3 0F 5C 41 1C 0F 2F 05 ?? ?? ?? ?? 72 0A 38 51 07 74 08 38 51 0A 75 03 B0 01 C3 48 8B 81 98 00 00 00 48 8B 48 18",
+    "1.5.97": "F3 0F 10 05 ?? ?? ?? ?? 45 32 C0 F3 0F 5C 41 1C 0F 2F 05 ?? ?? ?? ?? 72 0C 44 38 41 07 74 09 44 38 41 0A 75 03 B0 01 C3 48 8B 81 98 00 00 00 48"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x841850 / SE 0x7AA8F0 / 1.7.104 0x856750 (raw row; body the same as 1.6.1170)"
+  },
+  {
+   "seat": "RangedProbe.LeafFrame",
+   "kind": "function",
+   "construct": "makes the 12 byte frame of CombatBehaviorRangedAttack: last ask 0, wait 0, time drawn -FLT_MAX (1.6.1170 and later: slot 0x02 itself; 1.5.97: the function slot 0x02 calls for it). NOT called",
+   "ids": {
+    "1.6.1170": 33177,
+    "1.5.97": 32405
+   },
+   "sig": {
+    "1.6.1170": "40 53 48 83 EC 30 48 8B DA 41 B8 0C 00 00 00 48 8B CB 48 8D 54 24 20 E8 ?? ?? ?? ?? 8B 44 24 28 33 C9 48 03 03 48 89 08 C7 40 08 FF FF 7F FF 8B 8B 20 01 00 00 48 03 0B 48 83 C4 30 5B E9 ?? ?? ?? ??",
+    "1.5.97": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 8B 59 0C 48 8B F2 83 C3 0C 48 8B F9 8B D3 E8 ?? ?? ?? ?? 8B 47 0C 8B C8 48 89 3E 48 03 0F 48 89 4C 24 30 89 46 08 89 5F 0C 74 0C 33 C0 48 89 01 C7 41 08 FF FF 7F FF 48 8B 5C 24 38 48 8B C6 48 8B 74 24 40 48 83 C4 20 5F C3"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x5575F0 / SE 0x4FB550 / 1.7.104 0x55F460 (raw row; body the same as 1.6.1170)"
+  },
+  {
+   "seat": "RangedProbe.LeafExit",
+   "kind": "function",
+   "construct": "CombatBehaviorRangedAttack slot 0x03: cancels the aim at [+0x128] + (+0x130) and releases the 12 byte frame off the top (+0x0C). NOT called",
+   "ids": {
+    "1.6.1170": 33182,
+    "1.5.97": 32437
+   },
+   "sig": {
+    "1.6.1170": "40 53 48 83 EC 30 8B 0D ?? ?? ?? ?? 48 8B DA 65 48 8B 04 25 58 00 00 00 BA A0 06 00 00 48 8B 04 C8 48 8B 0C 10 0F 10 81 28 01 00 00 66 48 0F 7E C0 0F 11 44 24 20 48 85 C0 74 16 8B 4C 24 28 48 03 08 E8 ?? ?? ?? ?? 83 43 0C F4 48 83 C4 30 5B C3 33 C9 E8 ?? ?? ?? ?? 83 43 0C F4 48 83 C4 30 5B C3",
+    "1.5.97": "40 53 48 83 EC 30 8B 0D ?? ?? ?? ?? 48 8B DA 65 48 8B 04 25 58 00 00 00 BA A0 06 00 00 48 8B 04 C8 48 8B 0C 10 0F 10 81 28 01 00 00 66 48 0F 7E C0 0F 11 44 24 20 48 85 C0 74 16 8B 4C 24 28 48 03 08 E8 ?? ?? ?? ?? 83 43 0C F4 48 83 C4 30 5B C3 33 C9 E8 ?? ?? ?? ?? 83 43 0C F4 48 83 C4 30 5B C3"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x557720 / SE 0x4FC020 / 1.7.104 0x55F590 (raw row; body the same as 1.6.1170)"
+  },
+  {
+   "seat": "RangedProbe.LeafUpdate",
+   "kind": "function",
+   "construct": "the leaf's update body: the drawn bow, the 10 s of a drawn bow, CombatState +0x07, the aim, slot 0x07 with 30 degrees, then the release or 0.25 s of wait. NOT called: its bytes prove the frame's three floats",
+   "ids": {
+    "1.6.1170": 33145,
+    "1.5.97": 32394
+   },
+   "sig": {
+    "1.6.1170": "48 8B C4 55 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC D0 00 00 00 48 C7 45 17 FE FF FF FF 48 89 58 08 48 89 70 10 48 89 78 18 0F 29 70 C8 48 8B F9 8B 15 ?? ?? ?? ?? 65 48 8B 04 25 58 00 00 00 41 BD A0 06 00 00 4C 8B 3C D0 4B 8B 04 2F 48 8B 90 58 01 00 00 48 8B 42 20 33 DB 39 98 C8 00 00 00 74 0B 48 8B B0 D0 00 00 00 8B C3 EB 06 8B 40 28 48 8B F3 89 45 D7 48 89 75 DF 48 89 5D 97 85 C0 74 11 48 8D 55 97 48 8D 4D D7 E8 ?? ?? ?? ?? 48 8B 75 97 48 89 75 9F 8B 86 C8 00 00 00 C1 E8 1C 41 BE FF FF FF FF 85 C0 0F 84 FE 02 00 00 83 F8 0D 0F 84 F5 02 00 00 F3 0F 10 4F 04 0F 57 C0 0F 2E C8 0F 84 2C 02 00 00 F3 0F 10 35 ?? ?? ?? ?? 0F 28 C6 F3 0F 5C 47 08 0F 2F 05 ?? ?? ?? ?? 76 18 48 8B CF E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 89 5F 04 E9 ?? ?? ?? ?? 0F 28 C6 F3 0F 5C 07 0F 2F C1 0F 86 AD 02 00 00 48 8B CF E8 ?? ?? ?? ?? 4C 8B E0 4B 8B 0C 2F 48 8B 91 58 01 00 00 48 8B 4A 20 48 8B 51 08 80 7A 07 00 0F 84 C4 00 00 00 48 8B 08 48 85 C9 0F 84 CE 00 00 00 E8 ?? ?? ?? ?? 84 C0 0F 84 A3 00 00 00 49 8B 14 24 48 85 D2 0F 84 B4 00 00 00 4B 8B 04 2F 48 8B 88 58 01 00 00 48 8B 41 20 83 B8 C8 00 00 00 00 74 0B 48 8B 88 D8 00 00 00 8B C3 EB 06 8B 40 2C 48 8B CB 89 45 E7 48 89 4D EF 48 8B F3 48 89 5D A7 85 C0 74 1B 48 8D 55 A7 48 8D 4D E7 E8 ?? ?? ?? ?? 48 8B 75 A7 48 89 75 AF 49 8B 14 24 EB 04 48 89 4D AF 48 8B 02 F3 0F 10 0D ?? ?? ?? ?? 48 8B CA FF 50 38 44 0F B6 E8 48 85 F6 74 1D 48 8D 4E 20 41 8B D6 F0 0F C1 51 08 FF CA F7 C2 FF 03 00 00 75 07 48 8B 01 FF 50 08 90 45 84 ED 75 18 F3 0F 10 35 ?? ?? ?? ?? F3 0F 11 37 C7 47 04 00 00 80 3E",
+    "1.5.97": "4C 8B DC 57 41 54 41 55 41 56 41 57 48 81 EC B0 00 00 00 48 C7 44 24 30 FE FF FF FF 49 89 5B 08 49 89 6B 10 49 89 73 18 41 0F 29 73 C8 48 8B D9 8B 15 ?? ?? ?? ?? 65 48 8B 04 25 58 00 00 00 41 BD A0 06 00 00 4C 8B 24 D0 4B 8B 04 2C 48 8B 90 58 01 00 00 48 8B 42 20 33 FF 39 B8 C0 00 00 00 74 15 48 8B 80 C8 00 00 00 89 7C 24 58 49 89 43 88 49 8D 6B 80 EB 11 8B 40 28 89 44 24 68 48 89 7C 24 70 48 8D 6C 24 68 8B 45 00 89 44 24 78 48 8B 6D 08 48 89 AC 24 80 00 00 00 48 8B F7 48 89 7C 24 38 85 C0 74 1E 48 8D 54 24 38 48 8D 4C 24 78 E8 ?? ?? ?? ?? 48 8B 74 24 38 48 8B EE 48 89 74 24 40 EB 05 48 89 6C 24 40 8B 85 C0 00 00 00 C1 E8 1C 41 83 CE FF 85 C0 0F 84 A4 01 00 00 83 F8 0D 0F 84 9B 01 00 00 0F 57 C0 0F 2E 43 04 0F 84 F1 00 00 00 F3 0F 10 35 ?? ?? ?? ?? 0F 28 C6 F3 0F 5C 43 08 0F 2F 05 ?? ?? ?? ?? 76 18 48 8B CB E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 89 7B 04 E9 ?? ?? ?? ?? 0F 28 C6 F3 0F 5C 03 0F 2F 43 04 0F 86 56 01 00 00 48 8B CB E8 ?? ?? ?? ?? 4C 8B F8 4B 8B 0C 2C 48 8B 91 58 01 00 00 48 8B 4A 20 48 8B 51 08 80 7A 07 00 74 7B 48 8B 08 48 85 C9 74 09 E8 ?? ?? ?? ?? 84 C0 74 62 49 8B CF E8 ?? ?? ?? ?? 84 C0 74 56 49 8B CF E8 ?? ?? ?? ?? 84 C0 74 32 4B 8B 04 2C 48 8B 88 58 01 00 00 C6 44 24 20 00 41 B9 1A 00 00 00 45 8D 41 E9 48 8B 51 20 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 89 7B 04 E9 ?? ?? ?? ?? F3 0F 10 05 ?? ?? ?? ?? F3 0F 11 03 C7 43 04 00 00 80 3E"
+   },
+   "source": "native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off)",
+   "doc": "AE 0x556390 / SE 0x4FAB50 / 1.7.104 0x55E200 (raw row; body the same as 1.6.1170)"
   }
  ],
  "layout_facts": [
@@ -6198,6 +6621,20 @@
    "where": "core/MoveOrder.cpp; channels/CombatApproach.cpp (AreaCarries)",
    "verified_by": "agentlog harbinger/hm1-pa.md 2026-11-24, 1.6.1170 / 1.5.97 / 1.7.104: pick 0x85AEE0 / 0x7C4080 / 0x870110 (+0x18, +0x20, vfunc +0x50); builder 0x8AD390 / 0x8166E0 / 0x8C2900 (link +0x28, 0x461C4000 at Idle +0x28: 0x8ADCC0 / 0x816A73 / 0x8C3230; LinkNode 0x85EEC0); heads 0x89AD90 / 0x804D80 / 0x8B0230 and 0x89D1F0 / 0x806810 / 0x8B2690; link forward 0x8603B0 / 0x7C8F20 / 0x8755E0",
    "gate": "[MoveOrder] bStrictOrders; VR refused; exact runtime; every row and byte guard or nothing is written; the node is identified structurally at run time"
+  },
+  {
+   "what": "[Probe] bRangedShot reads (passive): the ranged attack leaf's aim controller, the combat inventory's ranges, the ranged item, the arrow",
+   "value": "thread +0x128 / +0x130 the leaf's context (header, offset), its first word the aim controller; aim controller +0x3C bit 0x40 released, +0x5C point aimed at, +0x74 computed impact, +0x9C tolerance; CombatInventory +0x19C, +0x1A0, +0x1A4, +0x1A8 (extent); ranged item +0x38 min, +0x3C max, slots 0x05 to 0x07; Actor slot 0x9E GetCurrentAmmo; TESAmmo +0x110 projectile; projectile +0x84 / +0x88 / +0x8C, weapon +0x170 (static_assert)",
+   "where": "core/RangedProbe.cpp",
+   "verified_by": "rows RangedProbe.*; disassembly 2026-12-23 on 1.6.1170 / 1.5.97 / 1.7.104: leaf enter 0x556130 / 0x4FA950 / 0x55DFA0, leaf exit 0x557720 / 0x4FC020 / 0x55F590, release 0x7F74F0 / 0x75D1B0 / 0x80C230, cancel 0x555E20 / 0x4FA630 / 0x55DC90, arrow 0x855B98 / 0x7BEC54 / 0x86AD68; the slot bodies are compared at install",
+   "gate": "[Probe] bRangedShot=1 + exact runtime + self-check rows; else `not verified on this build`"
+  },
+  {
+   "what": "[Probe] bRangedShot reads (passive), 2: what else the ranged attack leaf needs to release, and how its run ended",
+   "value": "the leaf's frame, 12 bytes: at its exit [thread +0x00] + (thread +0x0C) - 12, which equals thread +0x120; +0 last ask, +4 wait (0 = it waits for nothing), +8 time drawn (-FLT_MAX = never); combat controller +0x08 CombatState, its bytes +0x07 (0 = no release) and +0x0A; aim controller +0x3C bit 0x200 (no path test) and bit 0x20 (path blocked for longer than 1.5 s), +0x18 position, +0x58 yaw, +0xB0 path blocked since (-FLT_MAX = clear at the last test, or not tested yet)",
+   "where": "core/RangedProbe.cpp",
+   "verified_by": "rows RangedProbe.PathTest, Heading, StartGate, LeafFrame, LeafExit, LeafUpdate; disassembly 2026-12-23: 1.7.104 and 1.6.1179 are instruction for instruction 1.6.1170, 1.5.97 read on its own (0x75C950, 0x7BF5E0, 0x7AA8F0, 0x4FB550, 0x4FC020, 0x4FAB50); the aim's slot 0x07 is compared with its row at install, the leaf's slots 0x02 to 0x04 were read in the executables (Harbinger's own ch.7 seats are on them by then)",
+   "gate": "[Probe] bRangedShot=1 + exact runtime + self-check rows; else `not verified on this build`"
   }
  ],
  "raw_rvas": [
@@ -6477,6 +6914,21 @@
    "source": "core/ProjectileAim.cpp k17 fireRva + siteOff (1.7.104 raw 0x28D2C0 = 0x28C450+0xE70; AE id 18102 has no MIT-table row)"
   },
   {
+   "seat": "RangedProbe.MaxOptimalRange",
+   "rva": "0x8DDB60",
+   "source": "RangedProbe.MaxOptimalRange (1.7.104 raw 0x8F3680; AE id 50704 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.ContentBand",
+   "rva": "0x8DDBB0",
+   "source": "RangedProbe.ContentBand (1.7.104 raw 0x8F36D0; AE id 50705 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.AimOnTarget",
+   "rva": "0x7F6D40",
+   "source": "RangedProbe.AimOnTarget (1.7.104 raw 0x80BA70; AE id 44385 has no MIT-table row)"
+  },
+  {
    "seat": "ProjectileAim.AimSolve.1_7_104",
    "rva": "0x7F7EE6",
    "source": "core/ProjectileAim.cpp k17 solveRva + gravityOff: the gravity-scale reader; the code decodes its displacement (1.7.104 raw 0x80CC26 = 0x80C980+0x2A6; AE id 44396 / global 405286 have no MIT-table row)"
@@ -6490,6 +6942,96 @@
    "seat": "Stance.Reconciler.ForceSneak.1_7_104",
    "rva": "0x668239",
    "source": "channels/Stance.cpp (1.7.104 only: AE id 37348 has no MIT-table row; the code compares the instruction bytes itself)"
+  },
+  {
+   "seat": "OutfitSeat.Site.1.1_7_104",
+   "rva": "0x3BBB76",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x3C2C36; AE id 24725 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.2.1_7_104",
+   "rva": "0x665F9F",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x678A2F; AE id 37322 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.3.1_7_104",
+   "rva": "0x6878CC",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x69A3EC; AE id 37651 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.4.1_7_104",
+   "rva": "0x71C60B",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x72F17B; AE id 40080 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.5.1_7_104",
+   "rva": "0x70D84F",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x72038F; AE id 39800 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.6.1_7_104",
+   "rva": "0x6FFE83",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x712A63; AE id 39653 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.7.1_7_104",
+   "rva": "0x700809",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x7133E9; AE id 39654 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.8.1_7_104",
+   "rva": "0x704DDF",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x71790F; AE id 39671 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.9.1_7_104",
+   "rva": "0x71D01A",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x72FB8A; AE id 40083 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.10.1_7_104",
+   "rva": "0x71ECD0",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x731840; AE id 40088 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.11.1_7_104",
+   "rva": "0x3583B7",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x35EA17; AE id 22405 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "OutfitSeat.Site.12.1_7_104",
+   "rva": "0x600607",
+   "source": "core/OutfitSeat.cpp kSites rva17 (1.7.104 raw 0x612F97; AE id 35498 has no MIT-table row); the code re-reads the E8 and its target before it patches"
+  },
+  {
+   "seat": "RangedProbe.PathTest",
+   "rva": "0x7F6DA0",
+   "source": "RangedProbe.PathTest (1.7.104 raw 0x80BAD0; AE id 44386 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.Heading",
+   "rva": "0x856780",
+   "source": "RangedProbe.Heading (1.7.104 raw 0x86B950; AE id 47341 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.StartGate",
+   "rva": "0x841850",
+   "source": "RangedProbe.StartGate (1.7.104 raw 0x856750; AE id 46950 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.LeafFrame",
+   "rva": "0x5575F0",
+   "source": "RangedProbe.LeafFrame (1.7.104 raw 0x55F460; AE id 33177 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.LeafExit",
+   "rva": "0x557720",
+   "source": "RangedProbe.LeafExit (1.7.104 raw 0x55F590; AE id 33182 has no MIT-table row)"
+  },
+  {
+   "seat": "RangedProbe.LeafUpdate",
+   "rva": "0x556390",
+   "source": "RangedProbe.LeafUpdate (1.7.104 raw 0x55E200; AE id 33145 has no MIT-table row)"
   }
  ],
  "raw_pairs_1_6_1179": [

@@ -60,8 +60,8 @@ namespace apmf::moveprobe {
         constexpr std::size_t kLeafN =
             apmf::cbt::kLeaves.size() + apmf::cbt::kSearchLeaves.size() + apmf::cbt::kParamLeaves.size();
 
-        constexpr std::uint8_t kMove   = 1;   // starts a path (the plan's table 1.3)
-        constexpr std::uint8_t kAttack = 2;   // a weapon attack leaf
+        constexpr std::uint8_t kMove   = moveprobelogic::kLeafMove;
+        constexpr std::uint8_t kAttack = moveprobelogic::kLeafAttack;
 
         std::atomic<bool>        g_on{ false };
         std::atomic<std::size_t> g_watching{ 0 };
@@ -535,23 +535,12 @@ namespace apmf::moveprobe {
         for (const auto& l : apmf::cbt::kLeaves) add(l.name, l.vtbl);
         for (const auto& l : apmf::cbt::kSearchLeaves) add(l.name, l.vtbl);
         for (const auto& l : apmf::cbt::kParamLeaves) add(l.name, l.vtbl);
-        // The leaves that start a path (plan table 1.3 rows 1 to 12, 15, 16, 23) and the weapon attack leaves.
-        static constexpr std::string_view kMoves[] = {
-            "Advance", "Reposition", "Backoff", "Circle", "CircleDistant", "Fallback", "FallbackToRanged", "Surround", "Strafe",
-            "MaintainOptimalRange", "FindAttackLocation", "FindLateralAttackLocation", "FindAllyAttackLocation", "FindCover",
-            "AttackFromCover", "WaitBehindCover", "Chase", "Flank", "FlankDistant", "Stalk", "Search", "SearchCenter",
-            "SearchLocation", "SearchWander", "SearchInvestigateDoor", "Flee", "FleeToAlly", "FleeToCover", "FleeThroughDoor",
-            "Hide", "ReturnToCombatArea", "ExitWater", "DodgeThreat", "FindWeapon", "AcquireItem", "FollowPath", "PursueTarget" };
-        static constexpr std::string_view kAttacks[] = { "Attack", "AttackLow", "Bash", "SpecialAttack", "RangedAttack",
-                                                         "AttackFromCover", "BlockAttack" };
         std::uint32_t moves = 0, attacks = 0;
         for (std::uint32_t i = 0; i < k; ++i) {
-            std::string_view n = g_name[i];
-            if (constexpr std::string_view pre = "CombatBehavior"; n.starts_with(pre)) n.remove_prefix(pre.size());
-            n = n.substr(0, n.find('<'));   // the parameterised nodes: Flee<float>, AcquireItem<AcquireWeapon>, FollowPath<...>
-            if (std::ranges::find(kMoves, n) != std::end(kMoves)) { g_kind[i] |= kMove; ++moves; }
-            if (std::ranges::find(kAttacks, n) != std::end(kAttacks)) { g_kind[i] |= kAttack; ++attacks; }
-            if (n == "ReturnToCombatArea") g_rtcaIdx = i;
+            g_kind[i] = moveprobelogic::LeafKindOf(g_name[i]);   // the one list: core/MoveProbeLogic.h
+            if (g_kind[i] & kMove) ++moves;
+            if (g_kind[i] & kAttack) ++attacks;
+            if (std::string_view(g_name[i]) == "CombatBehaviorReturnToCombatArea") g_rtcaIdx = i;
         }
         // P2: one chaining vfunc seat, RTTI-checked and refused when the leaf's vtable did not verify.
         bool p2 = false;
