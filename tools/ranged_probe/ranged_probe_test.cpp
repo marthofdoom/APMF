@@ -66,6 +66,14 @@ int main() {
         CHECK(s.Feed(End::kDenied, 1000));
         CHECK(s.since[static_cast<std::size_t>(End::kDenied)] == 2);
     }
+    {   // four YES and no arrow: the line says what is left, and only then
+        CHECK(OpenText(End::kNoRelease, true, true, true, true, true)[0] != '\0');
+        CHECK(OpenText(End::kTimedOut, true, true, true, true, true)[0] == '\0');
+        for (int i = 0; i < 5; ++i) CHECK(OpenText(End::kNoRelease, i != 0, i != 1, i != 2, i != 3, i != 4)[0] == '\0');
+        // a timed-out bow that was armed again shows by its length
+        CHECK(LongText(End::kNoRelease, 10001)[0] != '\0' && LongText(End::kNoRelease, 10000)[0] == '\0');
+        CHECK(LongText(End::kNoStart, 20000)[0] == '\0');
+    }
     {   // who changed the distance
         Split s = SplitOf({ 0, 0, 0 }, { 1000, 0, 0 }, { -100, 0, 0 }, { 1000, 0, 0 }, 250);
         CHECK(s.ok && std::fabs(s.self + 100.0f) < 0.01f && std::fabs(s.foe) < 0.01f);     // he walked away

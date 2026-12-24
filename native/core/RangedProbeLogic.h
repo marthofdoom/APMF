@@ -22,7 +22,8 @@ namespace apmf::rangedprobelogic {
 
     // The leaf (AE 0x556130 enter, 0x556390 update; the same on 1.5.97 and 1.7.104): enter asks four things and starts the
     // draw, or fails; update waits for the drawn bow, then asks every 0.25 s until it may release. It releases when the combat
-    // state's byte +0x07 is set, the aim is on the foe, the yaw is within 15 degrees of him and the projectile's path is clear.
+    // state's byte +0x07 is set, the aim is on the foe, the yaw is within 15 degrees of him and the projectile's path is clear,
+    // and then the release action (6, AE 0x5565F5) is not refused: a refusal looks like a blocked path to the leaf (asks again).
     // Drawn for more than 10 s it cancels, which also clears the mark of an arrow released earlier in the same run.
     enum class End : std::uint8_t {
         kDenied,     // a Harbinger claim refused the leaf: it never ran
@@ -60,6 +61,18 @@ namespace apmf::rangedprobelogic {
         case End::kTimedOut:  return "the drawn bow RAN OUT OF TIME (10 s; an arrow of the same run before that is not seen)";
         }
         return "?";
+    }
+
+    // What the four printed values leave open for a run whose bow came to full draw and was not released.
+    constexpr const char* OpenText(End a_e, bool a_drawn, bool a_state, bool a_aim, bool a_yaw, bool a_path) {
+        if (a_e != End::kNoRelease || !a_drawn || !a_state || !a_aim || !a_yaw || !a_path) return "";
+        return "; ALL FOUR SAY YES: the release action (6) was refused, or the run ended before the next ask";
+    }
+
+    // A run longer than the leaf's own 10 s has run out of time, also when the drawn bow was armed again after the cancel (the
+    // last ask then reads 0.0 s after the full draw, and TimedOut cannot see it).
+    constexpr const char* LongText(End a_e, std::uint64_t a_runMs) {
+        return a_e == End::kNoRelease && a_runMs > 10000 ? " (OVER 10 s: it ran out of time and was armed again)" : "";
     }
 
     // At most one line per kLineMs; the ends in between are counted onto the next line.

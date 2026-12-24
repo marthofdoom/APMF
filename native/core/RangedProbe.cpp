@@ -94,6 +94,7 @@ namespace apmf::rangedprobe {
             std::uint64_t seenMs   = 0;
             std::uint32_t lastMove = kNone;   // the running movement leaf (act seen, pop not yet)
             bool          denied = false, started = false;   // the RangedAttack run in progress
+            std::uint64_t shotMs = 0;                       // its start
             ShotLines     lines{};
             // The [hold] window.
             bool                        hasPos = false;
@@ -154,7 +155,7 @@ namespace apmf::rangedprobe {
             return f ? f->As<RE::TESObjectWEAP>() : nullptr;
         }
 
-        void NoShotLine(RE::Actor* a_actor, const void* a_cc, void* a_thread, End a_end, const ShotLines& a_l, const Frame& a_f) {
+        void NoShotLine(RE::Actor* a_actor, const void* a_cc, void* a_thread, End a_end, const ShotLines& a_l, const Frame& a_f, std::uint64_t a_runMs) {
             const auto        foe  = a_actor->GetActorRuntimeData().currentCombatTarget.get();
             const auto*       weap = WeaponInHand(a_actor);
             const std::string head = fmt::format(
@@ -190,28 +191,35 @@ namespace apmf::rangedprobe {
             }
             const char* why = "";
             std::string aim, path = "not read";
+            bool        aimOk = false, yawOk = false, pathOk = false;
             if (const auto* a = AimOf(a_thread, why)) {
                 const P3    at{ At<float>(a, 0x5C), At<float>(a, 0x60), At<float>(a, 0x64) }, hit{ At<float>(a, 0x74), At<float>(a, 0x78), At<float>(a, 0x7C) };
                 const float miss = Dist(at, hit), tol = extent + At<float>(a, 0x9C);
-                aim = fmt::format("{} (the computed impact is {:.0f} from the point aimed at, allowed {:.0f})", miss < tol ? "YES" : "NO", miss, tol);
+                aimOk = miss < tol;
+                aim = fmt::format("{} (the computed impact is {:.0f} from the point aimed at, allowed {:.0f})", aimOk ? "YES" : "NO", miss, tol);
                 const auto  flags = At<std::uint32_t>(a, 0x3C);
                 const float since = At<float>(a, 0xB0);
                 const auto  p     = PathOf(flags, since);
+                const float yaw   = HeadingOff({ At<float>(a, 0x18), At<float>(a, 0x1C), At<float>(a, 0x20) }, at, At<float>(a, 0x58));
+                yawOk             = yaw <= kHeadingMax;
+                pathOk            = p != Path::kBlocked;
                 path = fmt::format("{}; yaw {:.0f} degrees off (allowed {:.0f}); aim flags 0x{:X}",
                                    p == Path::kSkipped ? std::string("not tested by this controller")
                                    : p == Path::kClear ? std::string("clear at its last test, or not tested yet")
                                    : a_f.ok            ? fmt::format("BLOCKED for {:.1f} s at the last ask", a_f.lastAsk - since)
                                                        : std::string("BLOCKED"),
-                                   HeadingOff({ At<float>(a, 0x18), At<float>(a, 0x1C), At<float>(a, 0x20) }, at, At<float>(a, 0x58)), kHeadingMax, flags);
+                                   yaw, kHeadingMax, flags);
             } else {
                 aim = why;
             }
             const auto* state = At<const void*>(a_cc, 0x08);
             const std::string gate = state ? fmt::format("combat state +07={} (0 = no release) +0A={}", At<std::uint8_t>(state, 0x07), At<std::uint8_t>(state, 0x0A))
                                            : std::string("no combat state");
-            const std::string draw = !a_f.ok                  ? "the leaf's frame not found"
+            const std::string drawn = !a_f.ok                 ? "the leaf's frame not found"
                                      : a_f.drawnAt == kNever ? std::string("the bow never came to full draw")
                                                               : fmt::format("last ask {:.1f} s after the full draw", a_f.lastAsk - a_f.drawnAt);
+            const std::string draw = fmt::format("{}, the run lasted {:.1f} s{}{}", drawn, static_cast<float>(a_runMs) / 1000.0f, LongText(a_end, a_runMs),
+                                                 OpenText(a_end, a_f.ok && a_f.drawnAt != kNever, state && At<std::uint8_t>(state, 0x07) != 0, aimOk, yawOk, pathOk));
             const auto* style = apmf::combatstyle::EngineStyleOf(a_actor);   // the engine asks it on this thread too
             std::string arrow = "no arrow";
             if (const auto* ammo = a_actor->GetCurrentAmmo(); ammo && ammo->GetFormType() == RE::FormType::Ammo)
@@ -283,6 +291,7 @@ namespace apmf::rangedprobe {
         if (shot) {
             r->denied  = a_denied;
             r->started = !a_denied && !back;
+            r->shotMs  = r->seenMs;
         } else if (!a_denied) {
             r->lastMove = it->second;
         }
@@ -312,8 +321,9 @@ namespace apmf::rangedprobe {
             if (const auto* a = AimOf(a_thread, why)) released = (At<std::uint32_t>(a, 0x3C) & 0x40) != 0;
             frame = FrameOf(a_thread);
         }
-        ShotLines due{};
-        End       end = End::kReleased;
+        ShotLines     due{};
+        End           end   = End::kReleased;
+        std::uint64_t runMs = 0;
         {
             std::scoped_lock lk(g_mx);
             Rec* r = RecOf(a_actor, now, false);
@@ -321,10 +331,11 @@ namespace apmf::rangedprobe {
             end = EndOf(r->denied, r->started, released, TimedOut(frame));
             ++r->ends[static_cast<std::size_t>(end)];
             if (!r->lines.Feed(end, now)) return;
-            due = r->lines;
+            due   = r->lines;
+            runMs = now - r->shotMs;
             r->lines.Printed();
         }
-        NoShotLine(actor.get(), cc, a_thread, end, due, frame);
+        NoShotLine(actor.get(), cc, a_thread, end, due, frame, runMs);
     }
 
     void Sample(RE::FormID a_id, RE::Actor* a_actor, const RE::NiPoint3& a_foe, bool a_sameSpace) {

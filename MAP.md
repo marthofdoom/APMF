@@ -2425,9 +2425,10 @@ of a follower with a bow or crossbow in hand (conjured or not, claimed or not): 
 computed impact within the actor's extent plus a tolerance of the point aimed at, AE 0x7F6D40), does the draw start. A NO fails it at once. Its
 update (AE 0x556390), once the bow is drawn, asks four things every 0.25 s and releases when all say YES: the combat state's byte +0x07 (0 = no),
 the aim on target, the yaw within 15 degrees of the foe, and the projectile's PATH clear (the last two in the aim's slot 0x07, AE 0x7F6DA0). The line
-prints all four. The path test writes, so the probe never calls it: it reads the answer the aim keeps (clear, or blocked for how long). After 10 s with
+prints all four. A fifth can still say no: the release action itself (6, AE 0x5565F5), which other DLLs and ch.7's swing-chain seat may refuse; the line
+then reads `ALL FOUR SAY YES`. The path test writes, so the probe never calls it: it reads the answer the aim keeps (clear, or blocked for how long). After 10 s with
 a drawn bow the leaf cancels, which also clears the mark of an arrow released earlier: that end is its own word (RAN OUT OF TIME), read from the leaf's
-frame. No distance test is in the leaf: the ranges of (1) act where the leaf is CHOSEN, and the path test grows harder with the distance.
+frame; a bow armed again after it shows as a run `OVER 10 s`. No distance test is in the leaf: the ranges of (1) act where the leaf is CHOSEN, and the path test grows harder with the distance.
 **Seats:** none of its own. `NoteAct` / `NotePop` from ch.7's `ActThunk` / `PopThunk` (after the act, before the pop), `Sample` / `WindowText` from the
 `[hold]` poll. Rows `RangedProbe.*` prove the offsets; a failed one gives `not verified on this build`, never a read.
 **To add a value:** one read in `NoShotLine`, its offset in the file's head comment and the layout fact in `spec.json`. **To add a mover or an attack

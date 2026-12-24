@@ -45,7 +45,9 @@ Passive, default 0, for the next field run. No seat of its own. MAP.md "RangedPr
 = the arrow would fall short or wide; `aim on the foe: YES` with a refusal = he may not attack at that moment. No NO SHOT line at a far distance and no
 arrow = the leaf is not chosen there, then compare the distance with `+1A0` / `+1A4` on the lines before. The `[hold]` line says who carried him away.
 **When he drew and did not shoot**, the same line holds the four things a release needs, the first that says no is the reason: `combat state +07=0`; `aim on
-the foe: NO`; `yaw <n> degrees off` above 15; `path to the foe: BLOCKED for <s>` (the arrow's path, tested along its flight). `RAN OUT OF TIME` = 10 s with a drawn bow.
+the foe: NO`; `yaw <n> degrees off` above 15; `path to the foe: BLOCKED for <s>` (the arrow's path, tested along its flight). `RAN OUT OF TIME` = 10 s with a drawn bow, also a run
+`OVER 10 s`. `ALL FOUR SAY YES` = the release action itself was refused (another DLL or our swing-chain seat), or the run ended too early. Believe a
+value only when it repeats: they are read at the end of the run.
 
 ## HEAD OF WORK 2026-12-22 -- THE SWING CHAIN AND THE SNEAK THAT HIDES, branch `feat/chain-sneak`, NOT field run
 Agentlog `_agentlogs/apmf/chain-sneak.md`. No ABI change, no co-save change.
