@@ -56,10 +56,10 @@ namespace apmf::outfitseat {
 
         std::mutex               g_mx;     // LEAF: no lookup, no engine call, no log under it
         Table                    g_owed;   // g_mx
-        std::atomic<std::size_t> g_owedCount{ 0 };   // g_owed.Size(), stored under g_mx; Poll's relaxed gate
+        std::atomic<std::size_t> g_owedCount{ 0 };   // g_owed.Size(), stored under g_mx; the gate of every reader
 
-        // Since the game started. held = replayed + merged + dropped + reset + pending.
-        std::atomic<std::uint64_t> g_held{ 0 }, g_replayed{ 0 }, g_merged{ 0 }, g_dropped{ 0 }, g_reset{ 0 };
+        // Since the game started. held = replayed + merged + superseded + dropped + reset + pending.
+        std::atomic<std::uint64_t> g_held{ 0 }, g_replayed{ 0 }, g_merged{ 0 }, g_superseded{ 0 }, g_dropped{ 0 }, g_reset{ 0 };
         std::atomic<std::uint64_t> g_passedCaller{ 0 }, g_refusedFull{ 0 }, g_threw{ 0 };
 
         constexpr std::uint32_t kLinesPerOwed = 20;      // HELD lines of one owed call; the rest is counted on its REPLAYED line
@@ -79,14 +79,30 @@ namespace apmf::outfitseat {
             return fmt::format("{} ({}+0x{:X})", kCallers[a_i].name, se ? s.idSE : s.idAE, se ? s.offSE : s.offAE);
         }
 
-        // THE reader of "a conjured weapon is on its way": a live DRIVING cast claim whose spell has a bound weapon
-        // (the live case of equipgate::ProductAdmission, asked about the spell alone). Copy-out first, then the cache.
-        bool ConjureInFlight(RE::FormID a_actor, apmf::CastSeatClaim* a_out = nullptr) {
+        // Both hands: the object and the spell being cast. The caster slots, never GetMagicCaster (it ALLOCATES on a null slot;
+        // core/CastSeats.cpp CastingHandWhere, which also asserts the two offsets).
+        Hands HandsOf(RE::Actor* a_actor) {
+            Hands       h{};
+            const auto& mc = a_actor->GetActorRuntimeData().magicCasters;
+            for (int i = 0; i < 2; ++i) {
+                if (const auto* f = a_actor->GetEquippedObject(/*left*/ i == 0)) h.object[i] = f->GetFormID();
+                const auto src = i == 0 ? RE::MagicSystem::CastingSource::kLeftHand : RE::MagicSystem::CastingSource::kRightHand;
+                if (const auto* c = mc[static_cast<std::size_t>(src)]; c && c->currentSpell) h.casting[i] = c->currentSpell->GetFormID();
+            }
+            return h;
+        }
+
+        // THE reader of "a conjured weapon is on its way" (the rule: OutfitHold.h OnItsWay): a live DRIVING cast claim whose spell
+        // has a bound weapon and is in a hand or being cast. Copy-out first, then the hands and the cache.
+        bool ConjureInFlight(RE::Actor* a_actor, apmf::CastSeatClaim* a_out = nullptr) {
             apmf::CastSeatClaim claims[8];
-            const std::size_t   n = apmf::ControlMap::Get().LiveCastClaims(a_actor, claims, std::size(claims));
+            const std::size_t   n = apmf::ControlMap::Get().LiveCastClaims(a_actor->GetFormID(), claims, std::size(claims));
+            if (n == 0) return false;
+            const Hands h = HandsOf(a_actor);
             for (std::size_t i = 0; i < n; ++i) {
-                if (!apmf::equipgate::HasWeaponProduct(claims[i].spell)) continue;
-                if (a_out) *a_out = claims[i];
+                const auto& c = claims[i];
+                if (!OnItsWay(apmf::equipgate::HasWeaponProduct(c.spell), c.proxy ? c.proxy : c.spell, h)) continue;
+                if (a_out) *a_out = c;
                 return true;
             }
             return false;
@@ -104,7 +120,7 @@ namespace apmf::outfitseat {
                 return "product (left the hand meanwhile)";
             }
             apmf::CastSeatClaim c{};
-            return ConjureInFlight(id, &c) ? fmt::format("being conjured by spell 0x{} h={}", apmf::log::Hex(c.spell), c.handle)
+            return ConjureInFlight(a_actor, &c) ? fmt::format("being conjured by spell 0x{} h={}", apmf::log::Hex(c.spell), c.handle)
                                            : std::string("being conjured (the claim ended meanwhile)");
         }
 
@@ -117,18 +133,22 @@ namespace apmf::outfitseat {
             // Nothing may unwind into the engine, and a throw never holds (the degrade direction).
             try {
                 auto* actor = a_ref && a_npc && !a_ref->IsPlayerRef() ? a_ref->As<RE::Actor>() : nullptr;
-                if (actor && apmf::handblock::Enabled()) {
+                if (actor) {
                     const RE::FormID  id     = actor->GetFormID();
                     const std::size_t caller = CallerOf(ret);
-                    const bool        pass   = Decide(caller, false, false) == Verdict::kPassCaller;
-                    const bool        held   = !pass && apmf::equipgate::HoldsProduct(actor);
-                    const Verdict     v      = Decide(caller, held, !pass && !held && ConjureInFlight(id));
-                    if (v == Verdict::kPassCaller) g_passedCaller.fetch_add(1, std::memory_order_relaxed);
-                    if (Holds(v)) {
-                        Owed o{};
-                        o.actor   = id;
-                        o.npc     = a_npc->GetFormID();
-                        o.handle  = actor->CreateRefHandle().native_handle();
+                    Verdict           v      = Verdict::kPass;
+                    if (apmf::handblock::Enabled()) {
+                        const bool pass = Decide(caller, false, false) == Verdict::kPassCaller;
+                        const bool held = !pass && apmf::equipgate::HoldsProduct(actor);
+                        v               = Decide(caller, held, !pass && !held && ConjureInFlight(actor));
+                        if (pass) g_passedCaller.fetch_add(1, std::memory_order_relaxed);
+                    }
+                    // A call that runs now also answers for an older one still owed (Table::Enter), so it is asked while any is owed.
+                    if (Holds(v) || g_owedCount.load(std::memory_order_acquire) != 0) {
+                        Owed  o{}, old{};
+                        Entry e = Entry::kRuns;
+                        o.actor = id;
+                        if (Holds(v)) o.handle = actor->CreateRefHandle().native_handle();
                         o.args[0] = a_3;
                         o.args[1] = a_4;
                         o.args[2] = a_5;
@@ -138,7 +158,8 @@ namespace apmf::outfitseat {
                         o.sinceMs = apmf::clock::MonotonicMs();
                         {
                             std::scoped_lock lk(g_mx);
-                            hold = g_owed.Record(o);
+                            e    = g_owed.Enter(v, o, old);
+                            hold = e == Entry::kWaits;
                             g_owedCount.store(g_owed.Size(), std::memory_order_release);
                         }
                         if (hold) {
@@ -150,7 +171,13 @@ namespace apmf::outfitseat {
                                              apmf::log::Hex(id), CallerText(caller), ProductText(actor, v), a_3, a_4, a_5, a_6,
                                              actor->GetName() ? actor->GetName() : "?", apmf::hook::OnMainThread() ? "main" : "worker",
                                              o.merged ? fmt::format(" (replaces the owed one, {} so far)", o.merged) : std::string());
-                        } else if (g_refusedFull.fetch_add(1, std::memory_order_relaxed) == 0) {
+                        } else if (e == Entry::kRunsNewest) {
+                            g_superseded.fetch_add(1, std::memory_order_relaxed);
+                            spdlog::info("[outfit seat] SUPERSEDED 0x{}: the outfit change owed for {} ms (caller={}) is not made any more, the "
+                                         "engine's newer one (caller={}, args={:d},{:d},{:d},{:d}) runs now and answers for both.",
+                                         apmf::log::Hex(id), o.sinceMs - old.sinceMs, CallerText(old.caller), CallerText(caller), a_3, a_4, a_5,
+                                         a_6);
+                        } else if (e == Entry::kRunsFull && g_refusedFull.fetch_add(1, std::memory_order_relaxed) == 0) {
                             spdlog::error("[outfit seat] the table of owed outfit changes is full ({} actors): this one runs now and may "
                                           "end the conjured weapon of 0x{}. Logged once.",
                                           Table::kMax, apmf::log::Hex(id));
@@ -162,9 +189,9 @@ namespace apmf::outfitseat {
             if (!hold) orig(a_npc, a_ref, a_3, a_4, a_5, a_6);
         }
 
-        bool TakeOwed(RE::FormID a_actor, Owed& a_out) {
+        bool TakeOwed(const Owed& a_seen, Owed& a_out) {
             std::scoped_lock lk(g_mx);
-            const bool       took = g_owed.Take(a_actor, a_out);
+            const bool       took = g_owed.Take(a_seen, a_out);
             g_owedCount.store(g_owed.Size(), std::memory_order_release);
             return took;
         }
@@ -175,19 +202,19 @@ namespace apmf::outfitseat {
                          apmf::log::Hex(a_o.actor), CallerText(a_o.caller), apmf::clock::MonotonicMs() - a_o.sinceMs, a_why);
         }
 
-        // MAIN. One owed call: look, then leave it, drop it or make it.
-        void Serve(const Owed& a_seen) {
+        // One owed call: look, then leave it, drop it or make it. `a_self`: the actor whose own update this is (kOwnUpdate), else null.
+        void Serve(const Owed& a_seen, Seat a_seat, const RE::Actor* a_self = nullptr) {
             const auto ptr   = RE::Actor::LookupByHandle(a_seen.handle);
             auto*      actor = ptr.get();
             Look       l{};
-            l.resolves = actor && actor->GetFormID() == a_seen.actor && !actor->IsDeleted();
-            if (l.resolves) {
-                l.dead    = actor->IsDead();
+            l.resolves = actor && actor->GetFormID() == a_seen.actor && !actor->IsDeleted() && (!a_self || a_self == actor);
+            if (l.resolves) l.dead = actor->IsDead();
+            if (l.resolves && !l.dead && a_seat != Seat::kPump) {
                 l.loaded  = actor->Is3DLoaded() && actor->GetActorRuntimeData().currentProcess != nullptr;
                 l.held    = apmf::equipgate::HoldsProduct(actor);   // before g_mx (it takes the grant lock)
-                l.casting = !l.held && ConjureInFlight(a_seen.actor);
+                l.casting = !l.held && ConjureInFlight(actor);
             }
-            const Fate fate = Due(l);
+            const Fate fate = Due(l, a_seat);
             if (fate == Fate::kWait) {
                 if (l.held && !a_seen.sawHeld) {
                     std::scoped_lock lk(g_mx);
@@ -196,16 +223,17 @@ namespace apmf::outfitseat {
                 return;
             }
             Owed o{};
-            if (!TakeOwed(a_seen.actor, o)) return;   // the newest call, if a worker replaced the one just looked at
+            if (!TakeOwed(a_seen, o)) return;   // replaced or superseded since the look: the newer call gets its own look
             if (fate == Fate::kDropGone) { DropLine(o, "the actor is gone (deleted or its handle no longer resolves)"); return; }
             if (fate == Fate::kDropDead) { DropLine(o, "the actor is dead"); return; }
-            auto* npc = RE::TESForm::LookupByID<RE::TESNPC>(o.npc);
-            if (!npc) { DropLine(o, "the NPC record of the call no longer exists"); return; }
+            auto* npc = actor->GetActorBase();   // what every caller passes: the base he has NOW
+            if (!npc) { DropLine(o, "the actor has no NPC record"); return; }
             g_replayed.fetch_add(1, std::memory_order_relaxed);
-            spdlog::info("[outfit seat] REPLAYED 0x{} after {} ms ({}) caller={} args={:d},{:d},{:d},{:d} '{}'{}.",
+            spdlog::info("[outfit seat] REPLAYED 0x{} after {} ms ({}) caller={} args={:d},{:d},{:d},{:d} '{}' at {}{}.",
                          apmf::log::Hex(o.actor), apmf::clock::MonotonicMs() - o.sinceMs,
                          o.sawHeld ? "product left the hand" : "the cast ended without a product", CallerText(o.caller), o.args[0],
                          o.args[1], o.args[2], o.args[3], actor->GetName() ? actor->GetName() : "?",
+                         a_seat == Seat::kSave ? "a save" : "his own update",
                          o.merged ? fmt::format(", standing for {} owed calls", o.merged + 1) : std::string());
             // The verified routine itself, not the thunk: Due has just asked the thunk's own question.
             g_orig.load(std::memory_order_acquire)(npc, actor, o.args[0], o.args[1], o.args[2], o.args[3]);
@@ -222,7 +250,7 @@ namespace apmf::outfitseat {
         }
 
         // MAIN. Never throws. Returns how many owed calls stay.
-        std::size_t ServeAll() noexcept {
+        std::size_t ServeAll(Seat a_seat) noexcept {
             if (g_owedCount.load(std::memory_order_acquire) == 0) return 0;
             std::vector<Owed> all;
             try {
@@ -233,7 +261,7 @@ namespace apmf::outfitseat {
             }
             for (const auto& o : all) {   // one actor's failure costs no other actor his change
                 try {
-                    Serve(o);
+                    Serve(o, a_seat);
                 } catch (...) {
                     Threw(o.actor);
                 }
@@ -242,24 +270,40 @@ namespace apmf::outfitseat {
         }
     }  // namespace
 
+    void OnActorUpdate(RE::Actor* a_actor) noexcept {
+        if (g_owedCount.load(std::memory_order_acquire) == 0 || !a_actor) return;
+        const RE::FormID id = a_actor->GetFormID();
+        try {
+            Owed seen{};
+            {
+                std::scoped_lock lk(g_mx);
+                if (!g_owed.Find(id, seen)) return;
+            }
+            Serve(seen, Seat::kOwnUpdate, a_actor);
+        } catch (...) {
+            Threw(id);
+        }
+    }
+
     void Poll() {
         if (g_sites.load(std::memory_order_relaxed) == 0) return;
-        const std::size_t pending = ServeAll();
+        const std::size_t pending = ServeAll(Seat::kPump);
         const auto        now     = apmf::clock::MonotonicMs();
         if (now - g_lastBeatMs < kHeartbeatMs) return;
         g_lastBeatMs = now;
-        spdlog::info("[outfit seat] sites {}/{}, held {}, replayed {}, dropped {}, pending {} (merged into a newer one {}, forgotten at a "
-                     "load {}, passed for the game's own load {}). Since the game started.",
+        spdlog::info("[outfit seat] sites {}/{}, held {}, replayed {}, dropped {}, pending {} (merged into a newer one {}, answered by "
+                     "a newer one that ran {}, forgotten at a load {}, passed because of the caller {}). Since the game started.",
                      g_sites.load(std::memory_order_relaxed), kCallerCount, g_held.load(std::memory_order_relaxed),
                      g_replayed.load(std::memory_order_relaxed), g_dropped.load(std::memory_order_relaxed), pending,
-                     g_merged.load(std::memory_order_relaxed), g_reset.load(std::memory_order_relaxed),
+                     g_merged.load(std::memory_order_relaxed), g_superseded.load(std::memory_order_relaxed), g_reset.load(std::memory_order_relaxed),
                      g_passedCaller.load(std::memory_order_relaxed));
     }
 
     void BeforeSave() {
-        if (const std::size_t left = ServeAll(); left != 0)
+        if (const std::size_t left = ServeAll(Seat::kSave); left != 0)
             spdlog::info("[outfit seat] kSaveGame: {} owed outfit change(s) still wait for a conjured weapon (or for their actor to load). "
-                         "They are made later in this game and are not part of the save.",
+                         "They are made later in this game and are not part of the save: after a load of it the actor wears what he wears now "
+                         "until the engine dresses him again.",
                          left);
     }
 

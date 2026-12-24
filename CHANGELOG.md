@@ -1,6 +1,6 @@
 ## Unreleased -- A conjured weapon is not taken away by the follower's own outfit
 
-- **The bow stays.** A moment after a follower conjured a bow or a blade, the game put his outfit back on. That empties both hands first, and a conjured weapon that leaves the hand is gone. Harbinger now lets that outfit change wait until the conjured weapon has ended, and then does it once. Nothing is skipped: a piece of armor added meanwhile is put on afterwards. Only for a weapon conjured by a cast a mod asked for. Off together with `[HandBlock] bHandClaimBlocksEquip=0`.
+- **The bow stays.** A moment after a follower conjured a bow or a blade, the game put his outfit back on. That empties both hands first, and a conjured weapon that leaves the hand is gone. Harbinger now lets that outfit change wait until the conjured weapon has ended, and then does it once. A piece of armor added meanwhile is put on afterwards. A change that still waits is not part of a save: after loading it he wears what he wore, until the game dresses him again. A full inventory reset is never delayed. Only for a weapon conjured by a cast a mod asked for. Off together with `[HandBlock] bHandClaimBlocksEquip=0`.
 - **Not field run yet.** No ABI change.
 
 ## Unreleased -- An archer keeps shooting, and a refused staff is left alone
@@ -13,7 +13,7 @@
 
 ## Unreleased -- A probe for archers who do not shoot (test switch, off)
 
-- **A new test switch, `[Probe] bRangedShot`, off.** It logs why an archer in range does not shoot, and which movement carried him away from his foe. It changes nothing in the game.
+- **A new test switch, `[Probe] bRangedShot`, off.** It logs why an archer in range does not shoot (his aim, the way he faces, whether something blocks the arrow's path, whether the fight allows it), and which movement carried him away from his foe. It changes nothing in the game.
 
 ## Unreleased (0.21.0) -- A conjured bow stays in hand, a charge is not broken by a swing, and the attack mix holds from the first swing
 

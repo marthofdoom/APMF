@@ -22,7 +22,7 @@
 
 namespace apmf::VerifiedAddresses
 {
-	// 1.6.1170.0: 339 rows
+	// 1.6.1170.0: 345 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_6_1170[] = {
 		{ 207886, 0x18A5558, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x18A5FE8, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -363,9 +363,15 @@ namespace apmf::VerifiedAddresses
 		{ 40088, 0x71E630, 0x6A0, 1, { 0xE8 }, "OutfitSeat.Site.10" },
 		{ 22405, 0x3581D0, 0x1E7, 1, { 0xE8 }, "OutfitSeat.Site.11" },
 		{ 35498, 0x600590, 0x77, 1, { 0xE8 }, "OutfitSeat.Site.12" },
+		{ 44386, 0x7F6DA0, 0x0, 0, {  }, "RangedProbe.PathTest" },
+		{ 47341, 0x856780, 0x0, 0, {  }, "RangedProbe.Heading" },
+		{ 46950, 0x841850, 0x0, 0, {  }, "RangedProbe.StartGate" },
+		{ 33177, 0x5575F0, 0x0, 0, {  }, "RangedProbe.LeafFrame" },
+		{ 33182, 0x557720, 0x0, 0, {  }, "RangedProbe.LeafExit" },
+		{ 33145, 0x556390, 0x0, 0, {  }, "RangedProbe.LeafUpdate" },
 	};
 
-	// 1.5.97.0: 338 rows
+	// 1.5.97.0: 344 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_5_97[] = {
 		{ 261397, 0x165DA40, 0x0, 0, {  }, "Character" },
 		{ 261402, 0x165E4D0, 0x0, 0, {  }, "Character.ActorValueOwner.SE" },
@@ -705,10 +711,16 @@ namespace apmf::VerifiedAddresses
 		{ 39021, 0x68A7A0, 0x62F, 1, { 0xE8 }, "OutfitSeat.Site.10" },
 		{ 21923, 0x3017F0, 0x1E7, 1, { 0xE8 }, "OutfitSeat.Site.11" },
 		{ 34576, 0x577B80, 0x77, 1, { 0xE8 }, "OutfitSeat.Site.12" },
+		{ 43164, 0x75C950, 0x0, 0, {  }, "RangedProbe.PathTest" },
+		{ 46077, 0x7BF5E0, 0x0, 0, {  }, "RangedProbe.Heading" },
+		{ 45653, 0x7AA8F0, 0x0, 0, {  }, "RangedProbe.StartGate" },
+		{ 32405, 0x4FB550, 0x0, 0, {  }, "RangedProbe.LeafFrame" },
+		{ 32437, 0x4FC020, 0x0, 0, {  }, "RangedProbe.LeafExit" },
+		{ 32394, 0x4FAB50, 0x0, 0, {  }, "RangedProbe.LeafUpdate" },
 	};
 
-	// 1.7.104.0: 339 rows
-	// 104 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
+	// 1.7.104.0: 345 rows
+	// 110 NOT VERIFIED on 1.7.104.0, deliberately absent from this table (the seat is refused):
 	//   Character.ActorValueOwner.SE (1.6.1170 id -): no 1.6.1170 (AE) id: the 1.7.104 map is keyed by AE id (1.5.97-only seat)
 	//   ActionGate.Hold.ParallelDataPush (1.6.1170 id 47532): id 47532 is not in the idmap
 	//   TargetPin.CombatController.SetTarget (1.6.1170 id 33235): id 33235 is not in the idmap
@@ -813,6 +825,12 @@ namespace apmf::VerifiedAddresses
 	//   OutfitSeat.Site.10 (1.6.1170 id 40088): id 40088 is not in the idmap
 	//   OutfitSeat.Site.11 (1.6.1170 id 22405): id 22405 is not in the idmap
 	//   OutfitSeat.Site.12 (1.6.1170 id 35498): id 35498 is not in the idmap
+	//   RangedProbe.PathTest (1.6.1170 id 44386): id 44386 is not in the idmap
+	//   RangedProbe.Heading (1.6.1170 id 47341): id 47341 is not in the idmap
+	//   RangedProbe.StartGate (1.6.1170 id 46950): id 46950 is not in the idmap
+	//   RangedProbe.LeafFrame (1.6.1170 id 33177): id 33177 is not in the idmap
+	//   RangedProbe.LeafExit (1.6.1170 id 33182): id 33182 is not in the idmap
+	//   RangedProbe.LeafUpdate (1.6.1170 id 33145): id 33145 is not in the idmap
 	inline constexpr REL::SelfCheck::Row kRows_1_7_104[] = {
 		{ 207886, 0x1923258, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x1923CE8, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -1153,9 +1171,15 @@ namespace apmf::VerifiedAddresses
 		{ 0, 0x731840, 0x0, 0, {  }, "OutfitSeat.Site.10.1_7_104" },
 		{ 0, 0x35EA17, 0x0, 0, {  }, "OutfitSeat.Site.11.1_7_104" },
 		{ 0, 0x612F97, 0x0, 0, {  }, "OutfitSeat.Site.12.1_7_104" },
+		{ 0, 0x80BAD0, 0x0, 0, {  }, "RangedProbe.PathTest" },
+		{ 0, 0x86B950, 0x0, 0, {  }, "RangedProbe.Heading" },
+		{ 0, 0x856750, 0x0, 0, {  }, "RangedProbe.StartGate" },
+		{ 0, 0x55F460, 0x0, 0, {  }, "RangedProbe.LeafFrame" },
+		{ 0, 0x55F590, 0x0, 0, {  }, "RangedProbe.LeafExit" },
+		{ 0, 0x55E200, 0x0, 0, {  }, "RangedProbe.LeafUpdate" },
 	};
 
-	// 1.6.1179.0: 339 rows
+	// 1.6.1179.0: 345 rows
 	inline constexpr REL::SelfCheck::Row kRows_1_6_1179[] = {
 		{ 207886, 0x18A6908, 0x0, 0, {  }, "Character" },
 		{ 207896, 0x18A7398, 0x0, 0, {  }, "Character.ActorValueOwner" },
@@ -1496,6 +1520,12 @@ namespace apmf::VerifiedAddresses
 		{ 40088, 0x720860, 0x6A0, 1, { 0xE8 }, "OutfitSeat.Site.10" },
 		{ 22405, 0x358000, 0x1E7, 1, { 0xE8 }, "OutfitSeat.Site.11" },
 		{ 35498, 0x6027F0, 0x77, 1, { 0xE8 }, "OutfitSeat.Site.12" },
+		{ 44386, 0x7F8FD0, 0x0, 0, {  }, "RangedProbe.PathTest" },
+		{ 47341, 0x8589B0, 0x0, 0, {  }, "RangedProbe.Heading" },
+		{ 46950, 0x843A80, 0x0, 0, {  }, "RangedProbe.StartGate" },
+		{ 33177, 0x557730, 0x0, 0, {  }, "RangedProbe.LeafFrame" },
+		{ 33182, 0x557860, 0x0, 0, {  }, "RangedProbe.LeafExit" },
+		{ 33145, 0x5564D0, 0x0, 0, {  }, "RangedProbe.LeafUpdate" },
 	};
 
 	inline constexpr REL::SelfCheck::Table kTables[] = {

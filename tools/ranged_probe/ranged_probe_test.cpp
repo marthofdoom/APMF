@@ -13,10 +13,36 @@ static int g_fail = 0;
 
 int main() {
     // how a run ended
-    for (int m = 0; m < 8; ++m) {
-        const bool denied = m & 1, started = m & 2, released = m & 4;
-        const End  e = EndOf(denied, started, released);
-        CHECK(e == (denied ? End::kDenied : !started ? End::kNoStart : released ? End::kReleased : End::kNoRelease));
+    for (int m = 0; m < 16; ++m) {
+        const bool denied = m & 1, started = m & 2, released = m & 4, timedOut = m & 8;
+        const End  e = EndOf(denied, started, released, timedOut);
+        CHECK(e == (denied ? End::kDenied : !started ? End::kNoStart : released ? End::kReleased : timedOut ? End::kTimedOut : End::kNoRelease));
+        CHECK(static_cast<std::size_t>(e) < kEnds);
+        CHECK(EndText(e)[0] != '?');
+    }
+    {   // the leaf's own 10 s: its frame says nothing is waited for although the bow was drawn
+        CHECK(TimedOut({ 50.0f, 0.0f, 40.0f, true }));
+        CHECK(!TimedOut({ 50.0f, 0.25f, 40.0f, true }));    // still asking when something else ended the run
+        CHECK(!TimedOut({ 0.0f, 0.0f, kNever, true }));     // never drawn
+        CHECK(!TimedOut({ 50.0f, 0.0f, 40.0f, false }));    // not read
+        CHECK(!TimedOut(Frame{}));
+        // an arrow, then the time ran out (the cancel cleared the release mark): not "never released"
+        CHECK(EndOf(false, true, false, TimedOut({ 50.0f, 0.0f, 40.0f, true })) == End::kTimedOut);
+    }
+    {   // the aim controller's memory of its last path test
+        CHECK(PathOf(0x000, kNever) == Path::kClear);
+        CHECK(PathOf(0x000, 0.0f) == Path::kBlocked);
+        CHECK(PathOf(0x120, 812.5f) == Path::kBlocked);
+        CHECK(PathOf(0x200, 812.5f) == Path::kSkipped);
+        CHECK(PathOf(0x240, kNever) == Path::kSkipped);
+    }
+    {   // the yaw: 0 = north (+y), clockwise, the short way round
+        const float deg = 3.14159265f / 180.0f;
+        CHECK(std::fabs(HeadingOff({ 0, 0, 0 }, { 0, 100, 0 }, 0.0f)) < 0.01f);
+        CHECK(std::fabs(HeadingOff({ 0, 0, 0 }, { 100, 0, 50 }, 0.0f) - 90.0f) < 0.01f);
+        CHECK(std::fabs(HeadingOff({ 0, 0, 0 }, { 100, 0, 0 }, 90.0f * deg)) < 0.01f);
+        CHECK(std::fabs(HeadingOff({ 5, 5, 0 }, { 5, 105, 0 }, 350.0f * deg) - 10.0f) < 0.01f);
+        CHECK(kHeadingMax == 15.0f);
     }
     {   // an actor whose leaf is refused every 125 ms for a minute: at most one line a second, every end counted once
         ShotLines     s;
@@ -48,6 +74,7 @@ int main() {
         s = SplitOf({ 0, 0, 0 }, { 1000, 0, 0 }, { 50, 0, 0 }, { 1200, 0, 0 }, 250);
         CHECK(s.ok && std::fabs(s.foe + s.self + 150.0f) < 0.01f && s.self > 0.0f);        // the parts add up
         CHECK(!SplitOf({ 0, 0, 0 }, { 1000, 0, 0 }, { 900, 0, 0 }, { 1000, 0, 0 }, 250).ok);   // a teleport
+        CHECK(!SplitOf({ 0, 0, 0 }, { 1000, 0, 0 }, { 0, 0, 0 }, { 1900, 0, 0 }, 250).ok);     // the foe's teleport
         CHECK(!SplitOf({ 0, 0, 0 }, { 1000, 0, 0 }, { 0, 0, 0 }, { 1000, 0, 0 }, 5000).ok);    // a gap
         Moved m;
         m.Add(-30.0f); m.Add(10.0f); m.Add(-5.0f);

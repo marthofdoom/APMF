@@ -10,7 +10,7 @@ nothing when one does not. At startup `REL::SelfCheck::Run` repeats the comparis
 game actually loaded. A row that fails refuses THAT seat by name in the log; the expected RVA is never
 used in place of the library's answer.
 
-Offline result of this generation: 1.6.1170.0 339/339 verified, 0 refused, 1.5.97.0 338/338 verified, 0 refused, 1.6.1179.0 339/339 verified, 0 refused.
+Offline result of this generation: 1.6.1170.0 345/345 verified, 0 refused, 1.5.97.0 344/344 verified, 0 refused, 1.6.1179.0 345/345 verified, 0 refused.
 
 1.6.1179.0 is the GOG build. Its rows are the 1.6.1170 seats (same ids), each derived again from the 1.6.1179
 executable. That everything behind them (call targets, vtable slots, data references, layouts) is the 1.6.1170
@@ -21,7 +21,7 @@ run on a GOG install.
 (`data/mit-idtable-v1-1-7-104-0.bin`, revision 5, 17792 records, SkyrimSE.exe TimeDateStamp 0x6A8C7046; built into every plugin, it is
 what SelfCheck queries at runtime; authoritative) with the evidence CSVs beside it, keyed by
 the 1.6.1170 id, re-verified against the plaintext 1.7.104 executable by the same row-kind checks (see the script
-docstring). Offline result: 1.7.104.0 339/443 verified, 104 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
+docstring). Offline result: 1.7.104.0 345/455 verified, 110 NOT verified (28 of them BY DESIGN: 1.5.97-only labels whose AE twin row carries the 1.7.104 fact). A not-verified seat has no row in the 1.7.104 table,
 so `IsVerifiedAddress` is false and the seat is refused by name. The table of `Not verified on 1.7.104` is below.
 
 These rows prove the ADDRESSES. That each hooked slot holds the same function body on 1.7.104, and that every
@@ -370,6 +370,12 @@ CommonLib layout APMF reads is the same there, is proven separately in the "1.7.
 | OutfitSeat.Site.10 | callsite | 40088 | 0x71E630 +0x6A0 E8 | 39021 | 0x68A7A0 +0x62F E8 | - | - | 40088 | 0x720860 +0x6A0 E8 | signature (37 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x71ECD0 / SE 0x68ADCF / 1.7.104 0x731840 (raw row OutfitSeat.Site.10.1_7_104) |
 | OutfitSeat.Site.11 | callsite | 22405 | 0x3581D0 +0x1E7 E8 | 21923 | 0x3017F0 +0x1E7 E8 | - | - | 22405 | 0x358000 +0x1E7 E8 | signature (29 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x3583B7 / SE 0x3019D7 / 1.7.104 0x35EA17 (raw row OutfitSeat.Site.11.1_7_104) |
 | OutfitSeat.Site.12 | callsite | 35498 | 0x600590 +0x77 E8 | 34576 | 0x577B80 +0x77 E8 | - | - | 35498 | 0x6027F0 +0x77 E8 | signature (16 bytes, unique in .text) |  | native/core/OutfitSeat.cpp (the conjured weapon keeps the hand: the outfit change is held back and replayed) | AE 0x600607 / SE 0x577BF7 / 1.7.104 0x612F97 (raw row OutfitSeat.Site.12.1_7_104) |
+| RangedProbe.PathTest | function | 44386 | 0x7F6DA0 | 43164 | 0x75C950 | - | 0x80BAD0 | 44386 | 0x7F8FD0 | signature (648 bytes, unique in .text) |  | native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off) | AE 0x7F6DA0 / SE 0x75C950 / 1.7.104 0x80BAD0 (raw row; body the same as 1.6.1170) |
+| RangedProbe.Heading | function | 47341 | 0x856780 | 46077 | 0x7BF5E0 | - | 0x86B950 | 47341 | 0x8589B0 | signature (277 bytes, unique in .text) |  | native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off) | AE 0x856780 / SE 0x7BF5E0 / 1.7.104 0x86B950 (raw row; body the same as 1.6.1170) |
+| RangedProbe.StartGate | function | 46950 | 0x841850 | 45653 | 0x7AA8F0 | - | 0x856750 | 46950 | 0x843A80 | signature (48 bytes, unique in .text) |  | native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off) | AE 0x841850 / SE 0x7AA8F0 / 1.7.104 0x856750 (raw row; body the same as 1.6.1170) |
+| RangedProbe.LeafFrame | function | 33177 | 0x5575F0 | 32405 | 0x4FB550 | - | 0x55F460 | 33177 | 0x557730 | signature (66 bytes, unique in .text) |  | native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off) | AE 0x5575F0 / SE 0x4FB550 / 1.7.104 0x55F460 (raw row; body the same as 1.6.1170) |
+| RangedProbe.LeafExit | function | 33182 | 0x557720 | 32437 | 0x4FC020 | - | 0x55F590 | 33182 | 0x557860 | signature (98 bytes, unique in .text) |  | native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off) | AE 0x557720 / SE 0x4FC020 / 1.7.104 0x55F590 (raw row; body the same as 1.6.1170) |
+| RangedProbe.LeafUpdate | function | 33145 | 0x556390 | 32394 | 0x4FAB50 | - | 0x55E200 | 33145 | 0x5564D0 | signature (514 bytes, unique in .text) |  | native/core/RangedProbe.cpp ([Probe] bRangedShot, passive; a row that does not verify turns the reads off) | AE 0x556390 / SE 0x4FAB50 / 1.7.104 0x55E200 (raw row; body the same as 1.6.1170) |
 | Character.ActorValueOwner.SE | vtable | - | - | 261402 | 0x165E4D0 | - | - | - | - | RTTI .?AVCharacter@@ (COL offset 176) | 0x04: - / 0x621070 / - / -<br>0x05: - / 0x6210B0 / - / -<br>0x06: - / 0x6210F0 / - / -<br>0x07: - / 0x36D280 / - / - | native/core/ActorValueObserve.cpp (1.5.97: the ActorValueOwner sub-object sits at 0xB0, so its COL offset differs from the AE row's 0xB8) | agentlogs/apmf-1b-observe.md (2026-10-12); AE twin row Character.ActorValueOwner carries the 1.7.104 fact |
 | EquipSink.Path.OutfitApply.24234 | function | - | - | 24234 | 0x364710 | - | - | - | - | signature (21 bytes, unique in .text) |  | native/core/EquipSink.cpp:158 |  |
 | EquipSink.Path.AddWornOutfit.19266 | function | - | - | 19266 | 0x28DDA0 | - | - | - | - | signature (17 bytes, unique in .text) |  | native/core/EquipSink.cpp:159 |  |
@@ -563,6 +569,12 @@ for them and the seat is refused. Nothing here is a failure on 1.6.1170 or 1.5.9
 | OutfitSeat.Site.10 | 40088 | id 40088 is not in the idmap |
 | OutfitSeat.Site.11 | 22405 | id 22405 is not in the idmap |
 | OutfitSeat.Site.12 | 35498 | id 35498 is not in the idmap |
+| RangedProbe.PathTest | 44386 | id 44386 is not in the idmap |
+| RangedProbe.Heading | 47341 | id 47341 is not in the idmap |
+| RangedProbe.StartGate | 46950 | id 46950 is not in the idmap |
+| RangedProbe.LeafFrame | 33177 | id 33177 is not in the idmap |
+| RangedProbe.LeafExit | 33182 | id 33182 is not in the idmap |
+| RangedProbe.LeafUpdate | 33145 | id 33145 is not in the idmap |
 
 ## Slots and offsets that are not Address Library ids
 
@@ -631,6 +643,7 @@ audit covers everything the DLL installs or reads.
 | ch.33 combat style (ABI v45) call-site seats and reads: Actor::GetCombatStyle's call to the extra-data style read (B), CombatController::UpdateCombatStyle's call to Actor::GetCombatStyle (A); the reference's extra list; the controller's cached style | B = Actor::GetCombatStyle +0xD (all three); A = UpdateCombatStyle +0x70 (1.6.1170 / 1.7.104), +0x8A (1.5.97); TESObjectREFR::extraList +0x70 (`add rcx,0x70` before B on all three; static_assert); CombatController::combatStyle +0x38 (`mov [rdi+0x38],rax` after A on all three; static_assert); the actor's controller through ACTOR_RUNTIME_DATA (SE 0x158 / AE 0x160) | core/CombatStyle.cpp (Install ProveSite, ExtraGetThunk, UpdateGetThunk, EngineRefresh) | rows CombatStyle.* + the code's lead / tail byte windows and E8 target checks (Install): B AE 0x6B558D / SE 0x623E6D / 1.7.104 0x6C800D (lead `40 53 48 83 EC 20 48 8B D9 48 83 C1 70`, tail `48 85 C0 75 31`); A AE 0x559C40 / SE 0x4FE63A / 1.7.104 0x561AB0 (lead `48 89 4C 24 30`, tail `48 89 47 38 48 85 F6`); the windows are byte-identical on the three builds (dumped 2026-11-11) | INI [CombatStyle] bCombatStyle (default 1); VR refused; exact runtime; three address rows + the two seat sites' bytes re-read before the write (both install or neither); a slot is answered only while its claim is ranked above the Engine source on CombatAction |
 | MoveOrder reads: the Movement Selector node, its child links, their nodes, the standard combat area | selector node +0x08 name (BSFixedString), +0x18 child array, +0x20 child count (u32 10); link +0x28 child node, slot 0x0A value (u32, this only); Idle<float> +0x28 = 10000.0f; CombatBehaviorTreeLinkNode +0x28 tree name (BSFixedString "ReturnToCombatArea"); thread +0x158 owner, owner +0x20 CombatController; area +0x2C active, +0x2D enabled, +0x30 centre, +0x48 radius; act / update / link-forward head bytes compared at install | core/MoveOrder.cpp; channels/CombatApproach.cpp (AreaCarries) | agentlog harbinger/hm1-pa.md 2026-11-24, 1.6.1170 / 1.5.97 / 1.7.104: pick 0x85AEE0 / 0x7C4080 / 0x870110 (+0x18, +0x20, vfunc +0x50); builder 0x8AD390 / 0x8166E0 / 0x8C2900 (link +0x28, 0x461C4000 at Idle +0x28: 0x8ADCC0 / 0x816A73 / 0x8C3230; LinkNode 0x85EEC0); heads 0x89AD90 / 0x804D80 / 0x8B0230 and 0x89D1F0 / 0x806810 / 0x8B2690; link forward 0x8603B0 / 0x7C8F20 / 0x8755E0 | [MoveOrder] bStrictOrders; VR refused; exact runtime; every row and byte guard or nothing is written; the node is identified structurally at run time |
 | [Probe] bRangedShot reads (passive): the ranged attack leaf's aim controller, the combat inventory's ranges, the ranged item, the arrow | thread +0x128 / +0x130 the leaf's context (header, offset), its first word the aim controller; aim controller +0x3C bit 0x40 released, +0x5C point aimed at, +0x74 computed impact, +0x9C tolerance; CombatInventory +0x19C, +0x1A0, +0x1A4, +0x1A8 (extent); ranged item +0x38 min, +0x3C max, slots 0x05 to 0x07; Actor slot 0x9E GetCurrentAmmo; TESAmmo +0x110 projectile; projectile +0x84 / +0x88 / +0x8C, weapon +0x170 (static_assert) | core/RangedProbe.cpp | rows RangedProbe.*; disassembly 2026-12-23 on 1.6.1170 / 1.5.97 / 1.7.104: leaf enter 0x556130 / 0x4FA950 / 0x55DFA0, leaf exit 0x557720 / 0x4FC020 / 0x55F590, release 0x7F74F0 / 0x75D1B0 / 0x80C230, cancel 0x555E20 / 0x4FA630 / 0x55DC90, arrow 0x855B98 / 0x7BEC54 / 0x86AD68; the slot bodies are compared at install | [Probe] bRangedShot=1 + exact runtime + self-check rows; else `not verified on this build` |
+| [Probe] bRangedShot reads (passive), 2: what else the ranged attack leaf needs to release, and how its run ended | the leaf's frame, 12 bytes: at its exit [thread +0x00] + (thread +0x0C) - 12, which equals thread +0x120; +0 last ask, +4 wait (0 = it waits for nothing), +8 time drawn (-FLT_MAX = never); combat controller +0x08 CombatState, its bytes +0x07 (0 = no release) and +0x0A; aim controller +0x3C bit 0x200 (no path test) and bit 0x20 (path blocked for longer than 1.5 s), +0x18 position, +0x58 yaw, +0xB0 path blocked since (-FLT_MAX = clear at the last test, or not tested yet) | core/RangedProbe.cpp | rows RangedProbe.PathTest, Heading, StartGate, LeafFrame, LeafExit, LeafUpdate; disassembly 2026-12-23: 1.7.104 and 1.6.1179 are instruction for instruction 1.6.1170, 1.5.97 read on its own (0x75C950, 0x7BF5E0, 0x7AA8F0, 0x4FB550, 0x4FC020, 0x4FAB50); the aim's slot 0x07 is compared with its row at install, the leaf's slots 0x02 to 0x04 were read in the executables (Harbinger's own ch.7 seats are on them by then) | [Probe] bRangedShot=1 + exact runtime + self-check rows; else `not verified on this build` |
 
 ## Regenerating
 
@@ -942,6 +955,11 @@ functions); of the 37 UnequipObject (38901) callers on 1.6.1170 only the updater
 combat inventory's and the aim controller's offsets). The signatures cover the WHOLE bodies, so a build with another offset does not verify. The 1.7.104
 bodies equal 1.6.1170 apart from rip and rel32 operands (raw rows: no MIT id). 1.5.97 has the same offsets with another instruction order; its
 actor-to-controller member is +0x158 where the others have +0x160 (the probe takes the controller from the leaf's thread and does not read it).
+
+Six more rows, none of them called, for what a release needs: `RangedProbe.PathTest` (the aim's slot 0x07; compared with the vtable at install),
+`RangedProbe.Heading`, `RangedProbe.StartGate`, `RangedProbe.LeafFrame`, `RangedProbe.LeafExit` and `RangedProbe.LeafUpdate` (signed up to the end of its failed
+ask). 1.7.104 and 1.6.1179 are 1.6.1170 instruction for instruction. 1.5.97 was read on its own: the same offsets, bits and constants (15 degrees, 1.5 s, 10 s,
+0.25 s). There the frame is made by a function that slot 0x02 calls (32405), which is that build's `LeafFrame`.
 
 ### Substrate movement hold (2026-10-25, `fix/apmf-ooc-substrate`)
 

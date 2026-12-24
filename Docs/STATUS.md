@@ -18,7 +18,10 @@ No ABI change, no co-save change, one new #17a call-site seat (12 sites of one r
 the conjure. The engine's outfit routine clears both hands before it equips anything, and the conjured bow's own script causes the call. The
 call now waits until the weapon is gone and is then made once. MAP.md "OutfitSeat".
 **Look for:** `[outfit seat] installed: sites 12/12`; per conjure `[outfit seat] HELD 0x.. caller=InitWornForm (24725+0x156) product 'Bound Bow' h=..`;
-once afterwards `[outfit seat] REPLAYED 0x.. after <ms> (product left the hand)`; every minute `held N, replayed N, dropped 0, pending 0`.
+once afterwards `[outfit seat] REPLAYED 0x.. after <ms> (product left the hand) .. at his own update`; every minute `held N, replayed N, dropped 0, pending 0`.
+`SUPERSEDED` = the engine asked again and that newer change ran; held = replayed + merged + answered by a newer one + dropped + forgotten + pending.
+**Review fixes (same branch):** the change is made in the actor's own update, no longer beside other engine work; an idle cast claim holds nothing; a full
+inventory reset and the console level change are never held; an owed change is not saved: after a load he wears what he wore until the game dresses him again.
 **Wrong if** `LEFT his hand <n> ms after it was conjured` still comes within a second and no HELD line stands before it (another road), or `pending`
 stays above 0 while no conjured weapon is out, or a follower stands undressed after the weapon ended.
 
@@ -41,6 +44,8 @@ Passive, default 0, for the next field run. No seat of its own. MAP.md "RangedPr
 **Look for:** `[ranged-probe] 0x.. NO SHOT: the leaf REFUSED TO START .. aim on the foe: NO (the computed impact is <n> from the point aimed at, allowed <m>)`
 = the arrow would fall short or wide; `aim on the foe: YES` with a refusal = he may not attack at that moment. No NO SHOT line at a far distance and no
 arrow = the leaf is not chosen there, then compare the distance with `+1A0` / `+1A4` on the lines before. The `[hold]` line says who carried him away.
+**When he drew and did not shoot**, the same line holds the four things a release needs, the first that says no is the reason: `combat state +07=0`; `aim on
+the foe: NO`; `yaw <n> degrees off` above 15; `path to the foe: BLOCKED for <s>` (the arrow's path, tested along its flight). `RAN OUT OF TIME` = 10 s with a drawn bow.
 
 ## HEAD OF WORK 2026-12-22 -- THE SWING CHAIN AND THE SNEAK THAT HIDES, branch `feat/chain-sneak`, NOT field run
 Agentlog `_agentlogs/apmf/chain-sneak.md`. No ABI change, no co-save change.

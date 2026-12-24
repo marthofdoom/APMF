@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -20,18 +21,35 @@ namespace apmf::rangedprobelogic {
     };
 
     // The leaf (AE 0x556130 enter, 0x556390 update; the same on 1.5.97 and 1.7.104): enter asks four things and starts the
-    // draw, or fails; update waits for the drawn bow, then asks the aim again until it may release.
+    // draw, or fails; update waits for the drawn bow, then asks every 0.25 s until it may release. It releases when the combat
+    // state's byte +0x07 is set, the aim is on the foe, the yaw is within 15 degrees of him and the projectile's path is clear.
+    // Drawn for more than 10 s it cancels, which also clears the mark of an arrow released earlier in the same run.
     enum class End : std::uint8_t {
         kDenied,     // a Harbinger claim refused the leaf: it never ran
         kNoStart,    // the leaf refused at its start: the bow was not drawn
         kNoRelease,  // it started and ended, and no arrow was released
         kReleased,
+        kTimedOut,   // the leaf's own 10 s ran out: whether an arrow left before that is not seen
     };
+    inline constexpr std::size_t kEnds = 5;
+
+    // The leaf's frame (row RangedProbe.LeafFrame), on the engine's AI clock.
+    inline constexpr float kNever = -FLT_MAX;
+    struct Frame {
+        float lastAsk = 0.0f;
+        float wait    = 0.0f;     // until the next ask; 0 = it waits for nothing (not drawn, released, or cancelled)
+        float drawnAt = kNever;   // kNever = the bow never came to full draw
+        bool  ok      = false;    // read
+    };
+    // The cancel of the 10 s is the one road that leaves a drawn bow with nothing to wait for and no release mark.
+    constexpr bool TimedOut(const Frame& a_f) { return a_f.ok && a_f.drawnAt != kNever && a_f.wait == 0.0f; }
+
     // `a_released`: the aim controller's bit 0x40, set by the release alone and cleared by the leaf's cancel and by its exit.
-    constexpr End EndOf(bool a_denied, bool a_started, bool a_released) {
+    constexpr End EndOf(bool a_denied, bool a_started, bool a_released, bool a_timedOut) {
         if (a_denied) return End::kDenied;
         if (!a_started) return End::kNoStart;
-        return a_released ? End::kReleased : End::kNoRelease;
+        if (a_released) return End::kReleased;
+        return a_timedOut ? End::kTimedOut : End::kNoRelease;
     }
     constexpr const char* EndText(End a_e) {
         switch (a_e) {
@@ -39,14 +57,15 @@ namespace apmf::rangedprobelogic {
         case End::kNoStart:   return "the leaf REFUSED TO START (the bow was not drawn)";
         case End::kNoRelease: return "he drew and NEVER RELEASED";
         case End::kReleased:  return "released";
+        case End::kTimedOut:  return "the drawn bow RAN OUT OF TIME (10 s; an arrow of the same run before that is not seen)";
         }
         return "?";
     }
 
     // At most one line per kLineMs; the ends in between are counted onto the next line.
     struct ShotLines {
-        std::uint64_t                lastMs = 0;   // + 1, 0 = no line yet
-        std::array<std::uint32_t, 4> since{};      // ends since the last line, by End, the one now printed included
+        std::uint64_t                    lastMs = 0;   // + 1, 0 = no line yet
+        std::array<std::uint32_t, kEnds> since{};  // ends since the last line, by End, the one now printed included
         bool Feed(End a_e, std::uint64_t a_now) {
             ++since[static_cast<std::size_t>(a_e)];
             if (a_e == End::kReleased) return false;
@@ -62,6 +81,19 @@ namespace apmf::rangedprobelogic {
         const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
         return std::sqrt(x * x + y * y + z * z);
     }
+    // How far the yaw is off the way to the point aimed at, in degrees, as the engine measures it (row RangedProbe.Heading).
+    inline constexpr float kHeadingMax = 15.0f;   // half of the 30 the leaf asks with
+    inline float HeadingOff(const P3& a_self, const P3& a_at, float a_yaw) {
+        constexpr float kPi = 3.14159265f;
+        return std::fabs(std::remainder(std::atan2(a_at.x - a_self.x, a_at.y - a_self.y) - a_yaw, 2.0f * kPi)) * 180.0f / kPi;
+    }
+    // The aim controller's own memory of its last path test: +0x3C bit 0x200 = never asked, +0xB0 = blocked since (AI clock).
+    enum class Path : std::uint8_t { kSkipped, kClear, kBlocked };
+    constexpr Path PathOf(std::uint32_t a_flags, float a_since) {
+        if (a_flags & 0x200) return Path::kSkipped;
+        return a_since == kNever ? Path::kClear : Path::kBlocked;   // kClear also before the first test
+    }
+
     // The change of the distance to the foe between two samples, split: first the foe moves (against where the follower
     // stood), then the follower (against where the foe is now). The two parts add up to the change. > 0 = closer.
     struct Split { float foe = 0.0f, self = 0.0f; bool ok = false; };

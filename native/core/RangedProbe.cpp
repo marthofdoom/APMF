@@ -27,6 +27,12 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetPrivateProfileIntA(
 //   the aim controller: +0x3C bit 0x40 = released (set 0x7F74F7 / 0x75D1B7 / 0x80C237, cleared by the cancel and the exit
 //       0x555E37 / 0x4FA647 / 0x55DCA7); "aim on target" (row RangedProbe.AimOnTarget): the distance from the point aimed at
 //       (+0x5C) to the computed impact (+0x74) is below the actor's extent (inventory +0x1A8) plus +0x9C
+//   what else a release needs (rows RangedProbe.LeafUpdate, PathTest, Heading): the combat state's byte +0x07 (0x5564B9 / 0x4FACA5 /
+//       0x55E329), then the aim's slot 0x07: the yaw (+0x58) within 15 degrees of the way from +0x18 to +0x5C, and the projectile's
+//       path. That slot WRITES, so it is never called: its own memory is read, +0x3C bit 0x200 (no test) and bit 0x20 (blocked
+//       for longer than 1.5 s), +0xB0 (blocked since, -FLT_MAX = clear or not tested yet). Combat state +0x0A: a start gate (StartGate)
+//   the leaf's frame (row RangedProbe.LeafFrame, LeafExit): 12 bytes at the top of the data stack ([thread +0x00] + (+0x0C) - 12),
+//       +0 last ask, +4 wait, +8 time drawn; read only when the thread's own frame offset (+0x120) names the same place
 //   the combat inventory (controller +0x10): +0x1A0 / +0x1A4 the two optimal distances, +0x19C a maximum (row
 //       RangedProbe.ContentBand, the band the engine is content in), +0x1A8 the extent
 //   the ranged item: +0x38 min, +0x3C max, its vtable slots 0x05 to 0x07 (min, max, optimal), compared at install
@@ -47,7 +53,7 @@ namespace apmf::rangedprobe {
         constexpr std::size_t kLeafN = apmf::cbt::kLeaves.size() + apmf::cbt::kSearchLeaves.size() + apmf::cbt::kParamLeaves.size();
         constexpr std::uint32_t kNone = ~0u;
 
-        static_assert(offsetof(RE::CombatController, inventory) == 0x10);
+        static_assert(offsetof(RE::CombatController, state) == 0x08 && offsetof(RE::CombatController, inventory) == 0x10);
         static_assert(offsetof(RE::CombatInventory, unk19C) == 0x19C && offsetof(RE::CombatInventory, unk1A0) == 0x1A0 &&
                       offsetof(RE::CombatInventory, unk1A4) == 0x1A4 && offsetof(RE::CombatInventory, actorExtents) == 0x1A8);
         static_assert(offsetof(RE::BGSProjectile, data) + offsetof(RE::BGSProjectileData, gravity) == 0x84);
@@ -95,7 +101,7 @@ namespace apmf::rangedprobe {
             std::uint64_t               posMs = 0;
             std::array<Moved, kLeafN>   byLeaf{};
             Moved                       noLeaf{}, byFoe{};
-            std::array<std::uint32_t, 4> ends{};
+            std::array<std::uint32_t, kEnds> ends{};
         };
         std::mutex                          g_mx;   // LEAF
         std::unordered_map<RE::FormID, Rec> g_recs;
@@ -132,23 +138,35 @@ namespace apmf::rangedprobe {
             return aim;
         }
 
+        // The RangedAttack leaf's own frame, at its exit. A refused leaf pushed ForceFail's bytes instead: then +0x120 disagrees.
+        Frame FrameOf(void* a_thread) {
+            constexpr std::uint32_t kSize = 12;
+            const auto*             base  = At<const std::byte*>(a_thread, 0x00);
+            const auto              top   = At<std::uint32_t>(a_thread, 0x0C);
+            if (!base || top < kSize || top > At<std::uint32_t>(a_thread, 0x08) || At<std::uint32_t>(a_thread, 0x120) != top - kSize) return {};
+            const auto* f = base + (top - kSize);
+            return { At<float>(f, 0), At<float>(f, 4), At<float>(f, 8), true };
+        }
+
         bool Ranged(const RE::TESObjectWEAP* a_w) { return a_w && (a_w->IsBow() || a_w->IsCrossbow()); }
         const RE::TESObjectWEAP* WeaponInHand(RE::Actor* a_actor) {
             const auto* f = a_actor->GetEquippedObject(/*left*/ false);
             return f ? f->As<RE::TESObjectWEAP>() : nullptr;
         }
 
-        void NoShotLine(RE::Actor* a_actor, const void* a_cc, void* a_thread, End a_end, const ShotLines& a_l) {
+        void NoShotLine(RE::Actor* a_actor, const void* a_cc, void* a_thread, End a_end, const ShotLines& a_l, const Frame& a_f) {
             const auto        foe  = a_actor->GetActorRuntimeData().currentCombatTarget.get();
             const auto*       weap = WeaponInHand(a_actor);
             const std::string head = fmt::format(
                 "[ranged-probe] 0x{} '{}' NO SHOT: {}; foe {}; weapon in hand '{}'; since the last line: refused by a claim {}, not started {}, never "
-                "released {}, released {}",
+                "released {}, out of time {}, released {}",
                 Hex(a_actor->GetFormID()), a_actor->GetName() ? a_actor->GetName() : "?", EndText(a_end),
                 foe ? fmt::format("0x{} '{}' at {:.0f}", Hex(foe->GetFormID()), foe->GetName() ? foe->GetName() : "?",
                                   a_actor->GetPosition().GetDistance(foe->GetPosition()))
                     : std::string("none"),
-                weap && weap->GetName() ? weap->GetName() : "?", a_l.since[0], a_l.since[1], a_l.since[2], a_l.since[3]);
+                weap && weap->GetName() ? weap->GetName() : "?", a_l.since[static_cast<std::size_t>(End::kDenied)],
+                a_l.since[static_cast<std::size_t>(End::kNoStart)], a_l.since[static_cast<std::size_t>(End::kNoRelease)],
+                a_l.since[static_cast<std::size_t>(End::kTimedOut)], a_l.since[static_cast<std::size_t>(End::kReleased)]);
             if (g_unverified) {
                 spdlog::info("{}; ranges and aim: not verified on this build ({}).", head, g_unverified);
                 return;
@@ -171,14 +189,29 @@ namespace apmf::rangedprobe {
                     }
             }
             const char* why = "";
-            std::string aim;
+            std::string aim, path = "not read";
             if (const auto* a = AimOf(a_thread, why)) {
                 const P3    at{ At<float>(a, 0x5C), At<float>(a, 0x60), At<float>(a, 0x64) }, hit{ At<float>(a, 0x74), At<float>(a, 0x78), At<float>(a, 0x7C) };
                 const float miss = Dist(at, hit), tol = extent + At<float>(a, 0x9C);
                 aim = fmt::format("{} (the computed impact is {:.0f} from the point aimed at, allowed {:.0f})", miss < tol ? "YES" : "NO", miss, tol);
+                const auto  flags = At<std::uint32_t>(a, 0x3C);
+                const float since = At<float>(a, 0xB0);
+                const auto  p     = PathOf(flags, since);
+                path = fmt::format("{}; yaw {:.0f} degrees off (allowed {:.0f}); aim flags 0x{:X}",
+                                   p == Path::kSkipped ? std::string("not tested by this controller")
+                                   : p == Path::kClear ? std::string("clear at its last test, or not tested yet")
+                                   : a_f.ok            ? fmt::format("BLOCKED for {:.1f} s at the last ask", a_f.lastAsk - since)
+                                                       : std::string("BLOCKED"),
+                                   HeadingOff({ At<float>(a, 0x18), At<float>(a, 0x1C), At<float>(a, 0x20) }, at, At<float>(a, 0x58)), kHeadingMax, flags);
             } else {
                 aim = why;
             }
+            const auto* state = At<const void*>(a_cc, 0x08);
+            const std::string gate = state ? fmt::format("combat state +07={} (0 = no release) +0A={}", At<std::uint8_t>(state, 0x07), At<std::uint8_t>(state, 0x0A))
+                                           : std::string("no combat state");
+            const std::string draw = !a_f.ok                  ? "the leaf's frame not found"
+                                     : a_f.drawnAt == kNever ? std::string("the bow never came to full draw")
+                                                              : fmt::format("last ask {:.1f} s after the full draw", a_f.lastAsk - a_f.drawnAt);
             const auto* style = apmf::combatstyle::EngineStyleOf(a_actor);   // the engine asks it on this thread too
             std::string arrow = "no arrow";
             if (const auto* ammo = a_actor->GetCurrentAmmo(); ammo && ammo->GetFormType() == RE::FormType::Ammo)
@@ -187,23 +220,31 @@ namespace apmf::rangedprobe {
                                         pr->data.gravity, pr->data.range);
             std::string set;
             for (const auto& s : g_settings) set += s.s ? fmt::format(" {} {:.2f}", s.text, s.s->GetFloat()) : fmt::format(" {} NOT FOUND", s.text);
-            spdlog::info("{}; {}; {}; the style's cap {:.0f} ({}); aim on the foe: {}; {}, weapon speed {:.2f}; attack state {}; settings:{}.", head, item,
+            spdlog::info("{}; {}; {}; the style's cap {:.0f} ({}); aim on the foe: {}; path to the foe: {}; {}; {}; {}, weapon speed {:.2f}; attack state {}; settings:{}.", head, item,
                          ranges, g_maxOptimal(a_actor),
                          style ? fmt::format("offensive {:.2f}, defensive {:.2f}", style->generalData.offensiveMult, style->generalData.defensiveMult)
                                : std::string("style not read"),
-                         aim, arrow, weap ? weap->weaponData.speed : 0.0f, static_cast<std::uint32_t>(a_actor->AsActorState()->GetAttackState()), set);
+                         aim, path, gate, draw, arrow, weap ? weap->weaponData.speed : 0.0f, static_cast<std::uint32_t>(a_actor->AsActorState()->GetAttackState()), set);
         }
 
         const char* Verify() {
             struct Fn { const char* row; std::uint64_t ae, se; std::uintptr_t rva17; };
             static constexpr Fn kFns[] = { { "RangedProbe.MaxOptimalRange", 50704, 49776, 0x8F3680 },
                                            { "RangedProbe.ContentBand", 50705, 49777, 0x8F36D0 },
-                                           { "RangedProbe.AimOnTarget", 44385, 43163, 0x80BA70 } };
-            const bool se = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97);
+                                           { "RangedProbe.AimOnTarget", 44385, 43163, 0x80BA70 },
+                                           { "RangedProbe.Heading", 47341, 46077, 0x86B950 },
+                                           { "RangedProbe.StartGate", 46950, 45653, 0x856750 },
+                                           { "RangedProbe.LeafFrame", 33177, 32405, 0x55F460 },
+                                           { "RangedProbe.LeafUpdate", 33145, 32394, 0x55E200 },
+                                           { "RangedProbe.PathTest", 44386, 43164, 0x80BAD0 },
+                                           { "RangedProbe.LeafExit", 33182, 32437, 0x55F590 } };
+            const bool     se = REL::Module::IsExactly(SKSE::RUNTIME_SSE_1_5_97);
+            std::uintptr_t pathTest = 0;
             for (const auto& f : kFns) {
                 const auto at = apmf::allowance::IsRuntime1_7_104() ? REL::Module::get().base() + f.rva17 : REL::ID(se ? f.se : f.ae).address();
                 if (!apmf::allowance::SeatVerified(at, f.row)) return f.row;
                 if (&f == &kFns[0]) g_maxOptimal = reinterpret_cast<MaxOptimal_t>(at);
+                if (std::string_view(f.row) == "RangedProbe.PathTest") pathTest = at;
             }
             REL::Relocation<std::uintptr_t> aim{ RE::VTABLE_CombatProjectileAimController[0] }, item{ RE::VTABLE_CombatInventoryItemRanged[0] };
             if (!apmf::allowance::SeatVerified(aim.address(), "ProjectileAim.CombatProjectileAimController")) return "CombatProjectileAimController";
@@ -217,6 +258,9 @@ namespace apmf::rangedprobe {
                 return fn >= text.address() && fn + a_n <= text.address() + text.size() && std::memcmp(reinterpret_cast<const void*>(fn), a_b, a_n) == 0;
             };
             if (!slot(5, kMin, sizeof(kMin)) || !slot(6, kMax, sizeof(kMax)) || !slot(7, kOpt, sizeof(kOpt))) return "the ranged item's slots 0x05 to 0x07";
+            // The path test is the aim's slot 0x07 (the class the offsets are of). The leaf's slot 0x03 is ours or another DLL's by now
+            // (core/ActionGate.cpp hooks it), so the exit's row is proven by its address alone.
+            if (reinterpret_cast<const std::uintptr_t*>(aim.address())[7] != pathTest) return "the aim controller's slot 0x07";
             g_aimVt   = aim.address();
             g_itemVt  = item.address();
             g_optimal = reinterpret_cast<ItemRange_t>(reinterpret_cast<const std::uintptr_t*>(item.address())[7]);
@@ -258,13 +302,15 @@ namespace apmf::rangedprobe {
         RE::NiPointer<RE::Actor> actor;
         const auto*              cc = apmf::cbt::ResolveController(a_thread, actor);
         if (!cc || !actor) return;
-        bool released = false;
+        bool  released = false;
+        Frame frame{};
         if (g_unverified) {
             const auto s = static_cast<std::uint32_t>(actor->AsActorState()->GetAttackState());
             released     = s >= 11 && s <= 14;   // BowReleasing .. BowFollowThrough
         } else {
             const char* why = "";
             if (const auto* a = AimOf(a_thread, why)) released = (At<std::uint32_t>(a, 0x3C) & 0x40) != 0;
+            frame = FrameOf(a_thread);
         }
         ShotLines due{};
         End       end = End::kReleased;
@@ -272,13 +318,13 @@ namespace apmf::rangedprobe {
             std::scoped_lock lk(g_mx);
             Rec* r = RecOf(a_actor, now, false);
             if (!r) return;
-            end = EndOf(r->denied, r->started, released);
+            end = EndOf(r->denied, r->started, released, TimedOut(frame));
             ++r->ends[static_cast<std::size_t>(end)];
             if (!r->lines.Feed(end, now)) return;
             due = r->lines;
             r->lines.Printed();
         }
-        NoShotLine(actor.get(), cc, a_thread, end, due);
+        NoShotLine(actor.get(), cc, a_thread, end, due, frame);
     }
 
     void Sample(RE::FormID a_id, RE::Actor* a_actor, const RE::NiPoint3& a_foe, bool a_sameSpace) {
@@ -304,7 +350,7 @@ namespace apmf::rangedprobe {
         if (!On()) return {};
         std::array<Moved, kLeafN>    byLeaf{};
         Moved                        noLeaf{}, byFoe{};
-        std::array<std::uint32_t, 4> ends{};
+        std::array<std::uint32_t, kEnds> ends{};
         {
             std::scoped_lock lk(g_mx);
             Rec* r = RecOf(a_id, apmf::clock::MonotonicMs(), false);
@@ -320,8 +366,10 @@ namespace apmf::rangedprobe {
         const auto  add = [&](const char* a_n, const Moved& a_m) { if (a_m.Any()) out += fmt::format(" {} +{:.0f} / -{:.0f},", a_n, a_m.toward, a_m.away); };
         add("none", noLeaf);
         for (std::size_t i = 0; i < kLeafN; ++i) add(g_name[i], byLeaf[i]);
-        out += fmt::format(" by the foe's own movement +{:.0f} / -{:.0f}; ranged attack leaf: released {}, not started {}, never released {}, refused by a claim {}.",
-                           byFoe.toward, byFoe.away, ends[3], ends[1], ends[2], ends[0]);
+        out += fmt::format(" by the foe's own movement +{:.0f} / -{:.0f}; ranged attack leaf: released {}, not started {}, never released {}, out of time {}, refused by a claim {}.",
+                           byFoe.toward, byFoe.away, ends[static_cast<std::size_t>(End::kReleased)], ends[static_cast<std::size_t>(End::kNoStart)],
+                           ends[static_cast<std::size_t>(End::kNoRelease)], ends[static_cast<std::size_t>(End::kTimedOut)],
+                           ends[static_cast<std::size_t>(End::kDenied)]);
         return out;
     }
 

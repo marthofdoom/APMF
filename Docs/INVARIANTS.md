@@ -1851,9 +1851,10 @@ thing that derails one. Concretely:
   routine row and each site row and re-reads each E8 (it must still reach the verified routine) before writing; a site that fails is refused
   alone and loudly, that caller then runs as in the plain game; (3) ids and offsets from each runtime's own disassembly, 1.7.104 as raw rows,
   the argument registers and the unused return read at all 12 on three builds; (4) POSTPONE, never deny: the call is recorded and made once,
-  unchanged, when no cast claim's conjured weapon is in the hand or on its way. It is dropped only for an actor that died or is gone, and at a
-  load. Nothing is manufactured; (5) only an actor with such a weapon or such a live cast is touched, the player never, the game's own load
-  (`InitLoadGame`) never. `core/OutfitSeat.cpp`, switch `[HandBlock] bHandClaimBlocksEquip` (the product hold's).
+  with the same arguments, when no cast claim's conjured weapon is in the hand or on its way (its spell in a hand or being cast), in the
+  actor's own update job, where the engine makes this call itself. A newer call that runs meanwhile answers for it. It is dropped only for an actor
+  that died or is gone, and at a load (not saved: he keeps what he wears until the engine dresses him again). Nothing is manufactured; (5) only an actor with such a weapon or such a live cast is touched, the player never, the game's own load
+  (`InitLoadGame`) never, nor a caller that has already stripped the actor (`ResetInventory`, the console `SetLevel`). `core/OutfitSeat.cpp`, switch `[HandBlock] bHandClaimBlocksEquip` (the product hold's).
   **AMENDED 2026-11-09 (ch.18 attack selection, `feat/apmf-ch18-attack-select`, ClickUp 86e3bw775): a THIRD #17a
   call-site seat, its own argument made here.** marth 2026-10-27: "Weight seat ALLOWED: Harbinger may zero an attack
   weight at the weight call inside StartAttack." The facet is "which attack ENTRY the NPC's own AI starts". The engine

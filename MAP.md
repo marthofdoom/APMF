@@ -463,7 +463,7 @@ refuse to run when it is false.
   may start while the pump still runs. **What breaks:** a counter must stay RAII-balanced (an unbalanced one reads as
   a permanent overlap); never sample from a worker (the sample means "main met it").
 - **M5/H EXCEPTION GUARD (2026-11-16; per subsystem since review F2 of 75e1f75).** The guards that STOP something
-  live in `core/Arbiter.cpp`: every subsystem call of `OncePerFrame` and both sub-stages of `OnActorUpdate` run
+  live in `core/Arbiter.cpp`: every subsystem call of `OncePerFrame` and every sub-stage of `OnActorUpdate` run
   through `APMF_FRAME_STAGE(call)` / `APMF_ACTOR_STAGE(call)` (a static `Stage` per call site, named by the call's own
   text): an exception logs ERROR naming it and stops ONLY that subsystem for the session, never retried.
   `ControlMap::Drain` and `mainthread::Pump` are `FrameCritical`: they keep running every frame; if one throws, every
@@ -2423,7 +2423,11 @@ on, the style's cap, whether the aim's computed impact lies on the foe, arrow an
 of a follower with a bow or crossbow in hand (conjured or not, claimed or not): units closer / farther by the movement leaf running and by the foe.
 **The leaf, read on three builds:** its enter (AE 0x556130) asks four things: may he attack now, is the fight in the right state, is the aim ON TARGET (the
 computed impact within the actor's extent plus a tolerance of the point aimed at, AE 0x7F6D40), does the draw start. A NO fails it at once. Its
-update asks the aim again before each release. No distance test is in the leaf: the ranges of (1) act where the leaf is CHOSEN.
+update (AE 0x556390), once the bow is drawn, asks four things every 0.25 s and releases when all say YES: the combat state's byte +0x07 (0 = no),
+the aim on target, the yaw within 15 degrees of the foe, and the projectile's PATH clear (the last two in the aim's slot 0x07, AE 0x7F6DA0). The line
+prints all four. The path test writes, so the probe never calls it: it reads the answer the aim keeps (clear, or blocked for how long). After 10 s with
+a drawn bow the leaf cancels, which also clears the mark of an arrow released earlier: that end is its own word (RAN OUT OF TIME), read from the leaf's
+frame. No distance test is in the leaf: the ranges of (1) act where the leaf is CHOSEN, and the path test grows harder with the distance.
 **Seats:** none of its own. `NoteAct` / `NotePop` from ch.7's `ActThunk` / `PopThunk` (after the act, before the pop), `Sample` / `WindowText` from the
 `[hold]` poll. Rows `RangedProbe.*` prove the offsets; a failed one gives `not verified on this build`, never a read.
 **To add a value:** one read in `NoShotLine`, its offset in the file's head comment and the layout fact in `spec.json`. **To add a mover or an attack
@@ -2848,22 +2852,32 @@ eslot=<none|R|L|E|hex> verdict=` line per decision (`E` = EitherHand 0x13F44, a 
 AE 418622 / SE 24234 / 1.7.104 0x3C4440), which strips the worn marks, clears both hands and dresses the actor again. The hand clear
 raises no equip event and ends a bound weapon's effect, and a conjured bow causes the call itself (its effect script adds arrows, a script
 AddItem asks for a gear re-evaluation, the next 3D update runs it). `Thunk`: while `equipgate::HoldsProduct(actor)` or a live cast claim's
-spell conjures a weapon (`LiveCastClaims` + `HasWeaponProduct`), the call is recorded as OWED and not made. `Poll` (`Arbiter::OncePerFrame`,
-after the pump) looks at every owed call each frame and makes it ONCE, with the same arguments, by calling the routine directly, when neither
-holds any more. A newer call for the same actor replaces the older. Never dropped for a living, loaded actor, also under a ch.17 claim (what
-the routine then equips still passes the equip sink).
-**Rules (pure, `core/OutfitHold.h`):** `kCallers` (caller -> always passes, only `InitLoadGame` does), `Decide`, `Due` (wait / replay / drop: gone,
-dead), `Table`. An unloaded actor (no 3D or no AI process) keeps his owed call until he is back: the engine dresses an actor at a 3D load only
-when his inventory was never built. No timer and no expiry anywhere. `ResetAll` at kPreLoadGame and revert; `BeforeSave` (kSaveGame) makes what is due.
+conjuring spell (`LiveCastClaims` + `HasWeaponProduct`) is in a hand or on a hand's caster (`OnItsWay`: a claim alone holds nothing), the call is
+recorded as OWED and not made. `OnActorUpdate` (`Arbiter::OnActorUpdate`, the actor's own update) looks at his owed call each update and makes it ONCE,
+with the same arguments and the NPC base he has THEN, by calling the routine directly, when neither holds any more. A newer call for the same actor
+replaces the older one, also when the newer one runs at once (SUPERSEDED). Never dropped for a living, loaded actor, also under a ch.17 claim
+(what the routine then equips still passes the equip sink).
+**Rules (pure, `core/OutfitHold.h`):** `kCallers` (caller -> always passes: `InitLoadGame`, and `ResetInventory` and the console `SetLevel`, which have
+stripped him before they call), `Decide`, `OnItsWay`, `Due` (wait / replay / drop: gone, dead; the seat that asks), `Table` (`Enter` at a site, `Find`, `Take`
+of exactly the call that was looked at, by its serial). An unloaded actor (no 3D or no AI process) keeps his owed call until he is back; an ordinary 3D load runs
+the routine itself, which then answers for the owed one. No timer and no expiry anywhere. `ResetAll` at kPreLoadGame and revert; `BeforeSave` (kSaveGame) makes what is due.
+**Not saved (decided 2026-12-23):** a load forgets an owed call. He then wears what he wore at the save until the engine dresses him again. He cannot be left
+undressed by it: a held call was skipped whole, before the routine's strip, and a caller that strips by itself passes. He cannot keep the conjured weapon by it:
+no claim and no grant survives a load, so nothing is held, and the weapon ends with its spell, whose effect the engine saves and loads itself.
 **To rule on a caller:** its row in `kCallers`. **To add one:** a row there, one in `kSites` (`OutfitSeat.cpp`), a spec row `OutfitSeat.Site.N` (and its
 raw row `.1_7_104`: none of the 12 ids is in the MIT id table).
 **Thread:** the thunk runs on ANY thread (the "Post process" job drains the 3D-update message; rows 5 to 8 are the per-actor AI update), so a
 main-thread test in front of the hold would switch the seat off. It reads what the equip sink reads there. `g_mx` is a LEAF, taken after those
-reads. The replay is main only.
+reads. **The replay runs in the actor's own "Actor update" job**, the last thing in it (vfunc 0xAD, called after the AI update in which the engine makes rows 5 to 8
+for him, same job, same thread; read on all four builds). The engine waits for all of these jobs before the later lists ("Combat and magic", detection, script)
+start. The player's update seat (`Poll`, the pump) is not such a place, see the P0 OVERLAP PROBE: `Poll` only drops and prints the heartbeat. `BeforeSave` runs on
+main where the job graph is idle (INVARIANTS "THE SAVE-TIMING RULE"). `Find` and `Take` are two locks: a worker may record a newer call in between, the serial keeps it.
 **Depended-on-by:** the product hold (its grants are the input; without the equip sink only the cast itself is covered, said at install).
 **What breaks if you change this:** calling `HoldsProduct` / `HasWeaponProduct` under `g_mx` (grant lock, LookupByID); replaying through a site
 or the thunk (it would be asked again); a hold that expires (the bow is lost after that time); returning without the call AND without a record
-(the actor stays undressed); holding `InitLoadGame` (a loading actor is never dressed); patching a site whose E8 does not reach the verified
+(the actor stays undressed); holding `InitLoadGame` (a loading actor is never dressed) or a caller that has already
+stripped him; replaying from `Poll` (engine jobs run beside it); keeping the older call when a newer one ran (its arguments are stale); a hold on the claim alone
+(clients renew claims for minutes); patching a site whose E8 does not reach the verified
 routine (`g_orig` is that one routine for all 12). Dismissal is a client's idea: a dismissed follower gets his owed change like any NPC.
 Host test `tools/outfit_hold`.
 
